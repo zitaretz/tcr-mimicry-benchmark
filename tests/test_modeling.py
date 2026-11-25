@@ -1,10 +1,12 @@
 import pandas as pd
+import pytest
 
 from tcrmimicry.modeling import (
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
     STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS,
     STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS,
+    STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
     build_structure_model_plan,
@@ -227,6 +229,30 @@ def test_build_structure_sequence_target_summary_counts_fill_status() -> None:
     assert beta["requirement_count"] == 4
 
 
+def test_build_structure_sequence_target_summary_counts_filled_template() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+    template = build_structure_sequence_fill_template(
+        targets,
+        pd.DataFrame(
+            [_sequence_source(sequence_role="beta_2_microglobulin")],
+            columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
+        ),
+    )
+
+    summary = build_structure_sequence_target_summary(template)
+
+    b2m = summary.loc[
+        summary["sequence_role"].eq("beta_2_microglobulin")
+    ].iloc[0]
+    assert b2m["sequence_target_count"] == 1
+    assert b2m["filled_sequence_count"] == 1
+    assert b2m["unfilled_sequence_count"] == 0
+
+
 def test_build_structure_sequence_target_summary_returns_empty_schema_without_rows() -> None:
     summary = build_structure_sequence_target_summary(pd.DataFrame())
 
@@ -261,6 +287,53 @@ def test_build_structure_sequence_fill_template_prepares_curation_rows() -> None
     assert missing_alpha["sequence_source"] == ""
     assert missing_alpha["sequence_accession"] == ""
     assert missing_alpha["curator_notes"] == ""
+
+
+def test_build_structure_sequence_fill_template_merges_sequence_sources() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+
+    template = build_structure_sequence_fill_template(
+        targets,
+        pd.DataFrame(
+            [
+                _sequence_source(
+                    sequence_role="beta_2_microglobulin",
+                    sequence_name="B2M",
+                    sequence="B2MSEQ",
+                    sequence_accession="UniProt:P61769",
+                )
+            ],
+            columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
+        ),
+    )
+
+    b2m = template.loc[template["sequence_role"].eq("beta_2_microglobulin")].iloc[0]
+    assert b2m["fill_status"] == "filled"
+    assert b2m["sequence"] == "B2MSEQ"
+    assert b2m["sequence_source"] == "UniProt"
+    assert b2m["sequence_accession"] == "UniProt:P61769"
+
+
+def test_build_structure_sequence_fill_template_rejects_duplicate_sources() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+    sources = pd.DataFrame(
+        [
+            _sequence_source(sequence_role="beta_2_microglobulin"),
+            _sequence_source(sequence_role="beta_2_microglobulin"),
+        ],
+        columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
+    )
+
+    with pytest.raises(ValueError, match="Duplicate sequence source target"):
+        build_structure_sequence_fill_template(targets, sources)
 
 
 def test_build_structure_sequence_fill_template_returns_empty_schema_without_rows() -> None:
@@ -325,4 +398,29 @@ def _candidate(
         "viral_trbv": "TRBV9",
         "viral_trbj": "TRBJ2-7",
         "same_hla": same_hla,
+    }
+
+
+def _sequence_source(
+    sequence_role: str,
+    sequence_name: str = "",
+    cdr3: str = "",
+    v_gene: str = "",
+    j_gene: str = "",
+    hla: str = "",
+    sequence: str = "SEQUENCE",
+    sequence_accession: str = "source:accession",
+) -> dict[str, object]:
+    return {
+        "sequence_role": sequence_role,
+        "sequence_name": sequence_name,
+        "cdr3": cdr3,
+        "v_gene": v_gene,
+        "j_gene": j_gene,
+        "hla": hla,
+        "sequence": sequence,
+        "sequence_source": "UniProt",
+        "sequence_accession": sequence_accession,
+        "sequence_url": "https://example.com/sequence",
+        "curator_notes": "test sequence source",
     }

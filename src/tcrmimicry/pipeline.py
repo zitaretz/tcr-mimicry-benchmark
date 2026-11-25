@@ -107,14 +107,14 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_structure_sequence_targets.py",
     ),
     PipelineStep(
-        key="build_ls_viral_structure_sequence_target_summary",
-        description="Summarize structure sequence fill status",
-        script="scripts/build_ls_viral_structure_sequence_target_summary.py",
-    ),
-    PipelineStep(
         key="build_ls_viral_structure_sequence_fill_template",
         description="Build structure sequence curation template",
         script="scripts/build_ls_viral_structure_sequence_fill_template.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_structure_sequence_target_summary",
+        description="Summarize structure sequence fill status",
+        script="scripts/build_ls_viral_structure_sequence_target_summary.py",
     ),
     PipelineStep(
         key="build_ls_viral_candidate_report",
