@@ -6,6 +6,7 @@ import os
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+from typing import Union
 
 os.environ.setdefault(
     "MPLCONFIGDIR",
@@ -15,6 +16,7 @@ os.environ.setdefault(
 import matplotlib
 import pandas as pd
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 
 matplotlib.use("Agg")
 
@@ -23,6 +25,12 @@ FIGURE_OUTPUTS = {
     "positive_viral_species": "positive_viral_species.png",
     "baseline_leaderboard": "baseline_leaderboard.png",
 }
+
+LITERATURE_FIGURE_OUTPUTS = {
+    "known_crossreactive_pairs": "known_crossreactive_pairs.png",
+}
+
+Color = Union[str, list[str]]
 
 
 def build_report_figures(
@@ -40,17 +48,84 @@ def build_report_figures(
     }
 
 
+def build_literature_case_figures(
+    known_crossreactive_pairs: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build figures for hand-curated literature cross-reactivity cases."""
+    return {
+        "known_crossreactive_pairs": plot_known_crossreactive_pair_scores(
+            known_crossreactive_pairs
+        ),
+    }
+
+
 def save_report_figures(
     figures: dict[str, Figure],
     out_dir: Path,
     dpi: int = 180,
 ) -> dict[str, Path]:
     """Save report figures and return their output paths."""
+    return _save_figures(figures, FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def save_literature_case_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save literature case figures and return their output paths."""
+    return _save_figures(figures, LITERATURE_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def plot_known_crossreactive_pair_scores(
+    known_crossreactive_pairs: pd.DataFrame,
+) -> Figure:
+    """Plot peptide edit similarity for curated cross-reactivity cases."""
+    plot_df = known_crossreactive_pairs.sort_values(
+        ["label", "peptide_edit_similarity", "pair_id"],
+        ascending=[True, True, True],
+    )
+    labels = [
+        f"{row.epitope_a} vs {row.epitope_b}\n{row.hla_a}"
+        for row in plot_df.itertuples()
+    ]
+    colors = [
+        "#238b45" if int(row.label) == 1 else "#e6550d"
+        for row in plot_df.itertuples()
+    ]
+
+    figure = _barh(
+        values=plot_df["peptide_edit_similarity"].astype(float).tolist(),
+        labels=labels,
+        color=colors,
+        xlabel="Peptide edit similarity",
+        title="Curated TCR literature anchor cases",
+        annotate=lambda value: f"{value:.3f}",
+        xmax=1.05,
+    )
+    figure.axes[0].legend(
+        handles=[
+            Patch(facecolor="#238b45", label="Positive"),
+            Patch(facecolor="#e6550d", label="Hard negative"),
+        ],
+        loc="lower right",
+        frameon=False,
+    )
+
+    return figure
+
+
+def _save_figures(
+    figures: dict[str, Figure],
+    outputs: dict[str, str],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     paths = {}
     for name, figure in figures.items():
-        path = out_dir / FIGURE_OUTPUTS[name]
+        path = out_dir / outputs[name]
         figure.savefig(path, dpi=dpi, bbox_inches="tight", facecolor="white")
         paths[name] = path
 
@@ -119,7 +194,7 @@ def plot_baseline_leaderboard(baseline_leaderboard: pd.DataFrame) -> Figure:
 def _barh(
     values: list[float],
     labels: list[str],
-    color: str,
+    color: Color,
     xlabel: str,
     title: str,
     annotate: Callable[[float], str],

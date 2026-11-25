@@ -4,7 +4,10 @@ import pandas as pd
 
 from tcrmimicry.figures import (
     FIGURE_OUTPUTS,
+    LITERATURE_FIGURE_OUTPUTS,
+    build_literature_case_figures,
     build_report_figures,
+    save_literature_case_figures,
     save_report_figures,
 )
 
@@ -35,6 +38,30 @@ def test_save_report_figures_writes_pngs(tmp_path: Path) -> None:
     assert set(paths) == set(FIGURE_OUTPUTS)
     assert sorted(path.name for path in paths.values()) == sorted(
         FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def test_build_literature_case_figures_returns_all_figures() -> None:
+    figures = build_literature_case_figures(_literature_pair_scores())
+
+    assert set(figures) == set(LITERATURE_FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_literature_case_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_literature_case_figures(_literature_pair_scores())
+
+    paths = save_literature_case_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(LITERATURE_FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        LITERATURE_FIGURE_OUTPUTS.values()
     )
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
@@ -85,5 +112,21 @@ def _baseline_leaderboard() -> pd.DataFrame:
             "precision_at_positives": [1, 0.5, 0],
             "positive_median": [1, 0.57, 0.09],
             "negative_median": [0.47, 0.34, 0.11],
+        }
+    )
+
+
+def _literature_pair_scores() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "pair_id": [
+                "magea3_ttn_a3a",
+                "yfv_ns4b_melana_bovay_2018",
+            ],
+            "epitope_a": ["EVDPIGHLY", "LLWNGPMAV"],
+            "hla_a": ["HLA-A*01:01", "HLA-A*02:01"],
+            "epitope_b": ["ESDPIVAQY", "ELAGIGILTV"],
+            "label": [1, 0],
+            "peptide_edit_similarity": [0.56, 0.3],
         }
     )

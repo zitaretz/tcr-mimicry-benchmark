@@ -204,12 +204,14 @@ PNGs under `results/figures/`.
 ## Literature cases
 
 Score hand-curated literature examples of positive and negative TCR
-cross-reactivity:
+cross-reactivity and plot their simple peptide similarity scores:
 
 ```bash
 python scripts/build_literature_case_scores.py
+python scripts/build_literature_case_figures.py
 ```
 
 This reads `data/references/known_crossreactive_pairs.tsv` and writes simple
-peptide/HLA similarity scores under `data/processed/`.
+peptide/HLA similarity scores under `data/processed/`, plus a compact PNG under
+`results/figures/`.
 
