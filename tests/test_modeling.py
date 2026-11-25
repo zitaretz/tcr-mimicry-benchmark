@@ -5,9 +5,11 @@ from tcrmimicry.modeling import (
     STRUCTURE_READINESS_COLUMNS,
     STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_COLUMNS,
+    STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
     build_structure_sequence_requirements,
+    build_structure_sequence_target_summary,
     build_structure_sequence_targets,
 )
 
@@ -169,6 +171,45 @@ def test_build_structure_sequence_targets_returns_empty_schema_without_rows() ->
 
     assert targets.empty
     assert list(targets.columns) == list(STRUCTURE_SEQUENCE_TARGET_COLUMNS)
+
+
+def test_build_structure_sequence_target_summary_counts_fill_status() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+
+    summary = build_structure_sequence_target_summary(targets)
+
+    assert list(summary.columns) == list(STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS)
+    assert summary["sequence_role"].tolist() == [
+        "tcr_alpha_variable",
+        "tcr_beta_variable",
+        "hla_class_i_heavy_chain",
+        "beta_2_microglobulin",
+    ]
+
+    alpha = summary.iloc[0]
+    assert alpha["sequence_target_count"] == 3
+    assert alpha["requirement_count"] == 4
+    assert alpha["fillable_target_count"] == 2
+    assert alpha["blocked_target_count"] == 1
+    assert alpha["filled_sequence_count"] == 0
+    assert alpha["unfilled_sequence_count"] == 3
+    assert alpha["top_model_count"] == 2
+    assert alpha["max_triage_score"] == 12
+
+    beta = summary.iloc[1]
+    assert beta["sequence_target_count"] == 1
+    assert beta["requirement_count"] == 4
+
+
+def test_build_structure_sequence_target_summary_returns_empty_schema_without_rows() -> None:
+    summary = build_structure_sequence_target_summary(pd.DataFrame())
+
+    assert summary.empty
+    assert list(summary.columns) == list(STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:
