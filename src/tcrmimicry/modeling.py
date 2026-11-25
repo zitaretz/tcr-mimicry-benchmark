@@ -98,6 +98,18 @@ STRUCTURE_SEQUENCE_TARGET_COLUMNS = (
     "target_contexts",
 )
 
+STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS = (
+    "sequence_role",
+    "sequence_target_count",
+    "requirement_count",
+    "fillable_target_count",
+    "blocked_target_count",
+    "filled_sequence_count",
+    "unfilled_sequence_count",
+    "top_model_count",
+    "max_triage_score",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
@@ -193,6 +205,44 @@ def build_structure_sequence_targets(
         .drop(columns="_role_order")
         .reset_index(drop=True)
     )
+
+
+def build_structure_sequence_target_summary(
+    sequence_targets: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize structure sequence targets by sequence role."""
+    if sequence_targets.empty:
+        return pd.DataFrame(columns=STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS)
+
+    summary = (
+        sequence_targets.assign(
+            _has_lookup_fields=lambda df: df["has_lookup_fields"].map(_bool),
+            _has_sequence=lambda df: df["sequence"].map(_text).ne(""),
+        )
+        .groupby("sequence_role", dropna=False)
+        .agg(
+            sequence_target_count=("sequence_target_id", "size"),
+            requirement_count=("model_count", "sum"),
+            fillable_target_count=("_has_lookup_fields", "sum"),
+            filled_sequence_count=("_has_sequence", "sum"),
+            top_model_count=("model_count", "max"),
+            max_triage_score=("max_triage_score", "max"),
+        )
+        .reset_index()
+        .assign(
+            blocked_target_count=lambda df: (
+                df["sequence_target_count"] - df["fillable_target_count"]
+            ),
+            unfilled_sequence_count=lambda df: (
+                df["sequence_target_count"] - df["filled_sequence_count"]
+            ),
+            _role_order=lambda df: df["sequence_role"].map(SEQUENCE_ROLE_ORDER),
+        )
+        .sort_values("_role_order")
+        .reset_index(drop=True)
+    )
+
+    return summary.loc[:, STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS]
 
 
 def _structure_readiness_row(row: dict[str, object]) -> dict[str, object]:

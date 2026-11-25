@@ -281,6 +281,16 @@ python scripts/build_ls_viral_structure_sequence_targets.py
 
 This writes `results/tables/ls_viral_structure_sequence_targets.tsv`.
 
+## LS-vs-viral structure sequence target summary
+
+Summarize unique structure-sequence targets by sequence type and fill status:
+
+```bash
+python scripts/build_ls_viral_structure_sequence_target_summary.py
+```
+
+This writes `results/tables/ls_viral_structure_sequence_target_summary.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked
