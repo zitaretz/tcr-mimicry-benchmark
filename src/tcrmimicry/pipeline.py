@@ -122,6 +122,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_structure_sequence_target_summary.py",
     ),
     PipelineStep(
+        key="build_ls_viral_structure_model_inputs",
+        description="Build ready LS-vs-viral TCR-pMHC model inputs",
+        script="scripts/build_ls_viral_structure_model_inputs.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_tcr_germline_targets",
         description="Deduplicate missing TCR variable domains into V/J genes",
         script="scripts/build_ls_viral_tcr_germline_targets.py",

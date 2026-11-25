@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.modeling import (
+    STRUCTURE_MODEL_INPUT_COLUMNS,
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
     STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS,
@@ -11,6 +12,8 @@ from tcrmimicry.modeling import (
     STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
     TCR_GERMLINE_SOURCE_COLUMNS,
     TCR_GERMLINE_TARGET_COLUMNS,
+    alphafold3_model_input,
+    build_structure_model_inputs,
     build_structure_model_plan,
     build_structure_readiness,
     build_structure_sequence_fill_template,
@@ -19,6 +22,7 @@ from tcrmimicry.modeling import (
     build_structure_sequence_targets,
     build_tcr_germline_targets,
     build_tcr_variable_sequence_sources,
+    multichain_fasta_model_input,
 )
 
 
@@ -498,6 +502,80 @@ def test_build_tcr_variable_sequence_sources_returns_empty_schema_without_rows()
     assert list(sources.columns) == list(STRUCTURE_SEQUENCE_SOURCE_COLUMNS)
 
 
+def test_build_structure_model_inputs_builds_ready_package_manifest() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+
+    assert list(model_inputs.columns) == list(STRUCTURE_MODEL_INPUT_COLUMNS)
+    assert len(model_inputs) == 4
+    assert model_inputs["model_input_status"].value_counts().to_dict() == {
+        "ready": 3,
+        "missing_inputs": 1,
+    }
+
+    paired_ls = model_inputs.loc[
+        model_inputs["model_id"].eq("candidate:paired:ls")
+    ].iloc[0]
+    assert paired_ls["model_input_id"] == "candidate_paired_ls"
+    assert paired_ls["alphafold3_json"] == "alphafold3/candidate_paired_ls.json"
+    assert paired_ls["multichain_fasta"] == "fasta/candidate_paired_ls.fasta"
+    assert paired_ls["tcr_alpha_variable_sequence"] == "TRAV17CATDANMYSGGGADGLTFTRAJ45"
+    assert paired_ls["tcr_beta_variable_sequence"] == "TRBV9CASSVAAGSSYEQYFTRBJ27"
+    assert paired_ls["hla_sequence"] == "HLASEQ"
+    assert paired_ls["b2m_sequence"] == "B2MSEQ"
+
+    missing_viral = model_inputs.loc[
+        model_inputs["model_id"].eq("candidate:beta:viral")
+    ].iloc[0]
+    assert missing_viral["model_input_status"] == "missing_inputs"
+    assert missing_viral["missing_inputs"] == "TCR alpha variable domain"
+    assert missing_viral["alphafold3_json"] == ""
+
+
+def test_alphafold3_model_input_builds_chain_json() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    row = model_inputs.loc[
+        model_inputs["model_id"].eq("candidate:paired:ls")
+    ].iloc[0]
+
+    payload = alphafold3_model_input(row)
+
+    assert payload["name"] == "candidate_paired_ls"
+    assert payload["dialect"] == "alphafold3"
+    assert payload["version"] == 1
+    assert [item["protein"]["id"] for item in payload["sequences"]] == [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+    ]
+    assert payload["sequences"][2]["protein"]["sequence"] == "TQLARFFPI"
+
+
+def test_multichain_fasta_model_input_builds_chain_fasta() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    row = model_inputs.loc[
+        model_inputs["model_id"].eq("candidate:paired:viral")
+    ].iloc[0]
+
+    fasta = multichain_fasta_model_input(row)
+
+    assert fasta.startswith(">A|protein|hla_class_i_heavy_chain\nHLASEQ\n")
+    assert ">C|protein|peptide\nLLWNGPMAV\n" in fasta
+    assert fasta.endswith(">E|protein|tcr_beta_variable\nTRBV9CASSVAAGSSYEQYFTRBJ27\n")
+
+
+def test_build_structure_model_inputs_returns_empty_schema_without_rows() -> None:
+    model_inputs = build_structure_model_inputs(
+        pd.DataFrame(),
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+
+    assert model_inputs.empty
+    assert list(model_inputs.columns) == list(STRUCTURE_MODEL_INPUT_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -649,3 +727,31 @@ def _germline_sources() -> pd.DataFrame:
         ],
         columns=TCR_GERMLINE_SOURCE_COLUMNS,
     )
+
+
+def _structure_model_input_parts() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    model_plan = build_structure_model_plan(_candidate_shortlist())
+    requirements = build_structure_sequence_requirements(model_plan)
+    targets = build_structure_sequence_targets(requirements)
+    tcr_sources = build_tcr_variable_sequence_sources(targets, _germline_sources())
+    other_sources = pd.DataFrame(
+        [
+            _sequence_source(
+                sequence_role="hla_class_i_heavy_chain",
+                sequence_name="HLA-A*02:01",
+                hla="HLA-A*02:01",
+                sequence="HLASEQ",
+            ),
+            _sequence_source(
+                sequence_role="beta_2_microglobulin",
+                sequence_name="B2M",
+                sequence="B2MSEQ",
+            ),
+        ],
+        columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
+    )
+    filled = build_structure_sequence_fill_template(
+        targets,
+        pd.concat([tcr_sources, other_sources], ignore_index=True),
+    )
+    return model_plan, requirements, filled

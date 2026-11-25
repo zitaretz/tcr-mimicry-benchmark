@@ -138,6 +138,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_structure_model_inputs",
+        Path("results/tables/ls_viral_structure_model_inputs.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_tcr_germline_targets",
         Path("results/tables/ls_viral_tcr_germline_targets.tsv"),
         "tsv",
