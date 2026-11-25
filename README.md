@@ -237,6 +237,16 @@ python scripts/build_ls_viral_candidate_shortlist.py
 This writes `results/tables/ls_viral_candidate_shortlist.tsv` with one row per
 LS clone, viral epitope, and viral HLA candidate.
 
+## LS-vs-viral candidate figures
+
+Plot the candidate shortlist:
+
+```bash
+python scripts/build_ls_viral_candidate_figures.py
+```
+
+This writes `candidate_shortlist.png` under `results/figures/`.
+
 ## Baseline scores
 
 Score the labeled benchmark with untrained single-feature baselines:

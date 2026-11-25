@@ -3,12 +3,15 @@ from pathlib import Path
 import pandas as pd
 
 from tcrmimicry.figures import (
+    CANDIDATE_FIGURE_OUTPUTS,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
+    build_candidate_figures,
     build_literature_case_figures,
     build_neighbor_figures,
     build_report_figures,
+    save_candidate_figures,
     save_literature_case_figures,
     save_neighbor_figures,
     save_report_figures,
@@ -95,6 +98,30 @@ def test_save_neighbor_figures_writes_pngs(tmp_path: Path) -> None:
     assert set(paths) == set(NEIGHBOR_FIGURE_OUTPUTS)
     assert sorted(path.name for path in paths.values()) == sorted(
         NEIGHBOR_FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def test_build_candidate_figures_returns_all_figures() -> None:
+    figures = build_candidate_figures(_candidate_shortlist())
+
+    assert set(figures) == set(CANDIDATE_FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_candidate_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_candidate_figures(_candidate_shortlist())
+
+    paths = save_candidate_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(CANDIDATE_FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        CANDIDATE_FIGURE_OUTPUTS.values()
     )
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
@@ -193,5 +220,33 @@ def _neighbor_viral_species_summary() -> pd.DataFrame:
             "closest_cdr3b_edit_distance": [1, 2, 2],
             "median_cdr3b_edit_similarity": [0.8, 0.7, 0.6],
             "median_peptide_edit_similarity": [0.1, 0.2, 0.3],
+        }
+    )
+
+
+def _candidate_shortlist() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "candidate_id": [
+                "candidate:a",
+                "candidate:b",
+                "candidate:c",
+            ],
+            "candidate_tier": [
+                "exact_vj_reuse",
+                "high",
+                "deprioritize_public_cmv",
+            ],
+            "triage_score": [12, 8, 4],
+            "ls_clone_id": [
+                "duzagac_2026:RNF43-3_C5",
+                "duzagac_2026:TGFBR2-4_C1",
+                "duzagac_2026:MSH3_C1",
+            ],
+            "viral_antigen_species": ["YFV", "CMV", "CMV"],
+            "viral_epitope": ["LLWNGPMAV", "TPRVTGGGAM", "NLVPMVATV"],
+            "best_cdr3b_edit_similarity": [1, 0.93, 0.85],
+            "best_peptide_edit_similarity": [0, 0.4, 0],
+            "exact_cdr3b_reuse": [True, False, False],
         }
     )

@@ -16,6 +16,7 @@ os.environ.setdefault(
 import matplotlib
 import pandas as pd
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
 matplotlib.use("Agg")
@@ -33,6 +34,18 @@ LITERATURE_FIGURE_OUTPUTS = {
 NEIGHBOR_FIGURE_OUTPUTS = {
     "neighbor_clone_cdr3b": "neighbor_clone_cdr3b.png",
     "neighbor_viral_species": "neighbor_viral_species.png",
+}
+
+CANDIDATE_FIGURE_OUTPUTS = {
+    "candidate_shortlist": "candidate_shortlist.png",
+}
+
+TIER_COLORS = {
+    "exact_vj_reuse": "#238b45",
+    "high": "#2c7fb8",
+    "medium": "#756bb1",
+    "low": "#969696",
+    "deprioritize_public_cmv": "#e6550d",
 }
 
 Color = Union[str, list[str]]
@@ -79,6 +92,15 @@ def build_neighbor_figures(
     }
 
 
+def build_candidate_figures(
+    candidate_shortlist: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build figures for LS-vs-viral candidate shortlist rows."""
+    return {
+        "candidate_shortlist": plot_candidate_shortlist(candidate_shortlist),
+    }
+
+
 def save_report_figures(
     figures: dict[str, Figure],
     out_dir: Path,
@@ -104,6 +126,101 @@ def save_neighbor_figures(
 ) -> dict[str, Path]:
     """Save nearest-neighbor figures and return their output paths."""
     return _save_figures(figures, NEIGHBOR_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def save_candidate_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save candidate-shortlist figures and return their output paths."""
+    return _save_figures(figures, CANDIDATE_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
+    """Plot the ranked LS-vs-viral candidate shortlist."""
+    plot_df = candidate_shortlist.sort_values(
+        [
+            "triage_score",
+            "best_cdr3b_edit_similarity",
+            "best_peptide_edit_similarity",
+            "candidate_id",
+        ],
+        ascending=[True, True, True, False],
+    )
+    labels = [
+        f"{_clone_label(row.ls_clone_id)}\n{row.viral_antigen_species} {row.viral_epitope}"
+        for row in plot_df.itertuples()
+    ]
+    scores = plot_df["triage_score"].astype(float).tolist()
+    colors = [
+        TIER_COLORS.get(str(row.candidate_tier), "#969696")
+        for row in plot_df.itertuples()
+    ]
+
+    figure_height = max(4.2, 0.55 * len(labels) + 1.7)
+    xmax = max(6, int(plot_df["triage_score"].max()) + 2)
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(8.2, figure_height), layout="constrained")
+    axis.barh(range(len(scores)), scores, color=colors, height=0.62)
+
+    axis.set_yticks(range(len(labels)), labels=labels)
+    axis.set_xlim(0, xmax)
+    axis.set_xlabel("Candidate triage score")
+    axis.set_title("LS-vs-viral TCR candidate shortlist", pad=12, weight="bold")
+    axis.grid(axis="x", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    for index, row in enumerate(plot_df.itertuples()):
+        score = float(row.triage_score)
+        axis.text(
+            score + xmax * 0.02,
+            index,
+            f"{int(score)}",
+            va="center",
+            ha="left",
+            fontsize=9,
+        )
+        if _truthy(row.exact_cdr3b_reuse):
+            axis.scatter(
+                0.55,
+                index,
+                marker="D",
+                s=30,
+                facecolors="white",
+                edgecolors="#252525",
+                linewidths=0.8,
+                zorder=3,
+            )
+
+    axis.legend(
+        handles=[
+            Patch(facecolor=color, label=tier)
+            for tier, color in TIER_COLORS.items()
+        ]
+        + [
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                color="none",
+                label="exact_cdr3b_reuse",
+                markerfacecolor="white",
+                markeredgecolor="#252525",
+                markersize=6,
+            )
+        ],
+        loc="lower right",
+        frameon=False,
+        fontsize=8,
+    )
+
+    return figure
 
 
 def plot_neighbor_clone_cdr3b(neighbor_clone_summary: pd.DataFrame) -> Figure:
@@ -201,6 +318,14 @@ def _save_figures(
         paths[name] = path
 
     return paths
+
+
+def _clone_label(clone_id: object) -> str:
+    return str(clone_id).rsplit(":", 1)[-1]
+
+
+def _truthy(value: object) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes"}
 
 
 def plot_positive_clones(positive_clones: pd.DataFrame) -> Figure:
