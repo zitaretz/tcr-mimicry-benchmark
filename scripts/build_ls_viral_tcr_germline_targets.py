@@ -29,12 +29,19 @@ def main() -> None:
         default=Path("results/tables/ls_viral_tcr_germline_targets.tsv"),
         help="Output TSV path.",
     )
+    parser.add_argument(
+        "--germline-sources",
+        type=Path,
+        default=Path("data/references/tcr_germline_sequences.tsv"),
+        help="Curated TCR germline sequence source TSV.",
+    )
     args = parser.parse_args()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     targets = build_tcr_germline_targets(
         read_table(args.sequence_targets),
         read_table(args.sequence_requirements),
+        read_table(args.germline_sources),
     )
     targets.to_csv(args.out, sep="\t", index=False)
 
