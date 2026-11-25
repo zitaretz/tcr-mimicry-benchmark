@@ -5,9 +5,12 @@ import pandas as pd
 from tcrmimicry.figures import (
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
+    NEIGHBOR_FIGURE_OUTPUTS,
     build_literature_case_figures,
+    build_neighbor_figures,
     build_report_figures,
     save_literature_case_figures,
+    save_neighbor_figures,
     save_report_figures,
 )
 
@@ -62,6 +65,36 @@ def test_save_literature_case_figures_writes_pngs(tmp_path: Path) -> None:
     assert set(paths) == set(LITERATURE_FIGURE_OUTPUTS)
     assert sorted(path.name for path in paths.values()) == sorted(
         LITERATURE_FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def test_build_neighbor_figures_returns_all_figures() -> None:
+    figures = build_neighbor_figures(
+        neighbor_clone_summary=_neighbor_clone_summary(),
+        neighbor_viral_species_summary=_neighbor_viral_species_summary(),
+    )
+
+    assert set(figures) == set(NEIGHBOR_FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_neighbor_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_neighbor_figures(
+        neighbor_clone_summary=_neighbor_clone_summary(),
+        neighbor_viral_species_summary=_neighbor_viral_species_summary(),
+    )
+
+    paths = save_neighbor_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(NEIGHBOR_FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        NEIGHBOR_FIGURE_OUTPUTS.values()
     )
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
@@ -128,5 +161,37 @@ def _literature_pair_scores() -> pd.DataFrame:
             "epitope_b": ["ESDPIVAQY", "ELAGIGILTV"],
             "label": [1, 0],
             "peptide_edit_similarity": [0.56, 0.3],
+        }
+    )
+
+
+def _neighbor_clone_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "ls_clone_id": ["ls:clone-a", "ls:clone-b", "ls:clone-c"],
+            "ls_epitope": ["RNF43-3", "TGFBR2-4", "BMPR2"],
+            "ls_hla": ["HLA-A*02:01", "HLA-B*07:02", "HLA-B*07:02"],
+            "neighbor_count": [25, 25, 25],
+            "closest_cdr3b_edit_distance": [1, 2, 3],
+            "best_cdr3b_edit_similarity": [0.92, 0.86, 0.8],
+            "best_peptide_edit_similarity": [0.5, 0.4, 0.3],
+            "trbv_match_count": [1, 2, 0],
+            "trbj_match_count": [10, 3, 5],
+            "unique_viral_species": [3, 4, 2],
+            "unique_viral_peptides": [5, 6, 3],
+        }
+    )
+
+
+def _neighbor_viral_species_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "viral_antigen_species": ["CMV", "EBV", "InfluenzaA"],
+            "neighbor_count": [14, 8, 3],
+            "unique_ls_clones": [4, 3, 1],
+            "unique_viral_peptides": [3, 2, 1],
+            "closest_cdr3b_edit_distance": [1, 2, 2],
+            "median_cdr3b_edit_similarity": [0.8, 0.7, 0.6],
+            "median_peptide_edit_similarity": [0.1, 0.2, 0.3],
         }
     )

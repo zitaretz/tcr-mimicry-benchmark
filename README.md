@@ -157,6 +157,16 @@ python scripts/build_ls_viral_neighbor_report.py
 
 This writes `ls_viral_neighbor_*` tables under `results/tables/`.
 
+## LS-vs-viral near-neighbor figures
+
+Plot the compact nearest-neighbor report tables:
+
+```bash
+python scripts/build_ls_viral_neighbor_figures.py
+```
+
+This writes clone-level and viral-species PNGs under `results/figures/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch
