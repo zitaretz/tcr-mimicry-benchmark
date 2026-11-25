@@ -62,3 +62,14 @@ This writes cached SOFT records under `data/raw/geo/` and parsed summaries under
 `results/tables/`. Both locations are ignored by git because they can be
 rebuilt.
 
+## Supplement inventory
+
+Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:
+
+```bash
+python scripts/fetch_ls_supplements.py
+```
+
+This writes cached workbooks under `data/raw/supplements/duzagac_2026/` and
+the parsed workbook/sheet inventory under `results/tables/`.
+
