@@ -4,9 +4,11 @@ from tcrmimicry.modeling import (
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
     STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS,
+    STRUCTURE_SEQUENCE_TARGET_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
     build_structure_sequence_requirements,
+    build_structure_sequence_targets,
 )
 
 
@@ -129,6 +131,44 @@ def test_build_structure_sequence_requirements_returns_empty_schema_without_rows
 
     assert requirements.empty
     assert list(requirements.columns) == list(STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
+
+
+def test_build_structure_sequence_targets_deduplicates_fillable_targets() -> None:
+    requirements = build_structure_sequence_requirements(
+        build_structure_model_plan(_candidate_shortlist())
+    )
+
+    targets = build_structure_sequence_targets(requirements)
+
+    assert list(targets.columns) == list(STRUCTURE_SEQUENCE_TARGET_COLUMNS)
+    assert len(targets) == 6
+
+    beta = targets.loc[
+        targets["sequence_name"].eq("TRBV9/TRBJ2-7 CASSVAAGSSYEQYF")
+    ].iloc[0]
+    assert beta["sequence_role"] == "tcr_beta_variable"
+    assert beta["model_count"] == 4
+    assert beta["candidate_count"] == 2
+    assert beta["max_triage_score"] == 12
+    assert beta["target_contexts"] == "ls; viral"
+    assert beta["has_lookup_fields"]
+
+    b2m = targets.loc[targets["sequence_role"].eq("beta_2_microglobulin")].iloc[0]
+    assert b2m["sequence_name"] == "B2M"
+    assert b2m["model_count"] == 4
+    assert b2m["candidate_count"] == 2
+
+    missing_alpha = targets.loc[targets["missing_lookup_fields"].ne("")].iloc[0]
+    assert missing_alpha["sequence_name"] == "YFV TCR alpha variable domain"
+    assert missing_alpha["model_count"] == 1
+    assert missing_alpha["missing_lookup_fields"] == "CDR3; V gene; J gene"
+
+
+def test_build_structure_sequence_targets_returns_empty_schema_without_rows() -> None:
+    targets = build_structure_sequence_targets(pd.DataFrame())
+
+    assert targets.empty
+    assert list(targets.columns) == list(STRUCTURE_SEQUENCE_TARGET_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:

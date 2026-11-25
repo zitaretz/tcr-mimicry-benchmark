@@ -270,6 +270,17 @@ python scripts/build_ls_viral_structure_sequence_requirements.py
 
 This writes `results/tables/ls_viral_structure_sequence_requirements.tsv`.
 
+## LS-vs-viral structure sequence targets
+
+Deduplicate per-model sequence requirements into unique alpha, beta, HLA, and
+B2M targets to fill:
+
+```bash
+python scripts/build_ls_viral_structure_sequence_targets.py
+```
+
+This writes `results/tables/ls_viral_structure_sequence_targets.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked

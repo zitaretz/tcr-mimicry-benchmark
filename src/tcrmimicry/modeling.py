@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+
 import pandas as pd
 
 STRUCTURE_READINESS_COLUMNS = (
@@ -79,6 +81,23 @@ STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
     "missing_lookup_fields",
 )
 
+STRUCTURE_SEQUENCE_TARGET_COLUMNS = (
+    "sequence_target_id",
+    "sequence_role",
+    "sequence_name",
+    "cdr3",
+    "v_gene",
+    "j_gene",
+    "hla",
+    "sequence",
+    "has_lookup_fields",
+    "missing_lookup_fields",
+    "model_count",
+    "candidate_count",
+    "max_triage_score",
+    "target_contexts",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
@@ -141,6 +160,35 @@ def build_structure_sequence_requirements(
         .sort_values(
             ["triage_score", "model_id", "_role_order"],
             ascending=[False, True, True],
+        )
+        .drop(columns="_role_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_structure_sequence_targets(
+    sequence_requirements: pd.DataFrame,
+) -> pd.DataFrame:
+    """Deduplicate per-model sequence requirements into fillable targets."""
+    if sequence_requirements.empty:
+        return pd.DataFrame(columns=STRUCTURE_SEQUENCE_TARGET_COLUMNS)
+
+    keyed = sequence_requirements.assign(
+        _sequence_target_key=lambda df: [
+            _sequence_target_key(row) for row in df.to_dict("records")
+        ]
+    )
+    rows = [
+        _sequence_target_row(group.reset_index(drop=True))
+        for _, group in keyed.groupby("_sequence_target_key", sort=False)
+    ]
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_SEQUENCE_TARGET_COLUMNS)
+        .assign(_role_order=lambda df: df["sequence_role"].map(SEQUENCE_ROLE_ORDER))
+        .sort_values(
+            ["max_triage_score", "model_count", "_role_order", "sequence_name"],
+            ascending=[False, False, True, True],
         )
         .drop(columns="_role_order")
         .reset_index(drop=True)
@@ -299,6 +347,36 @@ def _structure_model_row(
     }
 
 
+def _sequence_target_row(group: pd.DataFrame) -> dict[str, object]:
+    best = group.sort_values(
+        ["triage_score", "requirement_id"],
+        ascending=[False, True],
+    ).iloc[0]
+    cdr3 = _text(best["cdr3"])
+    v_gene = _text(best["v_gene"])
+    j_gene = _text(best["j_gene"])
+    hla = _text(best["hla"])
+    sequence = _first_text(group["sequence"])
+    missing_lookup_fields = _text(best["missing_lookup_fields"])
+
+    return {
+        "sequence_target_id": f"structure_sequence:{_target_digest(best)}",
+        "sequence_role": best["sequence_role"],
+        "sequence_name": _target_sequence_name(best),
+        "cdr3": cdr3,
+        "v_gene": v_gene,
+        "j_gene": j_gene,
+        "hla": hla,
+        "sequence": sequence,
+        "has_lookup_fields": not missing_lookup_fields,
+        "missing_lookup_fields": missing_lookup_fields,
+        "model_count": group["model_id"].nunique(),
+        "candidate_count": group["candidate_id"].nunique(),
+        "max_triage_score": int(pd.to_numeric(group["triage_score"]).max()),
+        "target_contexts": _join_unique(group["target_context"]),
+    }
+
+
 def _sequence_requirement_rows(row: dict[str, object]) -> list[dict[str, object]]:
     return [
         _sequence_requirement_row(
@@ -447,6 +525,52 @@ def _missing_lookup_fields(
         return ["HLA allele"]
 
     return []
+
+
+def _sequence_target_key(row: dict[str, object]) -> str:
+    if not _bool(row["has_lookup_fields"]):
+        return _text(row["requirement_id"])
+
+    sequence_role = _text(row["sequence_role"])
+    if sequence_role in {"tcr_alpha_variable", "tcr_beta_variable"}:
+        values = (sequence_role, row["cdr3"], row["v_gene"], row["j_gene"])
+    elif sequence_role == "hla_class_i_heavy_chain":
+        values = (sequence_role, row["hla"])
+    else:
+        values = (sequence_role,)
+
+    return "\x1f".join(_text(value) for value in values)
+
+
+def _target_digest(row: pd.Series) -> str:
+    return hashlib.sha1(_sequence_target_key(row).encode()).hexdigest()[:12]
+
+
+def _target_sequence_name(row: pd.Series) -> str:
+    sequence_role = _text(row["sequence_role"])
+    cdr3 = _text(row["cdr3"])
+    v_gene = _text(row["v_gene"])
+    j_gene = _text(row["j_gene"])
+
+    if sequence_role in {"tcr_alpha_variable", "tcr_beta_variable"} and cdr3:
+        return f"{v_gene}/{j_gene} {cdr3}"
+    if sequence_role == "hla_class_i_heavy_chain":
+        return _text(row["hla"])
+
+    return _text(row["sequence_name"])
+
+
+def _first_text(values: pd.Series) -> str:
+    for value in values:
+        text = _text(value)
+        if text:
+            return text
+
+    return ""
+
+
+def _join_unique(values: pd.Series) -> str:
+    return "; ".join(sorted({text for value in values if (text := _text(value))}))
 
 
 def _model_missing_inputs(
