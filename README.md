@@ -134,6 +134,18 @@ python scripts/build_ls_viral_peptide_similarity.py
 This writes `data/processed/ls_viral_peptide_similarity.tsv` with peptide
 identity for equal-length pairs and edit-distance similarity for every pair.
 
+## LS-vs-viral near neighbors
+
+Find the nearest non-identical viral CDR3-beta neighbors for each validated
+Lynch syndrome TCR among viral TCRs with the same HLA:
+
+```bash
+python scripts/build_ls_viral_neighbors.py
+```
+
+This writes `data/processed/ls_viral_neighbors.tsv` with the top
+edit-distance-ranked viral neighbors and peptide similarity scores.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

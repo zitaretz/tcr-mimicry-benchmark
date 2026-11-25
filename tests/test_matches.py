@@ -4,10 +4,12 @@ from tcrmimicry.matches import (
     LS_VIRAL_BENCHMARK_COLUMNS,
     LS_VIRAL_EXACT_MATCH_COLUMNS,
     LS_VIRAL_NEGATIVE_CONTROL_COLUMNS,
+    LS_VIRAL_NEIGHBOR_COLUMNS,
     LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS,
     build_ls_viral_benchmark,
     build_ls_viral_exact_matches,
     build_ls_viral_negative_controls,
+    build_ls_viral_neighbors,
     build_ls_viral_peptide_similarity,
 )
 
@@ -136,6 +138,88 @@ def test_build_ls_viral_negative_controls_returns_empty_schema_without_candidate
 
     assert controls.empty
     assert list(controls.columns) == list(LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+
+
+def test_build_ls_viral_neighbors_ranks_hla_matched_nonidentical_cdr3bs() -> None:
+    viral = pd.DataFrame(
+        [
+            _viral_neighbor_row("vdjdb:exact", "CASSIRSSYEQYF"),
+            _viral_neighbor_row(
+                "vdjdb:near",
+                "CASSIRSSYEQFF",
+                antigen_species="CMV",
+                vdjdb_score=1,
+            ),
+            _viral_neighbor_row(
+                "vdjdb:other-hla",
+                "CASSIRSSYEQFF",
+                hla="HLA-B*08:01",
+            ),
+            _viral_neighbor_row(
+                "vdjdb:far",
+                "CASSNEGATIVEA",
+                antigen_species="Adenovirus",
+                vdjdb_score=3,
+            ),
+        ]
+    )
+
+    neighbors = build_ls_viral_neighbors(
+        _ls_manifest().head(1),
+        viral,
+        _ls_epitopes(),
+        neighbors_per_clone=2,
+    )
+
+    assert list(neighbors.columns) == list(LS_VIRAL_NEIGHBOR_COLUMNS)
+    assert neighbors["viral_source_record"].tolist() == ["vdjdb:near", "vdjdb:far"]
+    assert neighbors["neighbor_rank"].tolist() == [1, 2]
+
+    nearest = neighbors.iloc[0]
+    assert nearest["cdr3b_edit_distance"] == 1
+    assert nearest["cdr3b_edit_similarity"] == 12 / 13
+    assert nearest["cdr3b_length_delta"] == 0
+    assert bool(nearest["hla_match"]) is True
+    assert bool(nearest["cdr3b_match"]) is False
+    assert nearest["ls_peptide"] == "TQLARFFPI"
+    assert nearest["viral_peptide"] == "TQLVRFFPI"
+    assert nearest["peptide_edit_distance"] == 1
+
+
+def test_build_ls_viral_neighbors_returns_empty_schema_without_candidates() -> None:
+    viral = pd.DataFrame(
+        [
+            _viral_neighbor_row("vdjdb:exact", "CASSIRSSYEQYF"),
+            _viral_neighbor_row(
+                "vdjdb:other-hla",
+                "CASSIRSSYEQFF",
+                hla="HLA-B*08:01",
+            ),
+        ]
+    )
+
+    neighbors = build_ls_viral_neighbors(
+        _ls_manifest().head(1),
+        viral,
+        _ls_epitopes(),
+    )
+
+    assert neighbors.empty
+    assert list(neighbors.columns) == list(LS_VIRAL_NEIGHBOR_COLUMNS)
+
+
+def test_build_ls_viral_neighbors_rejects_nonpositive_neighbor_count() -> None:
+    try:
+        build_ls_viral_neighbors(
+            _ls_manifest(),
+            _viral_tcrs(),
+            _ls_epitopes(),
+            neighbors_per_clone=0,
+        )
+    except ValueError as error:
+        assert "neighbors_per_clone" in str(error)
+    else:
+        raise AssertionError("Expected an invalid neighbors_per_clone error")
 
 
 def test_build_ls_viral_benchmark_stacks_positives_and_negatives() -> None:
@@ -447,3 +531,33 @@ def _viral_tcrs() -> pd.DataFrame:
             },
         ]
     )
+
+
+def _viral_neighbor_row(
+    source_record: str,
+    cdr3b: str,
+    *,
+    hla: str = "HLA-A*02:01",
+    antigen_species: str = "CMV",
+    vdjdb_score: int = 1,
+) -> dict[str, object]:
+    return {
+        "source_db": "VDJdb",
+        "source_record": source_record,
+        "complex_id": source_record.split(":")[-1],
+        "cdr3a": "CAVNEIGHBOR",
+        "trav": "TRAV1-1",
+        "traj": "TRAJ1",
+        "cdr3b": cdr3b,
+        "trbv": "TRBV7-2",
+        "trbj": "TRBJ2-7",
+        "epitope": "TQLVRFFPI",
+        "epitope_source": "protein",
+        "antigen_species": antigen_species,
+        "hla": hla,
+        "mhc_a": hla,
+        "mhc_b": "B2M",
+        "mhc_class": "MHCI",
+        "vdjdb_score": vdjdb_score,
+        "reference": "PMID:neighbor",
+    }

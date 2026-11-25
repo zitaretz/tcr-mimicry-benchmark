@@ -20,4 +20,5 @@ Suggested starting notebooks:
 - `12_benchmark_figures.ipynb`
 - `13_literature_cases.ipynb`
 - `14_figure_dashboard.ipynb`
+- `15_ls_viral_neighbors.ipynb`
 
