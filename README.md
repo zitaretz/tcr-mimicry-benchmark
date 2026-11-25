@@ -97,3 +97,16 @@ python scripts/build_viral_tcr_references.py
 This writes cached VDJdb files under `data/raw/viral/` and the normalized viral
 reference table to `data/processed/viral_tcrs.tsv`.
 
+## LS-vs-viral exact matches
+
+Find exact CDR3-beta overlaps between the validated Lynch syndrome TCR manifest
+and normalized viral references:
+
+```bash
+python scripts/build_ls_viral_exact_matches.py
+```
+
+This writes `data/processed/ls_viral_exact_matches.tsv` with LS annotations,
+viral annotations, and exact-match flags for HLA, paired CDR3-alpha, and V/J
+genes.
+

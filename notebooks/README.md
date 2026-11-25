@@ -9,4 +9,5 @@ Suggested starting notebooks:
 - `01_literature_benchmark.ipynb`
 - `02_ls_fsp_first_pass.ipynb`
 - `03_viral_tcr_references.ipynb`
+- `04_ls_viral_exact_matches.ipynb`
 
