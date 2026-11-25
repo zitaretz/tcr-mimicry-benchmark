@@ -1,0 +1,40 @@
+[project]
+name = "tcr-mimicry-benchmark"
+version = "0.1.0"
+description = "Benchmarking viral-to-tumor TCR cross-reactivity in recurrent cancer antigens."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+  "jupyterlab>=4.1",
+  "matplotlib>=3.8",
+  "numpy>=1.26",
+  "openpyxl>=3.1",
+  "pandas>=2.2",
+  "pyarrow>=15",
+  "requests>=2.31",
+  "scikit-learn>=1.4",
+  "scipy>=1.12",
+  "seaborn>=0.13",
+  "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+dev = [
+  "jupytext>=1.16",
+  "pytest>=8.0",
+  "ruff>=0.8",
+]
+immune = [
+  "anndata>=0.10",
+  "scirpy>=0.17",
+  "tcrdist3>=0.3",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+

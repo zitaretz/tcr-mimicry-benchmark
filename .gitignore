@@ -1,0 +1,36 @@
+.DS_Store
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+
+# Keep code and small manifests in git; keep downloaded and derived data local.
+data/raw/*
+!data/raw/.gitkeep
+data/interim/*
+!data/interim/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Generated outputs can be rebuilt from scripts/notebooks.
+results/figures/*
+!results/figures/.gitkeep
+results/tables/*
+!results/tables/.gitkeep
+
+# Large single-cell / repertoire artifacts.
+*.h5
+*.h5ad
+*.loom
+*.bam
+*.bai
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.tsv.gz
+*.csv.gz
+

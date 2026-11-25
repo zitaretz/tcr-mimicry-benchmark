@@ -1,0 +1,74 @@
+Metadata-Version: 2.4
+Name: tcr-mimicry-benchmark
+Version: 0.1.0
+Summary: Benchmarking viral-to-tumor TCR cross-reactivity in recurrent cancer antigens.
+Requires-Python: >=3.9
+Description-Content-Type: text/markdown
+Requires-Dist: jupyterlab>=4.1
+Requires-Dist: matplotlib>=3.8
+Requires-Dist: numpy>=1.26
+Requires-Dist: openpyxl>=3.1
+Requires-Dist: pandas>=2.2
+Requires-Dist: pyarrow>=15
+Requires-Dist: requests>=2.31
+Requires-Dist: scikit-learn>=1.4
+Requires-Dist: scipy>=1.12
+Requires-Dist: seaborn>=0.13
+Requires-Dist: tqdm>=4.66
+Provides-Extra: dev
+Requires-Dist: jupytext>=1.16; extra == "dev"
+Requires-Dist: pytest>=8.0; extra == "dev"
+Requires-Dist: ruff>=0.8; extra == "dev"
+Provides-Extra: immune
+Requires-Dist: anndata>=0.10; extra == "immune"
+Requires-Dist: scirpy>=0.17; extra == "immune"
+Requires-Dist: tcrdist3>=0.3; extra == "immune"
+
+# TCR mimicry benchmark
+
+Benchmark and discovery workspace for viral-to-tumor TCR cross-reactivity.
+
+The first milestone is deliberately small: normalize the Lynch syndrome
+frameshift-neoantigen TCR data into a single schema, then compare those TCRs
+against viral specificity datasets with HLA-aware, generation-probability-aware
+baselines before training any model.
+
+## Initial scope
+
+- **Disease context:** Lynch syndrome / MMRd shared frameshift neoantigens
+- **HLA alleles:** HLA-A\*02:01 and HLA-B\*07:02
+- **Seed antigens:** RNF43-2, RNF43-3, TGFBR2-4, BMPR2, MSH3
+- **First outputs:**
+  - GEO and supplement inventory for GSE313246/GSE313248
+  - normalized LS neoantigen-specific TCR table
+  - curated cross-reactivity benchmark with positives and hard negatives
+
+## Layout
+
+```text
+data/
+  raw/         # downloaded GEO/supplement/database files, ignored by git
+  interim/     # parsed intermediate files, ignored by git
+  processed/   # rebuilt analysis tables, ignored by git by default
+  references/  # small hand-curated manifests and benchmark tables
+docs/
+notebooks/
+results/
+  figures/
+  tables/
+scripts/
+src/tcrmimicry/
+tests/
+```
+
+## Development
+
+Create an environment, install the package, then run the tests.
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+pytest
+```
+

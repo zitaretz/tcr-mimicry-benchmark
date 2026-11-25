@@ -1,0 +1,4 @@
+accession	resource_type	source	description
+GSE313248	GEO	NCBI	scRNA-seq and scTCR-seq for circulating neoantigen-specific T cells in Lynch syndrome carriers
+GSE313246	GEO	NCBI	Bulk TCR-seq for public TCR repertoires in Lynch syndrome carriers
+

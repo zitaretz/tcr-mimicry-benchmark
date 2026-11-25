@@ -1,0 +1,14 @@
+README.md
+pyproject.toml
+src/tcr_mimicry_benchmark.egg-info/PKG-INFO
+src/tcr_mimicry_benchmark.egg-info/SOURCES.txt
+src/tcr_mimicry_benchmark.egg-info/dependency_links.txt
+src/tcr_mimicry_benchmark.egg-info/requires.txt
+src/tcr_mimicry_benchmark.egg-info/top_level.txt
+src/tcrmimicry/__init__.py
+src/tcrmimicry/hla.py
+src/tcrmimicry/io.py
+src/tcrmimicry/schema.py
+src/tcrmimicry/scoring.py
+src/tcrmimicry/tcr.py
+tests/test_schema.py

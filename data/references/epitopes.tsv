@@ -1,0 +1,7 @@
+epitope_id	source_gene	hla	peptide	evidence	notes
+RNF43-3	RNF43	HLA-A*02:01		dextramer	Lynch syndrome recurrent frameshift neoantigen
+MSH3	MSH3	HLA-A*02:01		dextramer	Lynch syndrome recurrent frameshift neoantigen
+RNF43-2	RNF43	HLA-B*07:02		dextramer	Lynch syndrome recurrent frameshift neoantigen
+TGFBR2-4	TGFBR2	HLA-B*07:02		dextramer	Lynch syndrome recurrent frameshift neoantigen
+BMPR2	BMPR2	HLA-B*07:02		dextramer	Lynch syndrome recurrent frameshift neoantigen
+

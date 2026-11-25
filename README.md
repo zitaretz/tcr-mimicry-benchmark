@@ -1,0 +1,52 @@
+# TCR mimicry benchmark
+
+Benchmark and discovery workspace for viral-to-tumor TCR cross-reactivity.
+
+The first milestone is deliberately small: normalize the Lynch syndrome
+frameshift-neoantigen TCR data into a single schema, then compare those TCRs
+against viral specificity datasets with HLA-aware, generation-probability-aware
+baselines before training any model.
+
+## Initial scope
+
+- **Disease context:** Lynch syndrome / MMRd shared frameshift neoantigens
+- **HLA alleles:** HLA-A\*02:01 and HLA-B\*07:02
+- **Seed antigens:** RNF43-2, RNF43-3, TGFBR2-4, BMPR2, MSH3
+- **First outputs:**
+  - GEO and supplement inventory for GSE313246/GSE313248
+  - normalized LS neoantigen-specific TCR table
+  - curated cross-reactivity benchmark with positives and hard negatives
+
+## Layout
+
+```text
+data/
+  raw/         # downloaded GEO/supplement/database files, ignored by git
+  interim/     # parsed intermediate files, ignored by git
+  processed/   # rebuilt analysis tables, ignored by git by default
+  references/  # small hand-curated manifests and benchmark tables
+docs/
+notebooks/
+results/
+  figures/
+  tables/
+scripts/
+src/tcrmimicry/
+tests/
+```
+
+## Development
+
+Create an environment with the Homebrew Python, install the package, then run
+the tests. The system `python3` may point at an older Miniconda Python that is
+too old for the JupyterLab stack.
+
+```bash
+/opt/homebrew/bin/python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[dev]"
+pytest
+jupyter-lab
+```
+
