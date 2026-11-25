@@ -2,12 +2,19 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.report import (
+    NEIGHBOR_CLONE_SUMMARY_COLUMNS,
+    NEIGHBOR_TOP_COLUMNS,
+    NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS,
     REPORT_BASELINE_LEADERBOARD_COLUMNS,
     REPORT_OVERVIEW_COLUMNS,
     REPORT_POSITIVE_CLONE_COLUMNS,
     REPORT_POSITIVE_VIRAL_SPECIES_COLUMNS,
     build_baseline_leaderboard,
     build_benchmark_report,
+    build_neighbor_report,
+    select_top_neighbors,
+    summarize_neighbors_by_clone,
+    summarize_neighbors_by_viral_species,
     summarize_overview,
     summarize_positive_clones,
     summarize_positive_viral_species,
@@ -83,6 +90,64 @@ def test_build_baseline_leaderboard_ranks_average_precision() -> None:
     ]
 
 
+def test_build_neighbor_report_returns_all_tables() -> None:
+    report = build_neighbor_report(_neighbors())
+
+    assert set(report) == {
+        "top_neighbors",
+        "clone_summary",
+        "viral_species_summary",
+    }
+
+
+def test_select_top_neighbors_keeps_top_n_per_clone() -> None:
+    top_neighbors = select_top_neighbors(_neighbors(), top_n_per_clone=1)
+
+    assert list(top_neighbors.columns) == list(NEIGHBOR_TOP_COLUMNS)
+    assert top_neighbors["viral_source_record"].tolist() == [
+        "vdjdb:neighbor-a1",
+        "vdjdb:neighbor-b1",
+    ]
+    assert top_neighbors["neighbor_rank"].tolist() == [1, 1]
+
+
+def test_select_top_neighbors_rejects_nonpositive_top_n() -> None:
+    with pytest.raises(ValueError, match="top_n_per_clone"):
+        select_top_neighbors(_neighbors(), top_n_per_clone=0)
+
+
+def test_summarize_neighbors_by_clone_counts_hits() -> None:
+    summary = summarize_neighbors_by_clone(_neighbors())
+
+    assert list(summary.columns) == list(NEIGHBOR_CLONE_SUMMARY_COLUMNS)
+    assert summary["ls_clone_id"].tolist() == ["clone-a", "clone-b"]
+
+    clone_a = summary.iloc[0]
+    assert clone_a["neighbor_count"] == 2
+    assert clone_a["closest_cdr3b_edit_distance"] == 1
+    assert clone_a["best_cdr3b_edit_similarity"] == 0.95
+    assert clone_a["best_peptide_edit_similarity"] == 0.8
+    assert clone_a["trbv_match_count"] == 1
+    assert clone_a["trbj_match_count"] == 2
+    assert clone_a["unique_viral_species"] == 1
+    assert clone_a["unique_viral_peptides"] == 2
+
+
+def test_summarize_neighbors_by_viral_species_counts_hits() -> None:
+    summary = summarize_neighbors_by_viral_species(_neighbors())
+
+    assert list(summary.columns) == list(NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS)
+    assert summary["viral_antigen_species"].tolist() == ["CMV", "EBV"]
+
+    cmv = summary.iloc[0]
+    assert cmv["neighbor_count"] == 2
+    assert cmv["unique_ls_clones"] == 1
+    assert cmv["unique_viral_peptides"] == 2
+    assert cmv["closest_cdr3b_edit_distance"] == 1
+    assert cmv["median_cdr3b_edit_similarity"] == 0.925
+    assert cmv["median_peptide_edit_similarity"] == 0.65
+
+
 def test_build_benchmark_report_returns_empty_schemas_without_rows() -> None:
     report = build_benchmark_report(
         clone_summary=pd.DataFrame(),
@@ -104,6 +169,19 @@ def test_build_benchmark_report_returns_empty_schemas_without_rows() -> None:
     assert report["baseline_leaderboard"].empty
     assert list(report["baseline_leaderboard"].columns) == list(
         REPORT_BASELINE_LEADERBOARD_COLUMNS
+    )
+
+
+def test_build_neighbor_report_returns_empty_schemas_without_rows() -> None:
+    report = build_neighbor_report(pd.DataFrame())
+
+    assert report["top_neighbors"].empty
+    assert list(report["top_neighbors"].columns) == list(NEIGHBOR_TOP_COLUMNS)
+    assert report["clone_summary"].empty
+    assert list(report["clone_summary"].columns) == list(NEIGHBOR_CLONE_SUMMARY_COLUMNS)
+    assert report["viral_species_summary"].empty
+    assert list(report["viral_species_summary"].columns) == list(
+        NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS
     )
 
 
@@ -209,4 +287,78 @@ def _baseline_metric(
         "negative_median": 0.3,
         "positive_max": 0.9,
         "negative_max": 0.4,
+    }
+
+
+def _neighbors() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _neighbor(
+                "neighbor-a1",
+                clone_id="clone-a",
+                species="CMV",
+                epitope="NLVPMVATV",
+                rank=1,
+                cdr3b_distance=1,
+                cdr3b_similarity=0.95,
+                peptide_similarity=0.5,
+                trbv_match=True,
+                trbj_match=True,
+            ),
+            _neighbor(
+                "neighbor-a2",
+                clone_id="clone-a",
+                species="CMV",
+                epitope="TQLVRFFPI",
+                rank=2,
+                cdr3b_distance=2,
+                cdr3b_similarity=0.9,
+                peptide_similarity=0.8,
+                trbv_match=False,
+                trbj_match=True,
+            ),
+            _neighbor(
+                "neighbor-b1",
+                clone_id="clone-b",
+                species="EBV",
+                epitope="GLCTLVAML",
+                rank=1,
+                cdr3b_distance=3,
+                cdr3b_similarity=0.7,
+                peptide_similarity=0.2,
+                trbv_match=False,
+                trbj_match=False,
+            ),
+        ]
+    )
+
+
+def _neighbor(
+    neighbor_id: str,
+    clone_id: str,
+    species: str,
+    epitope: str,
+    rank: int,
+    cdr3b_distance: int,
+    cdr3b_similarity: float,
+    peptide_similarity: float,
+    trbv_match: bool,
+    trbj_match: bool,
+) -> dict[str, object]:
+    return {
+        "neighbor_id": neighbor_id,
+        "ls_clone_id": clone_id,
+        "ls_epitope": "RNF43-3",
+        "ls_hla": "HLA-A*02:01",
+        "neighbor_rank": rank,
+        "viral_antigen_species": species,
+        "viral_epitope": epitope,
+        "viral_peptide": epitope,
+        "viral_source_record": f"vdjdb:{neighbor_id}",
+        "viral_hla": "HLA-A*02:01",
+        "cdr3b_edit_distance": cdr3b_distance,
+        "cdr3b_edit_similarity": cdr3b_similarity,
+        "trbv_match": trbv_match,
+        "trbj_match": trbj_match,
+        "peptide_edit_similarity": peptide_similarity,
     }

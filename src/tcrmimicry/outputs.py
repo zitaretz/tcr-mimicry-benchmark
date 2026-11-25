@@ -51,6 +51,21 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_neighbor_top_hits",
+        Path("results/tables/ls_viral_neighbor_top_hits.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_neighbor_clone_summary",
+        Path("results/tables/ls_viral_neighbor_clone_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_neighbor_viral_species_summary",
+        Path("results/tables/ls_viral_neighbor_viral_species_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

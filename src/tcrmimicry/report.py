@@ -1,4 +1,4 @@
-"""Small report tables for the v0.1 benchmark snapshot."""
+"""Small report tables for LS-vs-viral outputs."""
 
 from __future__ import annotations
 
@@ -44,6 +44,46 @@ REPORT_BASELINE_LEADERBOARD_COLUMNS = (
     "precision_at_positives",
     "positive_median",
     "negative_median",
+)
+
+NEIGHBOR_TOP_COLUMNS = (
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_hla",
+    "neighbor_rank",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_source_record",
+    "viral_hla",
+    "cdr3b_edit_distance",
+    "cdr3b_edit_similarity",
+    "trbv_match",
+    "trbj_match",
+    "peptide_edit_similarity",
+)
+
+NEIGHBOR_CLONE_SUMMARY_COLUMNS = (
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_hla",
+    "neighbor_count",
+    "closest_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "best_peptide_edit_similarity",
+    "trbv_match_count",
+    "trbj_match_count",
+    "unique_viral_species",
+    "unique_viral_peptides",
+)
+
+NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS = (
+    "viral_antigen_species",
+    "neighbor_count",
+    "unique_ls_clones",
+    "unique_viral_peptides",
+    "closest_cdr3b_edit_distance",
+    "median_cdr3b_edit_similarity",
+    "median_peptide_edit_similarity",
 )
 
 
@@ -173,6 +213,97 @@ def build_baseline_leaderboard(baseline_metrics: pd.DataFrame) -> pd.DataFrame:
     return leaderboard.loc[:, REPORT_BASELINE_LEADERBOARD_COLUMNS]
 
 
+def build_neighbor_report(
+    neighbors: pd.DataFrame,
+    top_n_per_clone: int = 3,
+) -> dict[str, pd.DataFrame]:
+    """Build compact report tables from LS-vs-viral neighbor rows."""
+    return {
+        "top_neighbors": select_top_neighbors(
+            neighbors,
+            top_n_per_clone=top_n_per_clone,
+        ),
+        "clone_summary": summarize_neighbors_by_clone(neighbors),
+        "viral_species_summary": summarize_neighbors_by_viral_species(neighbors),
+    }
+
+
+def select_top_neighbors(
+    neighbors: pd.DataFrame,
+    top_n_per_clone: int = 3,
+) -> pd.DataFrame:
+    """Keep the nearest viral TCR neighbors for each LS TCR."""
+    if top_n_per_clone <= 0:
+        raise ValueError("top_n_per_clone must be positive.")
+    if neighbors.empty:
+        return pd.DataFrame(columns=NEIGHBOR_TOP_COLUMNS)
+
+    top_neighbors = neighbors.loc[
+        pd.to_numeric(neighbors["neighbor_rank"]).le(top_n_per_clone)
+    ]
+    return (
+        top_neighbors.loc[:, NEIGHBOR_TOP_COLUMNS]
+        .sort_values(["ls_clone_id", "neighbor_rank"])
+        .reset_index(drop=True)
+    )
+
+
+def summarize_neighbors_by_clone(neighbors: pd.DataFrame) -> pd.DataFrame:
+    """Summarize nearest viral TCR neighborhoods for each LS clone."""
+    if neighbors.empty:
+        return pd.DataFrame(columns=NEIGHBOR_CLONE_SUMMARY_COLUMNS)
+
+    return (
+        neighbors.groupby(["ls_clone_id", "ls_epitope", "ls_hla"], dropna=False)
+        .agg(
+            neighbor_count=("neighbor_id", "size"),
+            closest_cdr3b_edit_distance=("cdr3b_edit_distance", "min"),
+            best_cdr3b_edit_similarity=("cdr3b_edit_similarity", "max"),
+            best_peptide_edit_similarity=("peptide_edit_similarity", "max"),
+            trbv_match_count=("trbv_match", _sum_bool),
+            trbj_match_count=("trbj_match", _sum_bool),
+            unique_viral_species=("viral_antigen_species", "nunique"),
+            unique_viral_peptides=("viral_peptide", "nunique"),
+        )
+        .reset_index()
+        .loc[:, NEIGHBOR_CLONE_SUMMARY_COLUMNS]
+        .sort_values(
+            [
+                "closest_cdr3b_edit_distance",
+                "best_peptide_edit_similarity",
+                "ls_clone_id",
+            ],
+            ascending=[True, False, True],
+        )
+        .reset_index(drop=True)
+    )
+
+
+def summarize_neighbors_by_viral_species(neighbors: pd.DataFrame) -> pd.DataFrame:
+    """Summarize nearest-neighbor rows by viral antigen species."""
+    if neighbors.empty:
+        return pd.DataFrame(columns=NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS)
+
+    return (
+        neighbors.groupby("viral_antigen_species", dropna=False)
+        .agg(
+            neighbor_count=("neighbor_id", "size"),
+            unique_ls_clones=("ls_clone_id", "nunique"),
+            unique_viral_peptides=("viral_peptide", "nunique"),
+            closest_cdr3b_edit_distance=("cdr3b_edit_distance", "min"),
+            median_cdr3b_edit_similarity=("cdr3b_edit_similarity", "median"),
+            median_peptide_edit_similarity=("peptide_edit_similarity", "median"),
+        )
+        .reset_index()
+        .loc[:, NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS]
+        .sort_values(
+            ["neighbor_count", "unique_ls_clones", "viral_antigen_species"],
+            ascending=[False, False, True],
+        )
+        .reset_index(drop=True)
+    )
+
+
 def _positive_rows(df: pd.DataFrame) -> pd.DataFrame:
     return df.loc[df["label"].astype(int).eq(1)]
 
@@ -190,3 +321,9 @@ def _optional_float(row: pd.Series, column: str) -> float | None:
         return None
 
     return float(row[column])
+
+
+def _sum_bool(values: pd.Series) -> int:
+    return int(
+        values.map(lambda value: str(value).strip().lower() in {"1", "true", "yes"}).sum()
+    )
