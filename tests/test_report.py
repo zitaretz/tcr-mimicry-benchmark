@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.report import (
+    CANDIDATE_REPORT_COLUMNS,
     NEIGHBOR_CLONE_SUMMARY_COLUMNS,
     NEIGHBOR_TOP_COLUMNS,
     NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS,
@@ -11,6 +12,7 @@ from tcrmimicry.report import (
     REPORT_POSITIVE_VIRAL_SPECIES_COLUMNS,
     build_baseline_leaderboard,
     build_benchmark_report,
+    build_candidate_report,
     build_neighbor_report,
     select_top_neighbors,
     summarize_neighbors_by_clone,
@@ -98,6 +100,41 @@ def test_build_neighbor_report_returns_all_tables() -> None:
         "clone_summary",
         "viral_species_summary",
     }
+
+
+def test_build_candidate_report_merges_shortlist_with_readiness() -> None:
+    report = build_candidate_report(
+        candidate_shortlist=_candidate_shortlist(),
+        structure_readiness=_structure_readiness(),
+    )
+
+    assert list(report.columns) == list(CANDIDATE_REPORT_COLUMNS)
+    assert report["rank"].tolist() == [1, 2, 3]
+    assert report["candidate_id"].tolist() == [
+        "candidate:exact",
+        "candidate:near",
+        "candidate:public-cmv",
+    ]
+    assert report["chain_context_level"].tolist() == [
+        "paired_cdr3_with_vj",
+        "beta_cdr3",
+        "paired_cdr3",
+    ]
+    assert report["interpretation"].tolist() == [
+        "exact beta reuse with matching TRBV/TRBJ",
+        "near beta neighbor with matching TRBJ",
+        "deprioritized public CMV NLVPMVATV beta-neighbor",
+    ]
+
+
+def test_build_candidate_report_returns_empty_schema_without_candidates() -> None:
+    report = build_candidate_report(
+        candidate_shortlist=pd.DataFrame(),
+        structure_readiness=pd.DataFrame(),
+    )
+
+    assert report.empty
+    assert list(report.columns) == list(CANDIDATE_REPORT_COLUMNS)
 
 
 def test_select_top_neighbors_keeps_top_n_per_clone() -> None:
@@ -236,6 +273,101 @@ def _viral_species(
         "unique_viral_peptides": 1,
         "median_peptide_edit_similarity": 0.1,
     }
+
+
+def _candidate_shortlist() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _candidate(
+                candidate_id="candidate:near",
+                tier="medium",
+                triage_score=6,
+                viral_species="EBV",
+                viral_epitope="RPPIFIRRL",
+                exact_cdr3b_reuse=False,
+                same_trbv=False,
+                same_trbj=True,
+            ),
+            _candidate(
+                candidate_id="candidate:exact",
+                tier="exact_vj_reuse",
+                triage_score=12,
+                viral_species="YFV",
+                viral_epitope="LLWNGPMAV",
+                exact_cdr3b_reuse=True,
+                same_trbv=True,
+                same_trbj=True,
+            ),
+            _candidate(
+                candidate_id="candidate:public-cmv",
+                tier="deprioritize_public_cmv",
+                triage_score=4,
+                viral_species="CMV",
+                viral_epitope="NLVPMVATV",
+                exact_cdr3b_reuse=False,
+                same_trbv=False,
+                same_trbj=True,
+                likely_public_cmv=True,
+            ),
+        ]
+    )
+
+
+def _candidate(
+    candidate_id: str,
+    tier: str,
+    triage_score: int,
+    viral_species: str,
+    viral_epitope: str,
+    exact_cdr3b_reuse: bool,
+    same_trbv: bool,
+    same_trbj: bool,
+    likely_public_cmv: bool = False,
+) -> dict[str, object]:
+    return {
+        "candidate_id": candidate_id,
+        "candidate_tier": tier,
+        "triage_score": triage_score,
+        "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+        "ls_epitope": "RNF43-3",
+        "ls_peptide": "TQLARFFPI",
+        "ls_hla": "HLA-A*02:01",
+        "viral_antigen_species": viral_species,
+        "viral_epitope": viral_epitope,
+        "viral_hla": "HLA-A*02:01",
+        "best_cdr3b_edit_distance": 1,
+        "best_cdr3b_edit_similarity": 0.9,
+        "best_peptide_edit_similarity": 0.2,
+        "same_trbv": same_trbv,
+        "same_trbj": same_trbj,
+        "exact_cdr3b_reuse": exact_cdr3b_reuse,
+        "likely_public_cmv": likely_public_cmv,
+    }
+
+
+def _structure_readiness() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "candidate_id": "candidate:exact",
+                "chain_context_level": "paired_cdr3_with_vj",
+                "tcr_pmhc_model_ready": False,
+                "missing_inputs": "full alpha/beta variable-domain sequences",
+            },
+            {
+                "candidate_id": "candidate:near",
+                "chain_context_level": "beta_cdr3",
+                "tcr_pmhc_model_ready": False,
+                "missing_inputs": "viral paired CDR3-alpha/beta",
+            },
+            {
+                "candidate_id": "candidate:public-cmv",
+                "chain_context_level": "paired_cdr3",
+                "tcr_pmhc_model_ready": False,
+                "missing_inputs": "full alpha/beta variable-domain sequences",
+            },
+        ]
+    )
 
 
 def _peptide_quantiles() -> pd.DataFrame:
