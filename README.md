@@ -259,6 +259,17 @@ python scripts/build_ls_viral_structure_model_plan.py
 
 This writes `results/tables/ls_viral_structure_model_plan.tsv`.
 
+## LS-vs-viral structure sequence requirements
+
+Explode each planned TCR-pMHC model into missing alpha, beta, HLA, and B2M
+sequence requirements:
+
+```bash
+python scripts/build_ls_viral_structure_sequence_requirements.py
+```
+
+This writes `results/tables/ls_viral_structure_sequence_requirements.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked

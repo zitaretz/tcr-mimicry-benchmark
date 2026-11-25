@@ -3,8 +3,10 @@ import pandas as pd
 from tcrmimicry.modeling import (
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
+    STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
+    build_structure_sequence_requirements,
 )
 
 
@@ -90,6 +92,43 @@ def test_build_structure_model_plan_returns_empty_schema_without_candidates() ->
 
     assert model_plan.empty
     assert list(model_plan.columns) == list(STRUCTURE_MODEL_PLAN_COLUMNS)
+
+
+def test_build_structure_sequence_requirements_summarizes_sequence_inputs() -> None:
+    model_plan = build_structure_model_plan(_candidate_shortlist())
+    requirements = build_structure_sequence_requirements(model_plan)
+
+    assert list(requirements.columns) == list(STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
+    assert len(requirements) == 16
+
+    alpha = requirements.iloc[0]
+    assert alpha["requirement_id"] == "candidate:paired:ls:tcr_alpha_variable"
+    assert alpha["sequence_role"] == "tcr_alpha_variable"
+    assert alpha["sequence_name"] == "RNF43-3 TCR alpha variable domain"
+    assert alpha["cdr3"] == "CATDANMYSGGGADGLTF"
+    assert alpha["v_gene"] == "TRAV17"
+    assert alpha["j_gene"] == "TRAJ45"
+    assert alpha["has_lookup_fields"]
+    assert alpha["missing_lookup_fields"] == ""
+
+    hla = requirements.iloc[2]
+    assert hla["sequence_role"] == "hla_class_i_heavy_chain"
+    assert hla["sequence_name"] == "HLA-A*02:01"
+    assert hla["hla"] == "HLA-A*02:01"
+    assert hla["has_lookup_fields"]
+
+    missing_alpha = requirements.loc[
+        requirements["requirement_id"].eq("candidate:beta:viral:tcr_alpha_variable")
+    ].iloc[0]
+    assert not missing_alpha["has_lookup_fields"]
+    assert missing_alpha["missing_lookup_fields"] == "CDR3; V gene; J gene"
+
+
+def test_build_structure_sequence_requirements_returns_empty_schema_without_rows() -> None:
+    requirements = build_structure_sequence_requirements(pd.DataFrame())
+
+    assert requirements.empty
+    assert list(requirements.columns) == list(STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:

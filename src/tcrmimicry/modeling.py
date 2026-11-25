@@ -60,6 +60,32 @@ STRUCTURE_MODEL_PLAN_COLUMNS = (
     "missing_inputs",
 )
 
+STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
+    "requirement_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "target_label",
+    "sequence_role",
+    "sequence_name",
+    "cdr3",
+    "v_gene",
+    "j_gene",
+    "hla",
+    "sequence",
+    "has_lookup_fields",
+    "missing_lookup_fields",
+)
+
+SEQUENCE_ROLE_ORDER = {
+    "tcr_alpha_variable": 0,
+    "tcr_beta_variable": 1,
+    "hla_class_i_heavy_chain": 2,
+    "beta_2_microglobulin": 3,
+}
+
 
 def build_structure_readiness(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
     """Report what is still missing before TCR-pMHC structure modeling."""
@@ -94,6 +120,29 @@ def build_structure_model_plan(candidate_shortlist: pd.DataFrame) -> pd.DataFram
             ["triage_score", "candidate_id", "target_context"],
             ascending=[False, True, True],
         )
+        .reset_index(drop=True)
+    )
+
+
+def build_structure_sequence_requirements(
+    model_plan: pd.DataFrame,
+) -> pd.DataFrame:
+    """Build per-model missing sequence requirements for TCR-pMHC modeling."""
+    if model_plan.empty:
+        return pd.DataFrame(columns=STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
+
+    rows = []
+    for row in model_plan.to_dict("records"):
+        rows.extend(_sequence_requirement_rows(row))
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
+        .assign(_role_order=lambda df: df["sequence_role"].map(SEQUENCE_ROLE_ORDER))
+        .sort_values(
+            ["triage_score", "model_id", "_role_order"],
+            ascending=[False, True, True],
+        )
+        .drop(columns="_role_order")
         .reset_index(drop=True)
     )
 
@@ -250,6 +299,85 @@ def _structure_model_row(
     }
 
 
+def _sequence_requirement_rows(row: dict[str, object]) -> list[dict[str, object]]:
+    return [
+        _sequence_requirement_row(
+            row,
+            sequence_role="tcr_alpha_variable",
+            sequence_name=f"{row['target_label']} TCR alpha variable domain",
+            cdr3_column="cdr3a",
+            v_gene_column="trav",
+            j_gene_column="traj",
+            sequence_column="tcr_alpha_variable_sequence",
+        ),
+        _sequence_requirement_row(
+            row,
+            sequence_role="tcr_beta_variable",
+            sequence_name=f"{row['target_label']} TCR beta variable domain",
+            cdr3_column="cdr3b",
+            v_gene_column="trbv",
+            j_gene_column="trbj",
+            sequence_column="tcr_beta_variable_sequence",
+        ),
+        _sequence_requirement_row(
+            row,
+            sequence_role="hla_class_i_heavy_chain",
+            sequence_name=row["hla"],
+            hla_column="hla",
+            sequence_column="hla_sequence",
+        ),
+        _sequence_requirement_row(
+            row,
+            sequence_role="beta_2_microglobulin",
+            sequence_name="B2M",
+            sequence_column="b2m_sequence",
+        ),
+    ]
+
+
+def _sequence_requirement_row(
+    row: dict[str, object],
+    sequence_role: str,
+    sequence_name: object,
+    sequence_column: str,
+    cdr3_column: str | None = None,
+    v_gene_column: str | None = None,
+    j_gene_column: str | None = None,
+    hla_column: str | None = None,
+) -> dict[str, object]:
+    cdr3 = "" if cdr3_column is None else _text(row[cdr3_column])
+    v_gene = "" if v_gene_column is None else _text(row[v_gene_column])
+    j_gene = "" if j_gene_column is None else _text(row[j_gene_column])
+    hla = "" if hla_column is None else _text(row[hla_column])
+    sequence = _text(row[sequence_column])
+    missing_lookup_fields = _missing_lookup_fields(
+        sequence_role=sequence_role,
+        cdr3=cdr3,
+        v_gene=v_gene,
+        j_gene=j_gene,
+        hla=hla,
+    )
+
+    return {
+        "requirement_id": f"{row['model_id']}:{sequence_role}",
+        "model_id": row["model_id"],
+        "candidate_id": row["candidate_id"],
+        "target_context": row["target_context"],
+        "candidate_tier": row["candidate_tier"],
+        "triage_score": int(row["triage_score"]),
+        "target_label": row["target_label"],
+        "sequence_role": sequence_role,
+        "sequence_name": sequence_name,
+        "cdr3": cdr3,
+        "v_gene": v_gene,
+        "j_gene": j_gene,
+        "hla": hla,
+        "sequence": sequence,
+        "has_lookup_fields": not missing_lookup_fields,
+        "missing_lookup_fields": "; ".join(missing_lookup_fields),
+    }
+
+
 def _chain_context_level(
     has_ls_paired_cdr3: bool,
     has_viral_paired_cdr3: bool,
@@ -296,6 +424,29 @@ def _missing_inputs(
         missing.append("HLA protein sequence")
 
     return "; ".join(missing)
+
+
+def _missing_lookup_fields(
+    sequence_role: str,
+    cdr3: str,
+    v_gene: str,
+    j_gene: str,
+    hla: str,
+) -> list[str]:
+    if sequence_role in {"tcr_alpha_variable", "tcr_beta_variable"}:
+        missing = []
+        if not cdr3:
+            missing.append("CDR3")
+        if not v_gene:
+            missing.append("V gene")
+        if not j_gene:
+            missing.append("J gene")
+        return missing
+
+    if sequence_role == "hla_class_i_heavy_chain" and not hla:
+        return ["HLA allele"]
+
+    return []
 
 
 def _model_missing_inputs(
