@@ -215,3 +215,6 @@ This reads `data/references/known_crossreactive_pairs.tsv` and writes simple
 peptide/HLA similarity scores under `data/processed/`, plus a compact PNG under
 `results/figures/`.
 
+Use `notebooks/14_figure_dashboard.ipynb` to preview all rebuilt PNGs in one
+place.
+

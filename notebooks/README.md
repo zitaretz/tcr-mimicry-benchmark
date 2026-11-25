@@ -19,4 +19,5 @@ Suggested starting notebooks:
 - `11_benchmark_report.ipynb`
 - `12_benchmark_figures.ipynb`
 - `13_literature_cases.ipynb`
+- `14_figure_dashboard.ipynb`
 
