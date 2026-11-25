@@ -93,6 +93,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_neighbor_signal",
+        Path("results/tables/ls_viral_neighbor_signal.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_baseline_scores",
         Path("data/processed/ls_viral_baseline_scores.tsv"),
         "tsv",
