@@ -73,3 +73,14 @@ python scripts/fetch_ls_supplements.py
 This writes cached workbooks under `data/raw/supplements/duzagac_2026/` and
 the parsed workbook/sheet inventory under `results/tables/`.
 
+## Supplement normalization
+
+Normalize the priority supplement tables into rebuilt analysis TSVs:
+
+```bash
+python scripts/normalize_ls_supplements.py
+```
+
+This writes LS epitopes, recurrent clonotypes, tissue/MMRd CRC overlap evidence,
+validated Jurkat TCRs, and a canonical LS manifest under `data/processed/`.
+

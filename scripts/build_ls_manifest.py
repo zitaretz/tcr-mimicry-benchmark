@@ -5,18 +5,21 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-import pandas as pd
-
-from tcrmimicry.schema import CANONICAL_TCR_COLUMNS
-
-
-def build_empty_manifest() -> pd.DataFrame:
-    """Return an empty manifest with the canonical project schema."""
-    return pd.DataFrame(columns=CANONICAL_TCR_COLUMNS)
+from tcrmimicry.ls_supplements import (
+    build_canonical_manifest,
+    build_epitopes,
+    build_validated_tcrs,
+)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--raw-dir",
+        type=Path,
+        default=Path("data/raw/supplements/duzagac_2026"),
+        help="Directory containing LS supplement workbooks.",
+    )
     parser.add_argument(
         "--out",
         type=Path,
@@ -26,7 +29,9 @@ def main() -> None:
     args = parser.parse_args()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    build_empty_manifest().to_csv(args.out, sep="\t", index=False)
+    epitopes = build_epitopes(args.raw_dir)
+    validated_tcrs = build_validated_tcrs(args.raw_dir, epitopes)
+    build_canonical_manifest(validated_tcrs).to_csv(args.out, sep="\t", index=False)
 
 
 if __name__ == "__main__":
