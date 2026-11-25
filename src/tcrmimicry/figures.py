@@ -1,0 +1,154 @@
+"""Matplotlib figures for the v0.1 benchmark report."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+os.environ.setdefault(
+    "MPLCONFIGDIR",
+    str(Path(tempfile.gettempdir()) / "tcr_mimicry_matplotlib"),
+)
+
+import matplotlib
+import pandas as pd
+from matplotlib.figure import Figure
+
+matplotlib.use("Agg")
+
+FIGURE_OUTPUTS = {
+    "positive_clones": "positive_clones.png",
+    "positive_viral_species": "positive_viral_species.png",
+    "baseline_leaderboard": "baseline_leaderboard.png",
+}
+
+
+def build_report_figures(
+    positive_clones: pd.DataFrame,
+    positive_viral_species: pd.DataFrame,
+    baseline_leaderboard: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build all report figures."""
+    return {
+        "positive_clones": plot_positive_clones(positive_clones),
+        "positive_viral_species": plot_positive_viral_species(
+            positive_viral_species
+        ),
+        "baseline_leaderboard": plot_baseline_leaderboard(baseline_leaderboard),
+    }
+
+
+def save_report_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save report figures and return their output paths."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    paths = {}
+    for name, figure in figures.items():
+        path = out_dir / FIGURE_OUTPUTS[name]
+        figure.savefig(path, dpi=dpi, bbox_inches="tight", facecolor="white")
+        paths[name] = path
+
+    return paths
+
+
+def plot_positive_clones(positive_clones: pd.DataFrame) -> Figure:
+    """Plot exact viral reuse counts by LS clone."""
+    plot_df = positive_clones.sort_values(
+        ["positive_count", "ls_clone_id"],
+        ascending=[True, False],
+    )
+    labels = [
+        f"{row.ls_epitope}\n{row.ls_hla}\n{row.ls_clone_id.rsplit(':', 1)[-1]}"
+        for row in plot_df.itertuples()
+    ]
+
+    return _barh(
+        values=plot_df["positive_count"].tolist(),
+        labels=labels,
+        color="#2c7fb8",
+        xlabel="Exact viral CDR3-beta hits",
+        title="Lynch syndrome TCRs with viral exact-reuse hits",
+        annotate=lambda value: f"{int(value)}",
+        xmax=max(3, int(plot_df["positive_count"].max()) + 1),
+    )
+
+
+def plot_positive_viral_species(positive_viral_species: pd.DataFrame) -> Figure:
+    """Plot exact viral reuse counts by viral species."""
+    plot_df = positive_viral_species.sort_values(
+        ["positive_count", "viral_antigen_species"],
+        ascending=[True, False],
+    )
+
+    return _barh(
+        values=plot_df["positive_count"].tolist(),
+        labels=plot_df["viral_antigen_species"].tolist(),
+        color="#31a354",
+        xlabel="Exact viral CDR3-beta hits",
+        title="Viral species among exact-reuse positives",
+        annotate=lambda value: f"{int(value)}",
+        xmax=max(3, int(plot_df["positive_count"].max()) + 1),
+    )
+
+
+def plot_baseline_leaderboard(baseline_leaderboard: pd.DataFrame) -> Figure:
+    """Plot average precision by untrained baseline score."""
+    plot_df = baseline_leaderboard.sort_values(
+        ["average_precision", "score_name"],
+        ascending=[True, False],
+    )
+    labels = [label.removeprefix("score_") for label in plot_df["score_name"]]
+
+    return _barh(
+        values=plot_df["average_precision"].tolist(),
+        labels=labels,
+        color="#756bb1",
+        xlabel="Average precision",
+        title="Untrained baseline ranking scores",
+        annotate=lambda value: f"{value:.3f}",
+        xmax=1.05,
+    )
+
+
+def _barh(
+    values: list[float],
+    labels: list[str],
+    color: str,
+    xlabel: str,
+    title: str,
+    annotate: Callable[[float], str],
+    xmax: float,
+) -> Figure:
+    import matplotlib.pyplot as plt
+
+    figure_height = max(2.8, 0.52 * len(labels) + 1.35)
+    figure, axis = plt.subplots(figsize=(7.2, figure_height), layout="constrained")
+    axis.barh(range(len(values)), values, color=color, height=0.62)
+
+    axis.set_yticks(range(len(labels)), labels=labels)
+    axis.set_xlim(0, xmax)
+    axis.set_xlabel(xlabel)
+    axis.set_title(title, pad=12, weight="bold")
+    axis.grid(axis="x", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    for index, value in enumerate(values):
+        axis.text(
+            value + xmax * 0.02,
+            index,
+            annotate(value),
+            va="center",
+            ha="left",
+            fontsize=9,
+        )
+
+    return figure

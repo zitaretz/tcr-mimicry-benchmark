@@ -1,0 +1,89 @@
+from pathlib import Path
+
+import pandas as pd
+
+from tcrmimicry.figures import (
+    FIGURE_OUTPUTS,
+    build_report_figures,
+    save_report_figures,
+)
+
+
+def test_build_report_figures_returns_all_figures() -> None:
+    figures = build_report_figures(
+        positive_clones=_positive_clones(),
+        positive_viral_species=_positive_viral_species(),
+        baseline_leaderboard=_baseline_leaderboard(),
+    )
+
+    assert set(figures) == set(FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_report_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_report_figures(
+        positive_clones=_positive_clones(),
+        positive_viral_species=_positive_viral_species(),
+        baseline_leaderboard=_baseline_leaderboard(),
+    )
+
+    paths = save_report_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def _close_figures(figures: dict[str, object]) -> None:
+    for figure in figures.values():
+        figure.clf()
+
+
+def _positive_clones() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "ls_clone_id": ["ls:clone-a", "ls:clone-b"],
+            "ls_epitope": ["RNF43-3", "TGFBR2-4"],
+            "ls_hla": ["HLA-A*02:01", "HLA-B*07:02"],
+            "positive_count": [2, 1],
+            "positive_hla_match_count": [1, 0],
+            "control_count": [100, 100],
+        }
+    )
+
+
+def _positive_viral_species() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "viral_antigen_species": ["HBV", "YFV"],
+            "positive_count": [2, 1],
+            "unique_ls_clones": [2, 1],
+            "unique_viral_peptides": [1, 1],
+            "median_peptide_edit_similarity": [0.09, 0],
+        }
+    )
+
+
+def _baseline_leaderboard() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "rank": [1, 2, 3],
+            "score_name": [
+                "score_cdr3b_edit_similarity",
+                "score_cdr3_mean_similarity",
+                "score_peptide_edit_similarity",
+            ],
+            "average_precision": [1.0, 0.44, 0.004],
+            "roc_auc": [1.0, 0.96, 0.35],
+            "precision_at_positives": [1, 0.5, 0],
+            "positive_median": [1, 0.57, 0.09],
+            "negative_median": [0.47, 0.34, 0.11],
+        }
+    )

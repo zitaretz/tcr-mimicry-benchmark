@@ -190,3 +190,14 @@ python scripts/build_benchmark_report.py
 This writes overview, positive-clone, positive-viral-species, and baseline
 leaderboard TSVs under `results/tables/`.
 
+## Benchmark figures
+
+Plot the compact v0.1 report tables:
+
+```bash
+python scripts/build_benchmark_figures.py
+```
+
+This writes positive-clone, positive-viral-species, and baseline-leaderboard
+PNGs under `results/figures/`.
+
