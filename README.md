@@ -225,6 +225,18 @@ python scripts/build_ls_viral_neighbor_signal.py
 This writes `results/tables/ls_viral_neighbor_signal.tsv` with per-clone
 nearest-neighbor percentiles against the HLA-matched control distribution.
 
+## LS-vs-viral candidate shortlist
+
+Collapse exact CDR3-beta reuse events and close HLA-matched viral neighbors into
+one triaged candidate table:
+
+```bash
+python scripts/build_ls_viral_candidate_shortlist.py
+```
+
+This writes `results/tables/ls_viral_candidate_shortlist.tsv` with one row per
+LS clone, viral epitope, and viral HLA candidate.
+
 ## Baseline scores
 
 Score the labeled benchmark with untrained single-feature baselines:

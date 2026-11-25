@@ -82,6 +82,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_neighbor_signal.py",
     ),
     PipelineStep(
+        key="build_ls_viral_candidate_shortlist",
+        description="Build the triaged LS-vs-viral candidate shortlist",
+        script="scripts/build_ls_viral_candidate_shortlist.py",
+    ),
+    PipelineStep(
         key="build_baseline_scores",
         description="Score untrained baselines",
         script="scripts/build_baseline_scores.py",

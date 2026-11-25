@@ -98,6 +98,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_candidate_shortlist",
+        Path("results/tables/ls_viral_candidate_shortlist.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_baseline_scores",
         Path("data/processed/ls_viral_baseline_scores.tsv"),
         "tsv",
