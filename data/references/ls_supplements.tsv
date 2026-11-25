@@ -1,0 +1,9 @@
+supplement_id	table_id	filename	title	url	priority	notes
+mmc2	S1	mmc2.xlsx	Clinical, demographic, and tumor characteristics of the Lynch syndrome cohort	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc2.xlsx	false	Table S1
+mmc3	S2	mmc3.xlsx	Peptides used in the functional assays	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc3.xlsx	true	Table S2; epitope definitions
+mmc4	S3	mmc4.xlsx	Single-cell cohort patients with >1% circulating neoantigen-specific T cell positivity	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc4.xlsx	false	Table S3
+mmc5	S4	mmc5.xlsx	Top 30 cluster-specific marker genes of T cell clusters	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc5.xlsx	false	Table S4
+mmc6	S5	mmc6.xlsx	Public and tissue-overlapping neoantigen-specific TCR clonotypes across Lynch syndrome carriers	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc6.xlsx	true	Table S5; public TCRs
+mmc7	S6	mmc7.xlsx	Circulating neoantigen-specific TCR clonotypes overlapping tissue and published repertoires	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc7.xlsx	true	Table S6; tissue and MMRd CRC overlaps
+mmc8	S7	mmc8.xlsx	Selected recurrent NeoAg-specific TCRbeta clonotypes functionally validated in Jurkat reporter assays	https://pmc.ncbi.nlm.nih.gov/articles/instance/13710556/bin/mmc8.xlsx	true	Table S7; Jurkat-validated TCRs
+
