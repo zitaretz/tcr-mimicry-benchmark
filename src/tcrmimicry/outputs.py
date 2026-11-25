@@ -1,0 +1,202 @@
+"""Smoke checks for rebuilt local outputs."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+import pandas as pd
+
+from tcrmimicry.io import read_table
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+@dataclass(frozen=True)
+class RebuiltOutput:
+    """One expected file from the local rebuild pipeline."""
+
+    key: str
+    path: Path
+    kind: Literal["tsv", "png"]
+    min_rows: int = 1
+    min_bytes: int = 1
+
+
+EXPECTED_REBUILT_OUTPUTS = (
+    RebuiltOutput("ls_epitopes", Path("data/processed/ls_epitopes.tsv"), "tsv"),
+    RebuiltOutput("ls_tcr_clonotypes", Path("data/processed/ls_tcr_clonotypes.tsv"), "tsv"),
+    RebuiltOutput(
+        "ls_tcr_overlap_evidence",
+        Path("data/processed/ls_tcr_overlap_evidence.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput("ls_validated_tcrs", Path("data/processed/ls_validated_tcrs.tsv"), "tsv"),
+    RebuiltOutput("ls_manifest", Path("data/processed/ls_manifest.tsv"), "tsv"),
+    RebuiltOutput("viral_tcrs", Path("data/processed/viral_tcrs.tsv"), "tsv"),
+    RebuiltOutput(
+        "ls_viral_exact_matches",
+        Path("data/processed/ls_viral_exact_matches.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_peptide_similarity",
+        Path("data/processed/ls_viral_peptide_similarity.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_negative_controls",
+        Path("data/processed/ls_viral_negative_controls.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark",
+        Path("data/processed/ls_viral_benchmark.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark_features",
+        Path("data/processed/ls_viral_benchmark_features.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_baseline_scores",
+        Path("data/processed/ls_viral_baseline_scores.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "known_crossreactive_pair_scores",
+        Path("data/processed/known_crossreactive_pair_scores.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark_clone_summary",
+        Path("results/tables/ls_viral_benchmark_clone_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark_hla_summary",
+        Path("results/tables/ls_viral_benchmark_hla_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark_viral_species_summary",
+        Path("results/tables/ls_viral_benchmark_viral_species_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_benchmark_peptide_quantiles",
+        Path("results/tables/ls_viral_benchmark_peptide_quantiles.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_baseline_metrics",
+        Path("results/tables/ls_viral_baseline_metrics.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_report_overview",
+        Path("results/tables/ls_viral_report_overview.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_report_positive_clones",
+        Path("results/tables/ls_viral_report_positive_clones.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_report_positive_viral_species",
+        Path("results/tables/ls_viral_report_positive_viral_species.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_report_baseline_leaderboard",
+        Path("results/tables/ls_viral_report_baseline_leaderboard.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "positive_clones",
+        Path("results/figures/positive_clones.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "positive_viral_species",
+        Path("results/figures/positive_viral_species.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "baseline_leaderboard",
+        Path("results/figures/baseline_leaderboard.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "known_crossreactive_pairs",
+        Path("results/figures/known_crossreactive_pairs.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+)
+
+OUTPUT_CHECK_COLUMNS = ("key", "path", "kind", "rows", "bytes")
+
+
+def check_rebuilt_outputs(
+    root: Path,
+    outputs: tuple[RebuiltOutput, ...] = EXPECTED_REBUILT_OUTPUTS,
+) -> pd.DataFrame:
+    """Check that rebuilt TSVs and PNGs are present and nonempty."""
+    rows = []
+    errors = []
+
+    for output in outputs:
+        row, error = _check_output(root, output)
+        rows.append(row)
+        if error:
+            errors.append(error)
+
+    if errors:
+        raise ValueError("Output smoke checks failed:\n- " + "\n- ".join(errors))
+
+    summary = pd.DataFrame(rows, columns=OUTPUT_CHECK_COLUMNS)
+    summary["rows"] = summary["rows"].astype("Int64")
+    return summary
+
+
+def _check_output(root: Path, output: RebuiltOutput) -> tuple[dict[str, object], str]:
+    path = root / output.path
+    row: dict[str, object] = {
+        "key": output.key,
+        "path": output.path.as_posix(),
+        "kind": output.kind,
+        "rows": None,
+        "bytes": 0,
+    }
+
+    if not path.exists():
+        return row, f"{output.key}: missing {output.path}"
+
+    byte_size = path.stat().st_size
+    row["bytes"] = byte_size
+    if byte_size < output.min_bytes:
+        return row, f"{output.key}: expected at least {output.min_bytes} bytes"
+
+    if output.kind == "png":
+        if path.read_bytes()[: len(PNG_SIGNATURE)] != PNG_SIGNATURE:
+            return row, f"{output.key}: not a PNG file"
+
+        return row, ""
+
+    try:
+        table = read_table(path)
+    except (OSError, UnicodeDecodeError, ValueError, pd.errors.ParserError) as error:
+        return row, f"{output.key}: could not read {output.path}: {error}"
+
+    row["rows"] = len(table)
+    if len(table) < output.min_rows:
+        return row, f"{output.key}: expected at least {output.min_rows} rows"
+
+    return row, ""
