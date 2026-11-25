@@ -92,6 +92,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_structure_readiness.py",
     ),
     PipelineStep(
+        key="build_ls_viral_structure_model_plan",
+        description="Build planned LS-vs-viral TCR-pMHC model rows",
+        script="scripts/build_ls_viral_structure_model_plan.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_candidate_report",
         description="Build the compact LS-vs-viral candidate report",
         script="scripts/build_ls_viral_candidate_report.py",
