@@ -18,6 +18,7 @@ from tcrmimicry.modeling import (
     build_structure_sequence_target_summary,
     build_structure_sequence_targets,
     build_tcr_germline_targets,
+    build_tcr_variable_sequence_sources,
 )
 
 
@@ -437,6 +438,66 @@ def test_build_tcr_germline_targets_returns_empty_schema_without_rows() -> None:
     assert list(targets.columns) == list(TCR_GERMLINE_TARGET_COLUMNS)
 
 
+def test_build_tcr_variable_sequence_sources_assembles_variable_domains() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+
+    sources = build_tcr_variable_sequence_sources(
+        targets,
+        _germline_sources(),
+    )
+
+    assert list(sources.columns) == list(STRUCTURE_SEQUENCE_SOURCE_COLUMNS)
+    assert len(sources) == 3
+
+    alpha = sources.loc[
+        sources["sequence_name"].eq("TRAV17/TRAJ45 CATDANMYSGGGADGLTF")
+    ].iloc[0]
+    assert alpha["sequence_role"] == "tcr_alpha_variable"
+    assert alpha["cdr3"] == "CATDANMYSGGGADGLTF"
+    assert alpha["sequence"] == "TRAV17CATDANMYSGGGADGLTFTRAJ45"
+    assert alpha["sequence_accession"] == "IMGT:TRAV17*01; IMGT:TRAJ45*01"
+
+    beta = sources.loc[
+        sources["sequence_name"].eq("TRBV9/TRBJ2-7 CASSVAAGSSYEQYF")
+    ].iloc[0]
+    assert beta["sequence_role"] == "tcr_beta_variable"
+    assert beta["sequence"] == "TRBV9CASSVAAGSSYEQYFTRBJ27"
+
+
+def test_build_tcr_variable_sequence_sources_rejects_missing_segments() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+
+    with pytest.raises(ValueError, match="Missing TCR germline segment source"):
+        build_tcr_variable_sequence_sources(
+            targets,
+            pd.DataFrame(
+                [
+                    _germline_source(
+                        chain="alpha",
+                        segment_role="trav",
+                        gene="TRAV17",
+                    )
+                ],
+                columns=TCR_GERMLINE_SOURCE_COLUMNS,
+            ),
+        )
+
+
+def test_build_tcr_variable_sequence_sources_returns_empty_schema_without_rows() -> None:
+    sources = build_tcr_variable_sequence_sources(pd.DataFrame(), pd.DataFrame())
+
+    assert sources.empty
+    assert list(sources.columns) == list(STRUCTURE_SEQUENCE_SOURCE_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -538,3 +599,53 @@ def _germline_source(
         "sequence_url": "https://example.com/imgt",
         "curator_notes": "test TCR germline source",
     }
+
+
+def _germline_sources() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _germline_source(
+                chain="alpha",
+                segment_role="trav",
+                gene="TRAV17",
+                allele="TRAV17*01",
+                sequence="TRAV17CATD",
+            ),
+            _germline_source(
+                chain="alpha",
+                segment_role="traj",
+                gene="TRAJ45",
+                allele="TRAJ45*01",
+                sequence="YSGGGADGLTFTRAJ45",
+            ),
+            _germline_source(
+                chain="alpha",
+                segment_role="trav",
+                gene="TRAV12-2",
+                allele="TRAV12-2*01",
+                sequence="TRAV122CAVN",
+            ),
+            _germline_source(
+                chain="alpha",
+                segment_role="traj",
+                gene="TRAJ30",
+                allele="TRAJ30*01",
+                sequence="RDDKIIFTRAJ30",
+            ),
+            _germline_source(
+                chain="beta",
+                segment_role="trbv",
+                gene="TRBV9",
+                allele="TRBV9*01",
+                sequence="TRBV9CASSV",
+            ),
+            _germline_source(
+                chain="beta",
+                segment_role="trbj",
+                gene="TRBJ2-7",
+                allele="TRBJ2-7*01",
+                sequence="SYEQYFTRBJ27",
+            ),
+        ],
+        columns=TCR_GERMLINE_SOURCE_COLUMNS,
+    )

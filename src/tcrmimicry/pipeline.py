@@ -107,6 +107,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_structure_sequence_targets.py",
     ),
     PipelineStep(
+        key="build_ls_viral_tcr_variable_sequences",
+        description="Assemble TCR variable-domain sequence sources",
+        script="scripts/build_ls_viral_tcr_variable_sequences.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_sequence_fill_template",
         description="Build structure sequence curation template",
         script="scripts/build_ls_viral_structure_sequence_fill_template.py",

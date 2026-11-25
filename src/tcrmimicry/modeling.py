@@ -373,10 +373,7 @@ def build_tcr_germline_targets(
     if sequence_targets.empty:
         return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
 
-    tcr_targets = sequence_targets.loc[
-        sequence_targets["sequence_role"].isin(TCR_SEQUENCE_ROLES)
-        & sequence_targets["fill_status"].eq("needs_sequence")
-    ]
+    tcr_targets = _fillable_tcr_targets(sequence_targets)
     if tcr_targets.empty:
         return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
 
@@ -419,6 +416,48 @@ def build_tcr_germline_targets(
             ascending=[False, False, True, True],
         )
         .loc[:, TCR_GERMLINE_TARGET_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_tcr_variable_sequence_sources(
+    sequence_targets: pd.DataFrame,
+    germline_sources: pd.DataFrame,
+) -> pd.DataFrame:
+    """Assemble full TCR variable domains from germline V/J and observed CDR3."""
+    if sequence_targets.empty:
+        return pd.DataFrame(columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS)
+
+    source_by_segment = _tcr_germline_sources_by_segment_id(germline_sources)
+    rows = []
+    for target in _fillable_tcr_targets(sequence_targets).to_dict("records"):
+        v_segment_role, j_segment_role = _tcr_segment_roles(target["sequence_role"])
+        v_source = _tcr_germline_segment_source(
+            source_by_segment,
+            segment_role=v_segment_role,
+            gene=_text(target["v_gene"]),
+        )
+        j_source = _tcr_germline_segment_source(
+            source_by_segment,
+            segment_role=j_segment_role,
+            gene=_text(target["j_gene"]),
+        )
+        rows.append(
+            _tcr_variable_sequence_source_row(
+                target=target,
+                v_source=v_source,
+                j_source=j_source,
+            )
+        )
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_SEQUENCE_SOURCE_COLUMNS)
+        .assign(_role_order=lambda df: df["sequence_role"].map(SEQUENCE_ROLE_ORDER))
+        .sort_values(
+            ["_role_order", "sequence_name"],
+            ascending=[True, True],
+        )
+        .drop(columns="_role_order")
         .reset_index(drop=True)
     )
 
@@ -742,6 +781,19 @@ def _tcr_germline_rows(
     ]
 
 
+def _fillable_tcr_targets(sequence_targets: pd.DataFrame) -> pd.DataFrame:
+    return sequence_targets.loc[
+        sequence_targets["sequence_role"].isin(TCR_SEQUENCE_ROLES)
+        & pd.Series(
+            [
+                _target_has_lookup_fields(row)
+                for row in sequence_targets.to_dict("records")
+            ],
+            index=sequence_targets.index,
+        )
+    ]
+
+
 def _tcr_germline_target_rows(
     sequence_target_id: str,
     sequence_role: str,
@@ -775,6 +827,40 @@ def _tcr_germline_target_rows(
     ]
 
 
+def _tcr_variable_sequence_source_row(
+    target: dict[str, object],
+    v_source: dict[str, object],
+    j_source: dict[str, object],
+) -> dict[str, object]:
+    cdr3 = _text(target["cdr3"])
+    sequence = _assemble_tcr_variable_sequence(
+        v_sequence=_text(v_source["sequence"]),
+        cdr3=cdr3,
+        j_sequence=_text(j_source["sequence"]),
+    )
+    v_accession = _text(v_source["sequence_accession"])
+    j_accession = _text(j_source["sequence_accession"])
+
+    return {
+        "sequence_role": target["sequence_role"],
+        "sequence_name": target["sequence_name"],
+        "cdr3": cdr3,
+        "v_gene": target["v_gene"],
+        "j_gene": target["j_gene"],
+        "hla": "",
+        "sequence": sequence,
+        "sequence_source": "IMGT/GENE-DB V/J assembly",
+        "sequence_accession": f"{v_accession}; {j_accession}",
+        "sequence_url": _join_unique(
+            pd.Series([v_source["sequence_url"], j_source["sequence_url"]])
+        ),
+        "curator_notes": (
+            f"V prefix from {v_accession} and J suffix from "
+            f"{j_accession} joined to observed CDR3 {cdr3}."
+        ),
+    }
+
+
 def _tcr_germline_output_row(
     row: dict[str, object],
     source_by_segment: dict[str, dict[str, object]],
@@ -797,6 +883,41 @@ def _tcr_germline_output_row(
         "candidate_count": int(row["candidate_count"]),
         "max_triage_score": int(row["max_triage_score"]),
     }
+
+
+def _assemble_tcr_variable_sequence(
+    v_sequence: str,
+    cdr3: str,
+    j_sequence: str,
+) -> str:
+    v_cysteine_index = v_sequence.rfind("C")
+    if v_cysteine_index < 0:
+        raise ValueError(f"V sequence lacks a conserved CDR3 cysteine: {v_sequence}")
+
+    j_start, j_overlap_size = _longest_suffix_match(cdr3, j_sequence)
+    if j_start < 0:
+        raise ValueError(f"CDR3 {cdr3} does not overlap J sequence {j_sequence}")
+
+    return f"{v_sequence[:v_cysteine_index]}{cdr3}{j_sequence[j_start + j_overlap_size:]}"
+
+
+def _longest_suffix_match(query: str, target: str) -> tuple[int, int]:
+    for size in range(min(len(query), len(target)), 0, -1):
+        suffix = query[-size:]
+        start = target.find(suffix)
+        if start >= 0:
+            return start, size
+
+    return -1, 0
+
+
+def _tcr_segment_roles(sequence_role: object) -> tuple[str, str]:
+    if sequence_role == "tcr_alpha_variable":
+        return "trav", "traj"
+    if sequence_role == "tcr_beta_variable":
+        return "trbv", "trbj"
+
+    raise ValueError(f"Unsupported TCR sequence role: {sequence_role}")
 
 
 def _chain_context_level(
@@ -918,6 +1039,23 @@ def _tcr_germline_sources_by_segment_id(
         sources[segment_target_id] = row
 
     return sources
+
+
+def _tcr_germline_segment_source(
+    sources: dict[str, dict[str, object]],
+    segment_role: str,
+    gene: str,
+) -> dict[str, object]:
+    segment_target_id = _tcr_germline_segment_id(
+        {"segment_role": segment_role, "gene": gene}
+    )
+
+    try:
+        return sources[segment_target_id]
+    except KeyError:
+        raise ValueError(
+            f"Missing TCR germline segment source: {segment_role} {gene}"
+        ) from None
 
 
 def _tcr_germline_source_row(row: dict[str, object]) -> dict[str, object]:

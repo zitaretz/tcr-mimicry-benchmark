@@ -281,6 +281,16 @@ python scripts/build_ls_viral_structure_sequence_targets.py
 
 This writes `results/tables/ls_viral_structure_sequence_targets.tsv`.
 
+## LS-vs-viral TCR variable sequences
+
+Assemble observed CDR3 loops with IMGT/GENE-DB V and J germline segments:
+
+```bash
+python scripts/build_ls_viral_tcr_variable_sequences.py
+```
+
+This writes `results/tables/ls_viral_tcr_variable_sequences.tsv`.
+
 ## LS-vs-viral structure sequence target summary
 
 Summarize unique structure-sequence targets by sequence type and fill status:

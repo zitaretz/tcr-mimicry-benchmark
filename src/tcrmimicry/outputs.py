@@ -123,6 +123,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_tcr_variable_sequences",
+        Path("results/tables/ls_viral_tcr_variable_sequences.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_structure_sequence_target_summary",
         Path("results/tables/ls_viral_structure_sequence_target_summary.tsv"),
         "tsv",
