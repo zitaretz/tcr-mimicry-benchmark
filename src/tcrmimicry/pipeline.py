@@ -132,6 +132,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_structure_model_input_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_top_ready_models",
+        description="Select top ready LS-vs-viral model pairs",
+        script="scripts/build_ls_viral_top_ready_models.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",
