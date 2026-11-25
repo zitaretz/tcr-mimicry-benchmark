@@ -10,19 +10,24 @@ from tcrmimicry.report import (
     NEIGHBOR_TOP_COLUMNS,
     NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS,
     READY_MODEL_INPUT_COLUMNS,
+    READY_MODEL_PAIR_COLUMNS,
     REPORT_BASELINE_LEADERBOARD_COLUMNS,
     REPORT_OVERVIEW_COLUMNS,
     REPORT_POSITIVE_CLONE_COLUMNS,
     REPORT_POSITIVE_VIRAL_SPECIES_COLUMNS,
+    TOP_READY_MODEL_INPUT_COLUMNS,
     build_baseline_leaderboard,
     build_benchmark_report,
     build_candidate_report,
     build_model_input_report,
     build_neighbor_report,
+    build_ready_model_pairs,
+    build_top_ready_model_report,
     render_candidate_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
     select_top_neighbors,
+    select_top_ready_model_inputs,
     summarize_missing_modeling_inputs,
     summarize_model_inputs,
     summarize_neighbors_by_clone,
@@ -312,6 +317,57 @@ def test_build_model_input_report_returns_empty_schemas_without_rows() -> None:
     assert list(report["blocked"].columns) == list(BLOCKED_MODEL_INPUT_COLUMNS)
 
 
+def test_build_top_ready_model_report_returns_all_tables() -> None:
+    report = build_top_ready_model_report(_ready_model_inputs())
+
+    assert set(report) == {"ready_pairs", "top_ready_model_inputs"}
+
+
+def test_build_ready_model_pairs_ranks_paired_ls_viral_jobs() -> None:
+    pairs = build_ready_model_pairs(_ready_model_inputs(), max_pairs=1)
+
+    assert list(pairs.columns) == list(READY_MODEL_PAIR_COLUMNS)
+    assert pairs["candidate_id"].tolist() == [
+        "candidate:exact",
+        "candidate:medium",
+    ]
+    assert pairs["selection_rank"].tolist() == [1, 2]
+    assert pairs["selected_for_first_batch"].tolist() == [True, False]
+    assert pairs.iloc[0]["ls_model_input_id"] == "candidate_exact_ls"
+    assert pairs.iloc[0]["viral_model_input_id"] == "candidate_exact_viral"
+    assert pairs.iloc[0]["viral_peptide"] == "LLWNGPMAV"
+
+
+def test_select_top_ready_model_inputs_keeps_selected_pairs() -> None:
+    ready_model_inputs = _ready_model_inputs()
+    pairs = build_ready_model_pairs(ready_model_inputs, max_pairs=1)
+
+    top = select_top_ready_model_inputs(
+        ready_model_inputs,
+        pairs,
+        batch_name="smoke",
+    )
+
+    assert list(top.columns) == list(TOP_READY_MODEL_INPUT_COLUMNS)
+    assert top["model_id"].tolist() == [
+        "candidate:exact:ls",
+        "candidate:exact:viral",
+    ]
+    assert top["selection_rank"].tolist() == [1, 1]
+    assert top["batch_name"].tolist() == ["smoke", "smoke"]
+
+
+def test_build_top_ready_model_report_returns_empty_schemas_without_rows() -> None:
+    report = build_top_ready_model_report(pd.DataFrame())
+
+    assert report["ready_pairs"].empty
+    assert list(report["ready_pairs"].columns) == list(READY_MODEL_PAIR_COLUMNS)
+    assert report["top_ready_model_inputs"].empty
+    assert list(report["top_ready_model_inputs"].columns) == list(
+        TOP_READY_MODEL_INPUT_COLUMNS
+    )
+
+
 def test_build_benchmark_report_returns_empty_schemas_without_rows() -> None:
     report = build_benchmark_report(
         clone_summary=pd.DataFrame(),
@@ -555,6 +611,55 @@ def _model_inputs() -> pd.DataFrame:
     )
 
 
+def _ready_model_inputs() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _model_input(
+                "candidate:medium:viral",
+                candidate_id="candidate:medium",
+                target_context="viral",
+                triage_score=8,
+                alphafold3_json="alphafold3/medium_viral.json",
+                multichain_fasta="fasta/medium_viral.fasta",
+            ),
+            _model_input(
+                "candidate:exact:viral",
+                candidate_id="candidate:exact",
+                target_context="viral",
+                triage_score=12,
+                alphafold3_json="alphafold3/exact_viral.json",
+                multichain_fasta="fasta/exact_viral.fasta",
+                peptide="LLWNGPMAV",
+                target_label="YFV",
+            ),
+            _model_input(
+                "candidate:exact:ls",
+                candidate_id="candidate:exact",
+                target_context="ls",
+                triage_score=12,
+                alphafold3_json="alphafold3/exact_ls.json",
+                multichain_fasta="fasta/exact_ls.fasta",
+            ),
+            _model_input(
+                "candidate:unpaired:ls",
+                candidate_id="candidate:unpaired",
+                target_context="ls",
+                triage_score=10,
+                alphafold3_json="alphafold3/unpaired_ls.json",
+                multichain_fasta="fasta/unpaired_ls.fasta",
+            ),
+            _model_input(
+                "candidate:medium:ls",
+                candidate_id="candidate:medium",
+                target_context="ls",
+                triage_score=8,
+                alphafold3_json="alphafold3/medium_ls.json",
+                multichain_fasta="fasta/medium_ls.fasta",
+            ),
+        ]
+    )
+
+
 def _model_input(
     model_id: str,
     candidate_id: str,
@@ -565,6 +670,8 @@ def _model_input(
     status: str = "ready",
     missing_inputs: str = "",
     cdr3a: str = "CATDANMYSGGGADGLTF",
+    peptide: str = "TQLARFFPI",
+    target_label: str = "RNF43-3",
 ) -> dict[str, object]:
     return {
         "model_id": model_id,
@@ -576,8 +683,8 @@ def _model_input(
         "ls_clone_id": "duzagac_2026:RNF43-3_C5",
         "ls_epitope": "RNF43-3",
         "viral_antigen_species": "YFV",
-        "target_label": "RNF43-3",
-        "peptide": "TQLARFFPI",
+        "target_label": target_label,
+        "peptide": peptide,
         "hla": "HLA-A*02:01",
         "cdr3a": cdr3a,
         "trav": "TRAV17",

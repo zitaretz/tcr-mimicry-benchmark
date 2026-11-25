@@ -158,6 +158,16 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_ready_model_pairs",
+        Path("results/tables/ls_viral_ready_model_pairs.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_top_ready_model_inputs",
+        Path("results/tables/ls_viral_top_ready_model_inputs.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",

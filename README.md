@@ -327,6 +327,18 @@ These write `results/tables/ls_viral_ready_model_inputs.tsv`,
 `results/tables/ls_viral_blocked_model_inputs.tsv`, and
 `results/figures/model_input_status.png`.
 
+## LS-vs-viral top ready models
+
+Pair candidates where both the LS and viral TCR-pMHC jobs are ready, then
+select the first small mirrored batch for structure prediction smoke testing:
+
+```bash
+python scripts/build_ls_viral_top_ready_models.py
+```
+
+This writes `results/tables/ls_viral_ready_model_pairs.tsv` and
+`results/tables/ls_viral_top_ready_model_inputs.tsv`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

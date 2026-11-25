@@ -140,6 +140,32 @@ READY_MODEL_INPUT_COLUMNS = (
     "multichain_fasta",
 )
 
+READY_MODEL_PAIR_COLUMNS = (
+    "selection_rank",
+    "selected_for_first_batch",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "ls_model_input_id",
+    "viral_model_input_id",
+    "ls_peptide",
+    "viral_peptide",
+    "hla",
+    "ls_alphafold3_json",
+    "viral_alphafold3_json",
+    "ls_multichain_fasta",
+    "viral_multichain_fasta",
+)
+
+TOP_READY_MODEL_INPUT_COLUMNS = (
+    "selection_rank",
+    "batch_name",
+    *READY_MODEL_INPUT_COLUMNS,
+)
+
 BLOCKED_MODEL_INPUT_COLUMNS = (
     "model_id",
     "candidate_id",
@@ -354,6 +380,112 @@ def select_blocked_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
     return _sort_model_inputs(
         model_inputs.loc[model_inputs["model_input_status"].ne("ready")]
     ).loc[:, BLOCKED_MODEL_INPUT_COLUMNS]
+
+
+def build_top_ready_model_report(
+    ready_model_inputs: pd.DataFrame,
+    max_pairs: int = 2,
+    batch_name: str = "first_boltz_af3_smoke",
+) -> dict[str, pd.DataFrame]:
+    """Build paired and first-batch tables for runnable model inputs."""
+    ready_pairs = build_ready_model_pairs(
+        ready_model_inputs,
+        max_pairs=max_pairs,
+    )
+    return {
+        "ready_pairs": ready_pairs,
+        "top_ready_model_inputs": select_top_ready_model_inputs(
+            ready_model_inputs,
+            ready_pairs,
+            batch_name=batch_name,
+        ),
+    }
+
+
+def build_ready_model_pairs(
+    ready_model_inputs: pd.DataFrame,
+    max_pairs: int = 2,
+) -> pd.DataFrame:
+    """Pair candidates with both LS and viral model inputs ready to run."""
+    if max_pairs <= 0:
+        raise ValueError("max_pairs must be positive.")
+    if ready_model_inputs.empty:
+        return pd.DataFrame(columns=READY_MODEL_PAIR_COLUMNS)
+
+    ls_rows = ready_model_inputs.loc[ready_model_inputs["target_context"].eq("ls")]
+    viral_rows = ready_model_inputs.loc[
+        ready_model_inputs["target_context"].eq("viral")
+    ]
+    pairs = ls_rows.merge(
+        viral_rows,
+        on="candidate_id",
+        how="inner",
+        suffixes=("_ls", "_viral"),
+    )
+    if pairs.empty:
+        return pd.DataFrame(columns=READY_MODEL_PAIR_COLUMNS)
+
+    pairs = (
+        pairs.assign(
+            candidate_tier=lambda df: df["candidate_tier_ls"],
+            triage_score=lambda df: pd.to_numeric(df["triage_score_ls"]),
+            ls_clone_id=lambda df: df["ls_clone_id_ls"],
+            ls_epitope=lambda df: df["ls_epitope_ls"],
+            viral_antigen_species=lambda df: df["viral_antigen_species_ls"],
+            ls_model_input_id=lambda df: df["model_input_id_ls"],
+            viral_model_input_id=lambda df: df["model_input_id_viral"],
+            ls_peptide=lambda df: df["peptide_ls"],
+            viral_peptide=lambda df: df["peptide_viral"],
+            hla=lambda df: df["hla_ls"],
+            ls_alphafold3_json=lambda df: df["alphafold3_json_ls"],
+            viral_alphafold3_json=lambda df: df["alphafold3_json_viral"],
+            ls_multichain_fasta=lambda df: df["multichain_fasta_ls"],
+            viral_multichain_fasta=lambda df: df["multichain_fasta_viral"],
+        )
+        .sort_values(
+            ["triage_score", "candidate_id"],
+            ascending=[False, True],
+        )
+        .reset_index(drop=True)
+        .assign(
+            selection_rank=lambda df: range(1, len(df) + 1),
+            selected_for_first_batch=lambda df: df["selection_rank"].le(max_pairs),
+        )
+    )
+
+    return pairs.loc[:, READY_MODEL_PAIR_COLUMNS]
+
+
+def select_top_ready_model_inputs(
+    ready_model_inputs: pd.DataFrame,
+    ready_pairs: pd.DataFrame,
+    batch_name: str = "first_boltz_af3_smoke",
+) -> pd.DataFrame:
+    """Select paired LS and viral model inputs for the first modeling batch."""
+    if ready_model_inputs.empty or ready_pairs.empty:
+        return pd.DataFrame(columns=TOP_READY_MODEL_INPUT_COLUMNS)
+
+    first_batch_pairs = ready_pairs.loc[
+        ready_pairs["selected_for_first_batch"].map(_bool),
+        ["candidate_id", "selection_rank"],
+    ]
+    if first_batch_pairs.empty:
+        return pd.DataFrame(columns=TOP_READY_MODEL_INPUT_COLUMNS)
+
+    return (
+        ready_model_inputs.merge(
+            first_batch_pairs,
+            on="candidate_id",
+            how="inner",
+        )
+        .assign(
+            batch_name=batch_name,
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+        )
+        .sort_values(["selection_rank", "_context_order"])
+        .loc[:, TOP_READY_MODEL_INPUT_COLUMNS]
+        .reset_index(drop=True)
+    )
 
 
 def build_benchmark_report(
