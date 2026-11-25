@@ -50,3 +50,15 @@ pytest
 jupyter-lab
 ```
 
+## GEO inventory
+
+Fetch the Lynch syndrome GEO Series records and their linked sample metadata:
+
+```bash
+python scripts/fetch_geo_metadata.py
+```
+
+This writes cached SOFT records under `data/raw/geo/` and parsed summaries under
+`results/tables/`. Both locations are ignored by git because they can be
+rebuilt.
+
