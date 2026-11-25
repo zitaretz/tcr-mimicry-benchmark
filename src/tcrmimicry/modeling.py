@@ -111,6 +111,27 @@ STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS = (
     "max_triage_score",
 )
 
+STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS = (
+    "sequence_target_id",
+    "sequence_role",
+    "sequence_name",
+    "fill_status",
+    "missing_lookup_fields",
+    "model_count",
+    "candidate_count",
+    "max_triage_score",
+    "target_contexts",
+    "cdr3",
+    "v_gene",
+    "j_gene",
+    "hla",
+    "sequence",
+    "sequence_source",
+    "sequence_accession",
+    "sequence_url",
+    "curator_notes",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
@@ -244,6 +265,45 @@ def build_structure_sequence_target_summary(
     )
 
     return summary.loc[:, STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS]
+
+
+def build_structure_sequence_fill_template(
+    sequence_targets: pd.DataFrame,
+) -> pd.DataFrame:
+    """Build a fillable sequence-curation template from unique targets."""
+    if sequence_targets.empty:
+        return pd.DataFrame(columns=STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
+
+    rows = [
+        _sequence_fill_template_row(row)
+        for row in sequence_targets.to_dict("records")
+    ]
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
+        .assign(
+            _fill_status_order=lambda df: df["fill_status"].map(
+                {
+                    "needs_sequence": 0,
+                    "filled": 1,
+                    "blocked_lookup_fields": 2,
+                }
+            ),
+            _role_order=lambda df: df["sequence_role"].map(SEQUENCE_ROLE_ORDER),
+        )
+        .sort_values(
+            [
+                "_fill_status_order",
+                "max_triage_score",
+                "model_count",
+                "_role_order",
+                "sequence_name",
+            ],
+            ascending=[True, False, False, True, True],
+        )
+        .drop(columns=["_fill_status_order", "_role_order"])
+        .reset_index(drop=True)
+    )
 
 
 def _structure_readiness_row(row: dict[str, object]) -> dict[str, object]:
@@ -464,6 +524,29 @@ def _sequence_requirement_rows(row: dict[str, object]) -> list[dict[str, object]
     ]
 
 
+def _sequence_fill_template_row(row: dict[str, object]) -> dict[str, object]:
+    return {
+        "sequence_target_id": row["sequence_target_id"],
+        "sequence_role": row["sequence_role"],
+        "sequence_name": row["sequence_name"],
+        "fill_status": _sequence_fill_status(row),
+        "missing_lookup_fields": row["missing_lookup_fields"],
+        "model_count": row["model_count"],
+        "candidate_count": row["candidate_count"],
+        "max_triage_score": int(row["max_triage_score"]),
+        "target_contexts": row["target_contexts"],
+        "cdr3": row["cdr3"],
+        "v_gene": row["v_gene"],
+        "j_gene": row["j_gene"],
+        "hla": row["hla"],
+        "sequence": row["sequence"],
+        "sequence_source": "",
+        "sequence_accession": "",
+        "sequence_url": "",
+        "curator_notes": "",
+    }
+
+
 def _sequence_requirement_row(
     row: dict[str, object],
     sequence_role: str,
@@ -596,6 +679,15 @@ def _sequence_target_key(row: pd.Series | dict[str, object]) -> str:
         values = (sequence_role,)
 
     return "\x1f".join(_text(value) for value in values)
+
+
+def _sequence_fill_status(row: dict[str, object]) -> str:
+    if _text(row["sequence"]):
+        return "filled"
+    if _bool(row["has_lookup_fields"]):
+        return "needs_sequence"
+
+    return "blocked_lookup_fields"
 
 
 def _sequence_target_id(row: pd.Series | dict[str, object]) -> str:
