@@ -46,6 +46,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_neighbors",
+        Path("data/processed/ls_viral_neighbors.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

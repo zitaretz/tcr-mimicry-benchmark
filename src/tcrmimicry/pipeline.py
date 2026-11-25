@@ -42,6 +42,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_peptide_similarity.py",
     ),
     PipelineStep(
+        key="build_ls_viral_neighbors",
+        description="Find nearest HLA-matched viral CDR3-beta neighbors",
+        script="scripts/build_ls_viral_neighbors.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_negative_controls",
         description="Sample HLA-matched viral negative controls",
         script="scripts/build_ls_viral_negative_controls.py",
