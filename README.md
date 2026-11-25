@@ -339,6 +339,18 @@ python scripts/build_ls_viral_top_ready_models.py
 This writes `results/tables/ls_viral_ready_model_pairs.tsv` and
 `results/tables/ls_viral_top_ready_model_inputs.tsv`.
 
+## LS-vs-viral Boltz first batch
+
+Convert the selected AF3/FASTA model inputs into Boltz structure-and-binding
+JSON payloads for the first mirrored LS-vs-viral smoke batch:
+
+```bash
+python scripts/build_ls_viral_boltz_first_batch.py
+```
+
+This writes `results/tables/ls_viral_first_structure_batch.tsv` and ready
+Boltz JSON files under `results/model_inputs/ls_viral_tcr_pmhc/boltz/`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

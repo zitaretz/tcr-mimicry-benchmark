@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.modeling import (
+    BOLTZ_STRUCTURE_BATCH_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
@@ -13,6 +14,8 @@ from tcrmimicry.modeling import (
     TCR_GERMLINE_SOURCE_COLUMNS,
     TCR_GERMLINE_TARGET_COLUMNS,
     alphafold3_model_input,
+    boltz_structure_payload,
+    build_boltz_structure_batch,
     build_structure_model_inputs,
     build_structure_model_plan,
     build_structure_readiness,
@@ -552,6 +555,26 @@ def test_alphafold3_model_input_builds_chain_json() -> None:
     assert payload["sequences"][2]["protein"]["sequence"] == "TQLARFFPI"
 
 
+def test_boltz_structure_payload_builds_entities() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    row = model_inputs.loc[
+        model_inputs["model_id"].eq("candidate:paired:ls")
+    ].iloc[0]
+
+    payload = boltz_structure_payload(row)
+
+    assert [entity["type"] for entity in payload["entities"]] == ["protein"] * 5
+    assert [entity["chain_ids"] for entity in payload["entities"]] == [
+        ["A"],
+        ["B"],
+        ["C"],
+        ["D"],
+        ["E"],
+    ]
+    assert payload["entities"][0]["value"] == "HLASEQ"
+    assert payload["entities"][2]["value"] == "TQLARFFPI"
+
+
 def test_multichain_fasta_model_input_builds_chain_fasta() -> None:
     model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
     row = model_inputs.loc[
@@ -565,6 +588,36 @@ def test_multichain_fasta_model_input_builds_chain_fasta() -> None:
     assert fasta.endswith(">E|protein|tcr_beta_variable\nTRBV9CASSVAAGSSYEQYFTRBJ27\n")
 
 
+def test_build_boltz_structure_batch_selects_first_batch_rows() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    top_ready_model_inputs = pd.DataFrame(
+        [
+            _top_ready_model_input("candidate_paired_viral", selection_rank=1),
+            _top_ready_model_input("candidate_paired_ls", selection_rank=1),
+            _top_ready_model_input("candidate_beta_ls", selection_rank=2),
+        ]
+    )
+
+    batch = build_boltz_structure_batch(top_ready_model_inputs, model_inputs)
+
+    assert list(batch.columns) == list(BOLTZ_STRUCTURE_BATCH_COLUMNS)
+    assert batch["model_input_id"].tolist() == [
+        "candidate_paired_ls",
+        "candidate_paired_viral",
+        "candidate_beta_ls",
+    ]
+    assert batch["boltz_run_name"].tolist() == [
+        "first_boltz_af3_smoke__candidate_paired_ls",
+        "first_boltz_af3_smoke__candidate_paired_viral",
+        "first_boltz_af3_smoke__candidate_beta_ls",
+    ]
+    assert batch["boltz_json"].tolist() == [
+        "boltz/candidate_paired_ls.json",
+        "boltz/candidate_paired_viral.json",
+        "boltz/candidate_beta_ls.json",
+    ]
+
+
 def test_build_structure_model_inputs_returns_empty_schema_without_rows() -> None:
     model_inputs = build_structure_model_inputs(
         pd.DataFrame(),
@@ -574,6 +627,13 @@ def test_build_structure_model_inputs_returns_empty_schema_without_rows() -> Non
 
     assert model_inputs.empty
     assert list(model_inputs.columns) == list(STRUCTURE_MODEL_INPUT_COLUMNS)
+
+
+def test_build_boltz_structure_batch_returns_empty_schema_without_rows() -> None:
+    batch = build_boltz_structure_batch(pd.DataFrame(), pd.DataFrame())
+
+    assert batch.empty
+    assert list(batch.columns) == list(BOLTZ_STRUCTURE_BATCH_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:
@@ -755,3 +815,15 @@ def _structure_model_input_parts() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataF
         pd.concat([tcr_sources, other_sources], ignore_index=True),
     )
     return model_plan, requirements, filled
+
+
+def _top_ready_model_input(
+    model_input_id: str,
+    selection_rank: int,
+    batch_name: str = "first_boltz_af3_smoke",
+) -> dict[str, object]:
+    return {
+        "model_input_id": model_input_id,
+        "selection_rank": selection_rank,
+        "batch_name": batch_name,
+    }
