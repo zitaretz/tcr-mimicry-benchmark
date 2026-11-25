@@ -13,4 +13,5 @@ Suggested starting notebooks:
 - `05_ls_viral_peptide_similarity.ipynb`
 - `06_viral_negative_controls.ipynb`
 - `07_ls_viral_benchmark.ipynb`
+- `08_benchmark_summary.ipynb`
 

@@ -144,3 +144,14 @@ python scripts/build_ls_viral_benchmark.py
 This writes `data/processed/ls_viral_benchmark.tsv` with `label = 1` for exact
 TCR-reuse hits and `label = 0` for sampled viral controls.
 
+## Benchmark summary
+
+Summarize the labeled benchmark for sanity checks:
+
+```bash
+python scripts/build_benchmark_summary.py
+```
+
+This writes per-clone, HLA, viral-species, and peptide-quantile summary TSVs
+under `results/tables/`.
+
