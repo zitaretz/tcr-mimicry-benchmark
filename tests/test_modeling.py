@@ -9,6 +9,7 @@ from tcrmimicry.modeling import (
     STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
+    TCR_GERMLINE_SOURCE_COLUMNS,
     TCR_GERMLINE_TARGET_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
@@ -379,6 +380,56 @@ def test_build_tcr_germline_targets_deduplicates_missing_vj_genes() -> None:
     assert trbv["curator_notes"] == ""
 
 
+def test_build_tcr_germline_targets_merges_germline_sources() -> None:
+    requirements = build_structure_sequence_requirements(
+        build_structure_model_plan(_candidate_shortlist())
+    )
+    template = build_structure_sequence_fill_template(
+        build_structure_sequence_targets(requirements)
+    )
+
+    targets = build_tcr_germline_targets(
+        template,
+        requirements,
+        pd.DataFrame(
+            [
+                _germline_source(
+                    chain="beta",
+                    segment_role="trbv",
+                    gene="TRBV9",
+                    allele="TRBV9*01",
+                    sequence="TRBVSEQ",
+                )
+            ],
+            columns=TCR_GERMLINE_SOURCE_COLUMNS,
+        ),
+    )
+
+    trbv = targets.loc[targets["gene"].eq("TRBV9")].iloc[0]
+    assert trbv["sequence"] == "TRBVSEQ"
+    assert trbv["sequence_source"] == "IMGT/GENE-DB"
+    assert trbv["sequence_accession"] == "IMGT:TRBV9*01"
+
+
+def test_build_tcr_germline_targets_rejects_duplicate_germline_sources() -> None:
+    requirements = build_structure_sequence_requirements(
+        build_structure_model_plan(_candidate_shortlist())
+    )
+    template = build_structure_sequence_fill_template(
+        build_structure_sequence_targets(requirements)
+    )
+    sources = pd.DataFrame(
+        [
+            _germline_source(chain="beta", segment_role="trbv", gene="TRBV9"),
+            _germline_source(chain="beta", segment_role="trbv", gene="TRBV9"),
+        ],
+        columns=TCR_GERMLINE_SOURCE_COLUMNS,
+    )
+
+    with pytest.raises(ValueError, match="Duplicate TCR germline source"):
+        build_tcr_germline_targets(template, requirements, sources)
+
+
 def test_build_tcr_germline_targets_returns_empty_schema_without_rows() -> None:
     targets = build_tcr_germline_targets(pd.DataFrame(), pd.DataFrame())
 
@@ -466,4 +517,24 @@ def _sequence_source(
         "sequence_accession": sequence_accession,
         "sequence_url": "https://example.com/sequence",
         "curator_notes": "test sequence source",
+    }
+
+
+def _germline_source(
+    chain: str,
+    segment_role: str,
+    gene: str,
+    allele: str = "TRBV9*01",
+    sequence: str = "SEQUENCE",
+) -> dict[str, object]:
+    return {
+        "chain": chain,
+        "segment_role": segment_role,
+        "gene": gene,
+        "allele": allele,
+        "sequence": sequence,
+        "sequence_source": "IMGT/GENE-DB",
+        "sequence_accession": f"IMGT:{allele}",
+        "sequence_url": "https://example.com/imgt",
+        "curator_notes": "test TCR germline source",
     }

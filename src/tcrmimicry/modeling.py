@@ -162,6 +162,18 @@ TCR_GERMLINE_TARGET_COLUMNS = (
     "max_triage_score",
 )
 
+TCR_GERMLINE_SOURCE_COLUMNS = (
+    "chain",
+    "segment_role",
+    "gene",
+    "allele",
+    "sequence",
+    "sequence_source",
+    "sequence_accession",
+    "sequence_url",
+    "curator_notes",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
@@ -355,6 +367,7 @@ def build_structure_sequence_fill_template(
 def build_tcr_germline_targets(
     sequence_targets: pd.DataFrame,
     sequence_requirements: pd.DataFrame,
+    germline_sources: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Deduplicate missing TCR variable-domain targets into V/J genes."""
     if sequence_targets.empty:
@@ -371,7 +384,8 @@ def build_tcr_germline_targets(
     if not rows:
         return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
 
-    return (
+    source_by_segment = _tcr_germline_sources_by_segment_id(germline_sources)
+    grouped = (
         pd.DataFrame(rows)
         .groupby(["chain", "segment_role", "gene"], sort=False)
         .agg(
@@ -381,17 +395,16 @@ def build_tcr_germline_targets(
             max_triage_score=("triage_score", "max"),
         )
         .reset_index()
+        .assign(target_count=lambda df: df["sequence_target_ids"].str.count(";") + 1)
+    )
+    target_rows = [
+        _tcr_germline_output_row(row, source_by_segment)
+        for row in grouped.to_dict("records")
+    ]
+
+    return (
+        pd.DataFrame(target_rows, columns=TCR_GERMLINE_TARGET_COLUMNS)
         .assign(
-            segment_target_id=lambda df: [
-                _tcr_germline_segment_id(row)
-                for row in df.to_dict("records")
-            ],
-            sequence="",
-            sequence_source="",
-            sequence_accession="",
-            sequence_url="",
-            curator_notes="",
-            target_count=lambda df: df["sequence_target_ids"].str.count(";") + 1,
             _segment_order=lambda df: df["segment_role"].map(
                 TCR_GERMLINE_SEGMENT_ORDER
             ),
@@ -762,6 +775,30 @@ def _tcr_germline_target_rows(
     ]
 
 
+def _tcr_germline_output_row(
+    row: dict[str, object],
+    source_by_segment: dict[str, dict[str, object]],
+) -> dict[str, object]:
+    segment_target_id = _tcr_germline_segment_id(row)
+    source = source_by_segment.get(segment_target_id, {})
+
+    return {
+        "segment_target_id": segment_target_id,
+        "chain": row["chain"],
+        "segment_role": row["segment_role"],
+        "gene": row["gene"],
+        "sequence": source.get("sequence", ""),
+        "sequence_source": source.get("sequence_source", ""),
+        "sequence_accession": source.get("sequence_accession", ""),
+        "sequence_url": source.get("sequence_url", ""),
+        "curator_notes": source.get("curator_notes", ""),
+        "target_count": int(row["target_count"]),
+        "model_count": int(row["model_count"]),
+        "candidate_count": int(row["candidate_count"]),
+        "max_triage_score": int(row["max_triage_score"]),
+    }
+
+
 def _chain_context_level(
     has_ls_paired_cdr3: bool,
     has_viral_paired_cdr3: bool,
@@ -863,6 +900,37 @@ def _sequence_sources_by_target_id(
         sources[sequence_target_id] = row
 
     return sources
+
+
+def _tcr_germline_sources_by_segment_id(
+    germline_sources: pd.DataFrame | None,
+) -> dict[str, dict[str, object]]:
+    if germline_sources is None or germline_sources.empty:
+        return {}
+
+    sources = {}
+    for source in germline_sources.to_dict("records"):
+        row = _tcr_germline_source_row(source)
+        segment_target_id = _tcr_germline_segment_id(row)
+        if segment_target_id in sources:
+            raise ValueError(f"Duplicate TCR germline source: {segment_target_id}")
+
+        sources[segment_target_id] = row
+
+    return sources
+
+
+def _tcr_germline_source_row(row: dict[str, object]) -> dict[str, object]:
+    return {
+        "chain": _text(row["chain"]),
+        "segment_role": _text(row["segment_role"]),
+        "gene": _text(row["gene"]),
+        "sequence": _text(row["sequence"]),
+        "sequence_source": _text(row["sequence_source"]),
+        "sequence_accession": _text(row["sequence_accession"]),
+        "sequence_url": _text(row["sequence_url"]),
+        "curator_notes": _text(row["curator_notes"]),
+    }
 
 
 def _sequence_source_row(row: dict[str, object]) -> dict[str, object]:

@@ -302,6 +302,15 @@ python scripts/build_ls_viral_tcr_germline_targets.py
 
 This writes `results/tables/ls_viral_tcr_germline_targets.tsv`.
 
+To refresh the curated IMGT/GENE-DB amino-acid sequences for those targets:
+
+```bash
+python scripts/fetch_imgt_tcr_germline_sequences.py
+```
+
+This caches IMGT FASTA pages under `data/raw/imgt/` and writes
+`data/references/tcr_germline_sequences.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked
