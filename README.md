@@ -201,3 +201,15 @@ python scripts/build_benchmark_figures.py
 This writes positive-clone, positive-viral-species, and baseline-leaderboard
 PNGs under `results/figures/`.
 
+## Literature cases
+
+Score hand-curated literature examples of positive and negative TCR
+cross-reactivity:
+
+```bash
+python scripts/build_literature_case_scores.py
+```
+
+This reads `data/references/known_crossreactive_pairs.tsv` and writes simple
+peptide/HLA similarity scores under `data/processed/`.
+
