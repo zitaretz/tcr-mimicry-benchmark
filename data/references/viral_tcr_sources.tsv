@@ -1,0 +1,2 @@
+source_id	url	raw_filename	parser	notes
+vdjdb_2026_11_06	https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip	vdjdb.txt.gz	vdjdb	Human MHC-I viral TCR rows from the VDJdb legacy export
