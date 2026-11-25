@@ -50,6 +50,18 @@ pytest
 jupyter-lab
 ```
 
+## Local rebuild
+
+After the raw supplement workbooks and viral TCR sources are cached, rebuild the
+LS-vs-viral benchmark and literature-case TSVs and PNGs in dependency order:
+
+```bash
+python scripts/rebuild_local_outputs.py
+```
+
+Use the fetch scripts below only when the raw ignored caches need to be
+refreshed.
+
 ## GEO inventory
 
 Fetch the Lynch syndrome GEO Series records and their linked sample metadata:

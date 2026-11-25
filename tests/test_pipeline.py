@@ -1,0 +1,79 @@
+from pathlib import Path
+
+import pytest
+
+from tcrmimicry.pipeline import LOCAL_REBUILD_STEPS, PipelineStep, run_steps, select_steps
+
+
+def test_local_rebuild_steps_are_in_dependency_order() -> None:
+    assert [step.key for step in LOCAL_REBUILD_STEPS] == [
+        "normalize_ls_supplements",
+        "build_viral_tcr_references",
+        "build_ls_viral_exact_matches",
+        "build_ls_viral_peptide_similarity",
+        "build_ls_viral_negative_controls",
+        "build_ls_viral_benchmark",
+        "build_benchmark_summary",
+        "build_benchmark_features",
+        "build_baseline_scores",
+        "build_benchmark_report",
+        "build_benchmark_figures",
+        "build_literature_case_scores",
+        "build_literature_case_figures",
+    ]
+
+
+def test_select_steps_returns_inclusive_window() -> None:
+    steps = _steps()
+
+    selected = select_steps(
+        steps,
+        start_at="second",
+        stop_after="third",
+    )
+
+    assert [step.key for step in selected] == ["second", "third"]
+
+
+def test_select_steps_rejects_unknown_step() -> None:
+    with pytest.raises(ValueError, match="Unknown pipeline step"):
+        select_steps(_steps(), start_at="nope")
+
+
+def test_select_steps_rejects_start_after_stop() -> None:
+    with pytest.raises(ValueError, match="comes after stop"):
+        select_steps(_steps(), start_at="third", stop_after="second")
+
+
+def test_run_steps_invokes_runner_in_order(capsys: pytest.CaptureFixture[str]) -> None:
+    calls = []
+
+    def runner(command: list[str], **kwargs: object) -> None:
+        calls.append((command, kwargs))
+
+    run_steps(
+        _steps()[:2],
+        cwd=Path("/tmp/project"),
+        python="python",
+        runner=runner,
+    )
+
+    assert calls == [
+        (
+            ["python", "scripts/first.py"],
+            {"cwd": Path("/tmp/project"), "check": True},
+        ),
+        (
+            ["python", "scripts/second.py"],
+            {"cwd": Path("/tmp/project"), "check": True},
+        ),
+    ]
+    assert "[1/2] first: First step" in capsys.readouterr().out
+
+
+def _steps() -> tuple[PipelineStep, ...]:
+    return (
+        PipelineStep("first", "First step", "scripts/first.py"),
+        PipelineStep("second", "Second step", "scripts/second.py"),
+        PipelineStep("third", "Third step", "scripts/third.py"),
+    )
