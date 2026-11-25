@@ -19,7 +19,7 @@ class RebuiltOutput:
 
     key: str
     path: Path
-    kind: Literal["tsv", "png"]
+    kind: Literal["tsv", "png", "text"]
     min_rows: int = 1
     min_bytes: int = 1
 
@@ -111,6 +111,12 @@ EXPECTED_REBUILT_OUTPUTS = (
         "ls_viral_candidate_report",
         Path("results/tables/ls_viral_candidate_report.tsv"),
         "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_candidate_markdown",
+        Path("results/reports/ls_viral_candidate_report.md"),
+        "text",
+        min_bytes=500,
     ),
     RebuiltOutput(
         "candidate_shortlist",
@@ -245,6 +251,14 @@ def _check_output(root: Path, output: RebuiltOutput) -> tuple[dict[str, object],
     if output.kind == "png":
         if path.read_bytes()[: len(PNG_SIGNATURE)] != PNG_SIGNATURE:
             return row, f"{output.key}: not a PNG file"
+
+        return row, ""
+
+    if output.kind == "text":
+        try:
+            path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            return row, f"{output.key}: could not read {output.path}: {error}"
 
         return row, ""
 
