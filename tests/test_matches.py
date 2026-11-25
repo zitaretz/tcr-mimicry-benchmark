@@ -2,8 +2,10 @@ import pandas as pd
 
 from tcrmimicry.matches import (
     LS_VIRAL_EXACT_MATCH_COLUMNS,
+    LS_VIRAL_NEGATIVE_CONTROL_COLUMNS,
     LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS,
     build_ls_viral_exact_matches,
+    build_ls_viral_negative_controls,
     build_ls_viral_peptide_similarity,
 )
 
@@ -80,6 +82,60 @@ def test_build_ls_viral_peptide_similarity_requires_ls_peptides() -> None:
         raise AssertionError("Expected a missing peptide error")
 
 
+def test_build_ls_viral_negative_controls_samples_hla_matched_nonmatches() -> None:
+    controls = build_ls_viral_negative_controls(
+        _ls_manifest(),
+        _viral_tcrs(),
+        _ls_epitopes(),
+        controls_per_clone=2,
+        random_state=1,
+    )
+
+    assert list(controls.columns) == list(LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+    assert controls.groupby("ls_clone_id").size().to_dict() == {
+        "ls:clone-1": 2,
+        "ls:clone-2": 2,
+    }
+    assert controls["hla_match"].tolist() == [True, True, True, True]
+    assert controls["cdr3b_match"].tolist() == [False, False, False, False]
+    assert set(controls["ls_hla"] == controls["viral_hla"]) == {True}
+    assert not set(controls["ls_cdr3b"]) & set(controls["viral_cdr3b"])
+
+
+def test_build_ls_viral_negative_controls_is_deterministic() -> None:
+    first = build_ls_viral_negative_controls(
+        _ls_manifest(),
+        _viral_tcrs(),
+        _ls_epitopes(),
+        controls_per_clone=2,
+        random_state=1,
+    )
+    second = build_ls_viral_negative_controls(
+        _ls_manifest(),
+        _viral_tcrs(),
+        _ls_epitopes(),
+        controls_per_clone=2,
+        random_state=1,
+    )
+
+    pd.testing.assert_frame_equal(first, second)
+
+
+def test_build_ls_viral_negative_controls_returns_empty_schema_without_candidates() -> None:
+    viral = _viral_tcrs()
+    viral["hla"] = "HLA-C*01:02"
+
+    controls = build_ls_viral_negative_controls(
+        _ls_manifest(),
+        viral,
+        _ls_epitopes(),
+        controls_per_clone=2,
+    )
+
+    assert controls.empty
+    assert list(controls.columns) == list(LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+
+
 def _ls_manifest() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -139,6 +195,18 @@ def _ls_epitopes() -> pd.DataFrame:
                 "hla": "HLA-A*02:01",
                 "median_binding_affinity_nm": 71.841,
                 "binding_stability_hours": 1.6621,
+            },
+            {
+                "source_workbook": "mmc3.xlsx",
+                "source_sheet": "Table S2A",
+                "peptide_type": "neoantigen",
+                "epitope_id": "TGFBR2-4",
+                "source_gene": "TGFBR2",
+                "peptide": "VPVALMSAM",
+                "peptide_length": 9,
+                "hla": "HLA-B*07:02",
+                "median_binding_affinity_nm": 28.436,
+                "binding_stability_hours": 3.7612,
             }
         ]
     )
@@ -256,6 +324,86 @@ def _viral_tcrs() -> pd.DataFrame:
                 "mhc_class": "MHCI",
                 "vdjdb_score": 1,
                 "reference": "PMID:3",
+            },
+            {
+                "source_db": "VDJdb",
+                "source_record": "vdjdb:4",
+                "complex_id": "4",
+                "cdr3a": "CAVNEGATIVEA",
+                "trav": "TRAV1-2",
+                "traj": "TRAJ12",
+                "cdr3b": "CASSNEGATIVEA",
+                "trbv": "TRBV6-5",
+                "trbj": "TRBJ1-1",
+                "epitope": "TQLVRFFPI",
+                "epitope_source": "protein",
+                "antigen_species": "Adenovirus",
+                "hla": "HLA-A*02:01",
+                "mhc_a": "HLA-A*02:01",
+                "mhc_b": "B2M",
+                "mhc_class": "MHCI",
+                "vdjdb_score": 1,
+                "reference": "PMID:4",
+            },
+            {
+                "source_db": "VDJdb",
+                "source_record": "vdjdb:5",
+                "complex_id": "5",
+                "cdr3a": "CAVNEGATIVEB",
+                "trav": "TRAV1-2",
+                "traj": "TRAJ12",
+                "cdr3b": "CASSNEGATIVEB",
+                "trbv": "TRBV6-5",
+                "trbj": "TRBJ1-1",
+                "epitope": "TQLARFFPIV",
+                "epitope_source": "protein",
+                "antigen_species": "Adenovirus",
+                "hla": "HLA-A*02:01",
+                "mhc_a": "HLA-A*02:01",
+                "mhc_b": "B2M",
+                "mhc_class": "MHCI",
+                "vdjdb_score": 1,
+                "reference": "PMID:5",
+            },
+            {
+                "source_db": "VDJdb",
+                "source_record": "vdjdb:6",
+                "complex_id": "6",
+                "cdr3a": "CAVNEGATIVEC",
+                "trav": "TRAV1-2",
+                "traj": "TRAJ12",
+                "cdr3b": "CASSNEGATIVEC",
+                "trbv": "TRBV6-5",
+                "trbj": "TRBJ1-1",
+                "epitope": "VPVALMSAV",
+                "epitope_source": "protein",
+                "antigen_species": "Adenovirus",
+                "hla": "HLA-B*07:02",
+                "mhc_a": "HLA-B*07:02",
+                "mhc_b": "B2M",
+                "mhc_class": "MHCI",
+                "vdjdb_score": 1,
+                "reference": "PMID:6",
+            },
+            {
+                "source_db": "VDJdb",
+                "source_record": "vdjdb:7",
+                "complex_id": "7",
+                "cdr3a": "CAVNEGATIVED",
+                "trav": "TRAV1-2",
+                "traj": "TRAJ12",
+                "cdr3b": "CASSNEGATIVED",
+                "trbv": "TRBV6-5",
+                "trbj": "TRBJ1-1",
+                "epitope": "VPVALMSAM",
+                "epitope_source": "protein",
+                "antigen_species": "Adenovirus",
+                "hla": "HLA-B*07:02",
+                "mhc_a": "HLA-B*07:02",
+                "mhc_b": "B2M",
+                "mhc_class": "MHCI",
+                "vdjdb_score": 1,
+                "reference": "PMID:7",
             },
         ]
     )

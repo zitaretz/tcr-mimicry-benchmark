@@ -92,6 +92,54 @@ LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS = (
     "peptide_edit_similarity",
 )
 
+LS_VIRAL_NEGATIVE_CONTROL_COLUMNS = (
+    "control_id",
+    "control_type",
+    "sample_rank",
+    "random_seed",
+    "hla_match",
+    "cdr3b_match",
+    "cdr3a_match",
+    "trav_match",
+    "traj_match",
+    "trbv_match",
+    "trbj_match",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_peptide",
+    "ls_epitope_source",
+    "ls_hla",
+    "ls_cdr3a",
+    "ls_trav",
+    "ls_traj",
+    "ls_cdr3b",
+    "ls_trbv",
+    "ls_trbj",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_peptide",
+    "viral_epitope_source",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "peptide_same_length",
+    "peptide_length_delta",
+    "peptide_identity",
+    "peptide_edit_distance",
+    "peptide_edit_similarity",
+)
+
 CDR3_COLUMNS = ("cdr3a", "cdr3b")
 TCR_GENE_COLUMNS = ("trav", "traj", "trbv", "trbj")
 
@@ -173,19 +221,12 @@ def build_ls_viral_peptide_similarity(
     if exact_matches.empty:
         return pd.DataFrame(columns=LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS)
 
-    peptide_by_epitope = dict(
-        zip(
-            ls_epitopes["epitope_id"].map(_text),
-            ls_epitopes["peptide"].map(_clean_peptide),
-        )
-    )
+    peptide_by_epitope = _peptide_by_epitope(ls_epitopes)
 
     rows = []
     for row in exact_matches.to_dict("records"):
-        ls_peptide = peptide_by_epitope.get(_text(row["ls_epitope"]), "")
+        ls_peptide = _ls_peptide(row, peptide_by_epitope)
         viral_peptide = _clean_peptide(row["viral_epitope"])
-        if not ls_peptide:
-            raise ValueError(f"No peptide found for LS epitope: {row['ls_epitope']!r}")
         if not viral_peptide:
             raise ValueError(f"No viral peptide found for match: {row['match_id']!r}")
 
@@ -209,6 +250,52 @@ def build_ls_viral_peptide_similarity(
         rows.append(row_out)
 
     return pd.DataFrame(rows, columns=LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS)
+
+
+def build_ls_viral_negative_controls(
+    ls_manifest: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+    controls_per_clone: int = 100,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Sample HLA-matched viral TCR controls that do not reuse LS CDR3-beta."""
+    if controls_per_clone <= 0:
+        raise ValueError("controls_per_clone must be positive.")
+
+    ls = _prepare_ls_manifest(ls_manifest)
+    viral = _prepare_viral_tcrs(viral_tcrs).sort_values("viral_source_record")
+    peptide_by_epitope = _peptide_by_epitope(ls_epitopes)
+
+    rows = []
+    for ls_row in ls.to_dict("records"):
+        candidates = viral.loc[
+            viral["viral_hla"].eq(ls_row["ls_hla"])
+            & viral["viral_cdr3b"].ne(ls_row["ls_cdr3b"])
+        ]
+        sample_size = min(controls_per_clone, len(candidates))
+        if sample_size == 0:
+            continue
+
+        sample_seed = _stable_seed(random_state, ls_row["ls_clone_id"])
+        sampled = candidates.sample(n=sample_size, random_state=sample_seed)
+        ls_peptide = _ls_peptide(ls_row, peptide_by_epitope)
+
+        for sample_rank, viral_row in enumerate(sampled.to_dict("records"), start=1):
+            rows.append(
+                _negative_control_row(
+                    ls_row,
+                    viral_row,
+                    ls_peptide=ls_peptide,
+                    sample_rank=sample_rank,
+                    random_seed=random_state,
+                )
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+
+    return pd.DataFrame(rows, columns=LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
 
 
 def _prepare_ls_manifest(df: pd.DataFrame) -> pd.DataFrame:
@@ -305,6 +392,94 @@ def _prepare_viral_tcrs(df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _negative_control_row(
+    ls_row: dict[str, object],
+    viral_row: dict[str, object],
+    ls_peptide: str,
+    sample_rank: int,
+    random_seed: int,
+) -> dict[str, object]:
+    viral_peptide = _clean_peptide(viral_row["viral_epitope"])
+    if not viral_peptide:
+        raise ValueError(
+            f"No viral peptide found for control: {viral_row['viral_source_record']!r}"
+        )
+
+    peptide_same_length = len(ls_peptide) == len(viral_peptide)
+    cdr3b_match = _shared_match(ls_row["ls_cdr3b"], viral_row["viral_cdr3b"])
+
+    return {
+        "control_id": _control_id(
+            ls_row["ls_clone_id"],
+            viral_row["viral_source_record"],
+            str(random_seed),
+        ),
+        "control_type": "hla_matched_cdr3b_mismatched",
+        "sample_rank": sample_rank,
+        "random_seed": random_seed,
+        "hla_match": _shared_match(ls_row["ls_hla"], viral_row["viral_hla"]),
+        "cdr3b_match": cdr3b_match,
+        "cdr3a_match": _shared_match(ls_row["ls_cdr3a"], viral_row["viral_cdr3a"]),
+        "trav_match": _shared_match(ls_row["ls_trav"], viral_row["viral_trav"]),
+        "traj_match": _shared_match(ls_row["ls_traj"], viral_row["viral_traj"]),
+        "trbv_match": _shared_match(ls_row["ls_trbv"], viral_row["viral_trbv"]),
+        "trbj_match": _shared_match(ls_row["ls_trbj"], viral_row["viral_trbj"]),
+        "ls_clone_id": ls_row["ls_clone_id"],
+        "ls_epitope": ls_row["ls_epitope"],
+        "ls_peptide": ls_peptide,
+        "ls_epitope_source": ls_row["ls_epitope_source"],
+        "ls_hla": ls_row["ls_hla"],
+        "ls_cdr3a": ls_row["ls_cdr3a"],
+        "ls_trav": ls_row["ls_trav"],
+        "ls_traj": ls_row["ls_traj"],
+        "ls_cdr3b": ls_row["ls_cdr3b"],
+        "ls_trbv": ls_row["ls_trbv"],
+        "ls_trbj": ls_row["ls_trbj"],
+        "viral_source_db": viral_row["viral_source_db"],
+        "viral_source_record": viral_row["viral_source_record"],
+        "viral_complex_id": viral_row["viral_complex_id"],
+        "viral_epitope": viral_row["viral_epitope"],
+        "viral_peptide": viral_peptide,
+        "viral_epitope_source": viral_row["viral_epitope_source"],
+        "viral_antigen_species": viral_row["viral_antigen_species"],
+        "viral_hla": viral_row["viral_hla"],
+        "viral_mhc_a": viral_row["viral_mhc_a"],
+        "viral_mhc_b": viral_row["viral_mhc_b"],
+        "viral_cdr3a": viral_row["viral_cdr3a"],
+        "viral_trav": viral_row["viral_trav"],
+        "viral_traj": viral_row["viral_traj"],
+        "viral_cdr3b": viral_row["viral_cdr3b"],
+        "viral_trbv": viral_row["viral_trbv"],
+        "viral_trbj": viral_row["viral_trbj"],
+        "viral_vdjdb_score": viral_row["viral_vdjdb_score"],
+        "viral_reference": viral_row["viral_reference"],
+        "peptide_same_length": peptide_same_length,
+        "peptide_length_delta": len(viral_peptide) - len(ls_peptide),
+        "peptide_identity": (
+            identity_fraction(ls_peptide, viral_peptide) if peptide_same_length else None
+        ),
+        "peptide_edit_distance": edit_distance(ls_peptide, viral_peptide),
+        "peptide_edit_similarity": edit_similarity(ls_peptide, viral_peptide),
+    }
+
+
+def _peptide_by_epitope(ls_epitopes: pd.DataFrame) -> dict[str, str]:
+    return dict(
+        zip(
+            ls_epitopes["epitope_id"].map(_text),
+            ls_epitopes["peptide"].map(_clean_peptide),
+        )
+    )
+
+
+def _ls_peptide(row: dict[str, object], peptide_by_epitope: dict[str, str]) -> str:
+    ls_peptide = peptide_by_epitope.get(_text(row["ls_epitope"]), "")
+    if not ls_peptide:
+        raise ValueError(f"No peptide found for LS epitope: {row['ls_epitope']!r}")
+
+    return ls_peptide
+
+
 def _normalize_tcr_columns(df: pd.DataFrame) -> None:
     for column in CDR3_COLUMNS:
         df[column] = df[column].map(_clean_cdr3)
@@ -325,6 +500,18 @@ def _match_id(ls_clone_id: str, viral_source_record: str, sequence_match_level: 
         f"{ls_clone_id}|{viral_source_record}|{sequence_match_level}".encode()
     ).hexdigest()[:12]
     return f"ls_viral_exact:{digest}"
+
+
+def _control_id(ls_clone_id: object, viral_source_record: object, random_state: str) -> str:
+    digest = hashlib.sha1(
+        f"{ls_clone_id}|{viral_source_record}|{random_state}".encode()
+    ).hexdigest()[:12]
+    return f"ls_viral_control:{digest}"
+
+
+def _stable_seed(random_state: int, value: object) -> int:
+    digest = hashlib.sha1(f"{random_state}|{value}".encode()).hexdigest()[:8]
+    return int(digest, 16)
 
 
 def _clean_cdr3(value: object) -> str:
