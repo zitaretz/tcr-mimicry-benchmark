@@ -213,6 +213,18 @@ This writes `data/processed/ls_viral_benchmark_features.tsv` with numeric HLA,
 TCR-gene, CDR3 edit-distance, and peptide-similarity features for each labeled
 benchmark row.
 
+## LS-vs-viral near-neighbor signal
+
+Compare each closest HLA-matched viral neighbor against the matching LS clone's
+sampled viral controls:
+
+```bash
+python scripts/build_ls_viral_neighbor_signal.py
+```
+
+This writes `results/tables/ls_viral_neighbor_signal.tsv` with per-clone
+nearest-neighbor percentiles against the HLA-matched control distribution.
+
 ## Baseline scores
 
 Score the labeled benchmark with untrained single-feature baselines:

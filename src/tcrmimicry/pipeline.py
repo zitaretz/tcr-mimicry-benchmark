@@ -77,6 +77,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_benchmark_features.py",
     ),
     PipelineStep(
+        key="build_ls_viral_neighbor_signal",
+        description="Compare nearest viral neighbors with HLA-matched controls",
+        script="scripts/build_ls_viral_neighbor_signal.py",
+    ),
+    PipelineStep(
         key="build_baseline_scores",
         description="Score untrained baselines",
         script="scripts/build_baseline_scores.py",
