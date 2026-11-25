@@ -1,0 +1,128 @@
+"""Script orchestration for local rebuilds."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+Runner = Callable[..., object]
+
+
+@dataclass(frozen=True)
+class PipelineStep:
+    """One script in a rebuildable pipeline."""
+
+    key: str
+    description: str
+    script: str
+
+
+LOCAL_REBUILD_STEPS = (
+    PipelineStep(
+        key="normalize_ls_supplements",
+        description="Normalize LS supplement tables",
+        script="scripts/normalize_ls_supplements.py",
+    ),
+    PipelineStep(
+        key="build_viral_tcr_references",
+        description="Build normalized viral TCR references",
+        script="scripts/build_viral_tcr_references.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_exact_matches",
+        description="Find exact LS-vs-viral CDR3-beta matches",
+        script="scripts/build_ls_viral_exact_matches.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_peptide_similarity",
+        description="Score LS-vs-viral peptide similarity",
+        script="scripts/build_ls_viral_peptide_similarity.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_negative_controls",
+        description="Sample HLA-matched viral negative controls",
+        script="scripts/build_ls_viral_negative_controls.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_benchmark",
+        description="Stack positives and controls",
+        script="scripts/build_ls_viral_benchmark.py",
+    ),
+    PipelineStep(
+        key="build_benchmark_summary",
+        description="Summarize benchmark rows",
+        script="scripts/build_benchmark_summary.py",
+    ),
+    PipelineStep(
+        key="build_benchmark_features",
+        description="Build numeric benchmark features",
+        script="scripts/build_benchmark_features.py",
+    ),
+    PipelineStep(
+        key="build_baseline_scores",
+        description="Score untrained baselines",
+        script="scripts/build_baseline_scores.py",
+    ),
+    PipelineStep(
+        key="build_benchmark_report",
+        description="Build compact report tables",
+        script="scripts/build_benchmark_report.py",
+    ),
+    PipelineStep(
+        key="build_benchmark_figures",
+        description="Plot benchmark report figures",
+        script="scripts/build_benchmark_figures.py",
+    ),
+    PipelineStep(
+        key="build_literature_case_scores",
+        description="Score curated literature cases",
+        script="scripts/build_literature_case_scores.py",
+    ),
+    PipelineStep(
+        key="build_literature_case_figures",
+        description="Plot curated literature cases",
+        script="scripts/build_literature_case_figures.py",
+    ),
+)
+
+
+def select_steps(
+    steps: Sequence[PipelineStep] = LOCAL_REBUILD_STEPS,
+    start_at: str | None = None,
+    stop_after: str | None = None,
+) -> tuple[PipelineStep, ...]:
+    """Select an inclusive pipeline window."""
+    start_index = 0 if start_at is None else _step_index(steps, start_at)
+    stop_index = len(steps) if stop_after is None else _step_index(steps, stop_after) + 1
+
+    if start_index >= stop_index:
+        raise ValueError(f"start step {start_at!r} comes after stop step {stop_after!r}")
+
+    return tuple(steps[start_index:stop_index])
+
+
+def run_steps(
+    steps: Sequence[PipelineStep],
+    cwd: Path,
+    python: str = sys.executable,
+    runner: Runner = subprocess.run,
+) -> None:
+    """Run pipeline scripts in order."""
+    for index, step in enumerate(steps, start=1):
+        print(f"[{index}/{len(steps)}] {step.key}: {step.description}", flush=True)
+        runner(
+            [python, step.script],
+            cwd=cwd,
+            check=True,
+        )
+
+
+def _step_index(steps: Sequence[PipelineStep], key: str) -> int:
+    for index, step in enumerate(steps):
+        if step.key == key:
+            return index
+
+    raise ValueError(f"Unknown pipeline step: {key}")
