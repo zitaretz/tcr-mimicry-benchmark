@@ -64,6 +64,7 @@ STRUCTURE_MODEL_PLAN_COLUMNS = (
 
 STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
     "requirement_id",
+    "sequence_target_id",
     "model_id",
     "candidate_id",
     "target_context",
@@ -410,7 +411,7 @@ def _sequence_target_row(group: pd.DataFrame) -> dict[str, object]:
     missing_lookup_fields = _text(best["missing_lookup_fields"])
 
     return {
-        "sequence_target_id": f"structure_sequence:{_target_digest(best)}",
+        "sequence_target_id": _sequence_target_id(best),
         "sequence_role": best["sequence_role"],
         "sequence_name": _target_sequence_name(best),
         "cdr3": cdr3,
@@ -486,7 +487,7 @@ def _sequence_requirement_row(
         hla=hla,
     )
 
-    return {
+    requirement = {
         "requirement_id": f"{row['model_id']}:{sequence_role}",
         "model_id": row["model_id"],
         "candidate_id": row["candidate_id"],
@@ -503,6 +504,11 @@ def _sequence_requirement_row(
         "sequence": sequence,
         "has_lookup_fields": not missing_lookup_fields,
         "missing_lookup_fields": "; ".join(missing_lookup_fields),
+    }
+    return {
+        "requirement_id": requirement["requirement_id"],
+        "sequence_target_id": _sequence_target_id(requirement),
+        **{key: value for key, value in requirement.items() if key != "requirement_id"},
     }
 
 
@@ -577,7 +583,7 @@ def _missing_lookup_fields(
     return []
 
 
-def _sequence_target_key(row: dict[str, object]) -> str:
+def _sequence_target_key(row: pd.Series | dict[str, object]) -> str:
     if not _bool(row["has_lookup_fields"]):
         return _text(row["requirement_id"])
 
@@ -592,7 +598,11 @@ def _sequence_target_key(row: dict[str, object]) -> str:
     return "\x1f".join(_text(value) for value in values)
 
 
-def _target_digest(row: pd.Series) -> str:
+def _sequence_target_id(row: pd.Series | dict[str, object]) -> str:
+    return f"structure_sequence:{_target_digest(row)}"
+
+
+def _target_digest(row: pd.Series | dict[str, object]) -> str:
     return hashlib.sha1(_sequence_target_key(row).encode()).hexdigest()[:12]
 
 

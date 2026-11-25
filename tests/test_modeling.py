@@ -104,9 +104,11 @@ def test_build_structure_sequence_requirements_summarizes_sequence_inputs() -> N
 
     assert list(requirements.columns) == list(STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS)
     assert len(requirements) == 16
+    assert requirements["sequence_target_id"].nunique() == 6
 
     alpha = requirements.iloc[0]
     assert alpha["requirement_id"] == "candidate:paired:ls:tcr_alpha_variable"
+    assert alpha["sequence_target_id"].startswith("structure_sequence:")
     assert alpha["sequence_role"] == "tcr_alpha_variable"
     assert alpha["sequence_name"] == "RNF43-3 TCR alpha variable domain"
     assert alpha["cdr3"] == "CATDANMYSGGGADGLTF"
@@ -126,6 +128,24 @@ def test_build_structure_sequence_requirements_summarizes_sequence_inputs() -> N
     ].iloc[0]
     assert not missing_alpha["has_lookup_fields"]
     assert missing_alpha["missing_lookup_fields"] == "CDR3; V gene; J gene"
+    assert missing_alpha["sequence_target_id"] not in set(
+        requirements.loc[
+            requirements["sequence_role"].eq("tcr_alpha_variable")
+            & requirements["has_lookup_fields"],
+            "sequence_target_id",
+        ]
+    )
+
+    paired_beta_targets = requirements.loc[
+        requirements["requirement_id"].isin(
+            {
+                "candidate:paired:ls:tcr_beta_variable",
+                "candidate:paired:viral:tcr_beta_variable",
+            }
+        ),
+        "sequence_target_id",
+    ]
+    assert paired_beta_targets.nunique() == 1
 
 
 def test_build_structure_sequence_requirements_returns_empty_schema_without_rows() -> None:
