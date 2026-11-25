@@ -343,6 +343,8 @@ def _candidate_event(
 ) -> dict[str, object]:
     return {
         "hla_match": hla_match,
+        "trav_match": False,
+        "traj_match": False,
         "trbv_match": trbv_match,
         "trbj_match": trbj_match,
         "ls_clone_id": "clone-candidate",
@@ -350,6 +352,8 @@ def _candidate_event(
         "ls_peptide": "RLSSCVPVA",
         "ls_hla": "HLA-A*02:01",
         "ls_cdr3a": "CAVR",
+        "ls_trav": "TRAV13-1",
+        "ls_traj": "TRAJ37",
         "ls_cdr3b": "CASSPGSSTDTQYF",
         "ls_trbv": "TRBV7-9",
         "ls_trbj": "TRBJ2-7",
@@ -358,6 +362,8 @@ def _candidate_event(
         "viral_epitope": epitope,
         "viral_hla": viral_hla,
         "viral_cdr3a": "CAVS",
+        "viral_trav": "TRAV12-2",
+        "viral_traj": "TRAJ30",
         "viral_cdr3b": "CASSPGSSYEQYF",
         "viral_trbv": "TRBV7-9" if trbv_match else "TRBV5-1",
         "viral_trbj": "TRBJ2-7" if trbj_match else "TRBJ1-1",

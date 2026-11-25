@@ -1,0 +1,98 @@
+import pandas as pd
+
+from tcrmimicry.modeling import (
+    STRUCTURE_READINESS_COLUMNS,
+    build_structure_readiness,
+)
+
+
+def test_build_structure_readiness_summarizes_modeling_inputs() -> None:
+    readiness = build_structure_readiness(_candidate_shortlist())
+
+    assert list(readiness.columns) == list(STRUCTURE_READINESS_COLUMNS)
+    assert readiness["candidate_id"].tolist() == ["candidate:paired", "candidate:beta"]
+
+    paired = readiness.iloc[0]
+    assert paired["chain_context_level"] == "paired_cdr3_with_vj"
+    assert paired["has_ls_paired_cdr3"]
+    assert paired["has_viral_paired_cdr3"]
+    assert paired["has_ls_tcr_gene_calls"]
+    assert paired["has_viral_tcr_gene_calls"]
+    assert paired["has_pmhc_names"]
+    assert not paired["tcr_pmhc_model_ready"]
+    assert paired["missing_inputs"] == (
+        "full alpha/beta variable-domain sequences; HLA protein sequence"
+    )
+
+    beta_only = readiness.iloc[1]
+    assert beta_only["chain_context_level"] == "beta_cdr3"
+    assert not beta_only["same_hla"]
+    assert not beta_only["has_viral_paired_cdr3"]
+    assert not beta_only["has_viral_tcr_gene_calls"]
+    assert "same HLA viral reference" in beta_only["missing_inputs"]
+    assert "viral paired CDR3-alpha/beta" in beta_only["missing_inputs"]
+
+
+def test_build_structure_readiness_returns_empty_schema_without_candidates() -> None:
+    readiness = build_structure_readiness(pd.DataFrame())
+
+    assert readiness.empty
+    assert list(readiness.columns) == list(STRUCTURE_READINESS_COLUMNS)
+
+
+def _candidate_shortlist() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _candidate(
+                candidate_id="candidate:beta",
+                same_hla=False,
+                viral_cdr3a="",
+                viral_trav="",
+                viral_traj="",
+                triage_score=4,
+            ),
+            _candidate(
+                candidate_id="candidate:paired",
+                same_hla=True,
+                viral_cdr3a="CAVNDDKIIF",
+                viral_trav="TRAV12-2",
+                viral_traj="TRAJ30",
+                triage_score=12,
+            ),
+        ]
+    )
+
+
+def _candidate(
+    candidate_id: str,
+    same_hla: bool,
+    viral_cdr3a: str,
+    viral_trav: str,
+    viral_traj: str,
+    triage_score: int,
+) -> dict[str, object]:
+    return {
+        "candidate_id": candidate_id,
+        "candidate_tier": "medium",
+        "triage_score": triage_score,
+        "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+        "ls_epitope": "RNF43-3",
+        "ls_peptide": "TQLARFFPI",
+        "ls_hla": "HLA-A*02:01",
+        "ls_cdr3a": "CATDANMYSGGGADGLTF",
+        "ls_trav": "TRAV17",
+        "ls_traj": "TRAJ45",
+        "ls_cdr3b": "CASSVAAGSSYEQYF",
+        "ls_trbv": "TRBV9",
+        "ls_trbj": "TRBJ2-7",
+        "viral_antigen_species": "YFV",
+        "viral_epitope": "LLWNGPMAV",
+        "viral_hla": "HLA-A*02:01",
+        "viral_cdr3a": viral_cdr3a,
+        "viral_trav": viral_trav,
+        "viral_traj": viral_traj,
+        "viral_cdr3b": "CASSVAAGSSYEQYF",
+        "viral_trbv": "TRBV9",
+        "viral_trbj": "TRBJ2-7",
+        "same_hla": same_hla,
+    }

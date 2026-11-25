@@ -20,6 +20,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_benchmark_features",
         "build_ls_viral_neighbor_signal",
         "build_ls_viral_candidate_shortlist",
+        "build_ls_viral_structure_readiness",
         "build_ls_viral_candidate_figures",
         "build_baseline_scores",
         "build_benchmark_report",

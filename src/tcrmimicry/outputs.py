@@ -103,6 +103,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_structure_readiness",
+        Path("results/tables/ls_viral_structure_readiness.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "candidate_shortlist",
         Path("results/figures/candidate_shortlist.png"),
         "png",
