@@ -1,9 +1,11 @@
 import pandas as pd
 
 from tcrmimicry.matches import (
+    LS_VIRAL_BENCHMARK_COLUMNS,
     LS_VIRAL_EXACT_MATCH_COLUMNS,
     LS_VIRAL_NEGATIVE_CONTROL_COLUMNS,
     LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS,
+    build_ls_viral_benchmark,
     build_ls_viral_exact_matches,
     build_ls_viral_negative_controls,
     build_ls_viral_peptide_similarity,
@@ -134,6 +136,44 @@ def test_build_ls_viral_negative_controls_returns_empty_schema_without_candidate
 
     assert controls.empty
     assert list(controls.columns) == list(LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+
+
+def test_build_ls_viral_benchmark_stacks_positives_and_negatives() -> None:
+    positives = build_ls_viral_peptide_similarity(
+        _peptide_exact_matches(),
+        _ls_epitopes(),
+    )
+    negatives = build_ls_viral_negative_controls(
+        _ls_manifest(),
+        _viral_tcrs(),
+        _ls_epitopes(),
+        controls_per_clone=2,
+        random_state=1,
+    )
+
+    benchmark = build_ls_viral_benchmark(positives, negatives)
+
+    assert list(benchmark.columns) == list(LS_VIRAL_BENCHMARK_COLUMNS)
+    assert benchmark["label"].value_counts().to_dict() == {0: 4, 1: 2}
+    assert benchmark["example_id"].is_unique
+    assert set(benchmark.loc[benchmark["label"].eq(1), "example_type"]) == {
+        "exact_cdr3b_reuse"
+    }
+    assert set(benchmark.loc[benchmark["label"].eq(0), "example_type"]) == {
+        "hla_matched_cdr3b_mismatched"
+    }
+    assert benchmark.loc[benchmark["label"].eq(1), "cdr3b_match"].all()
+    assert not benchmark.loc[benchmark["label"].eq(0), "cdr3b_match"].any()
+
+
+def test_build_ls_viral_benchmark_returns_empty_schema_without_rows() -> None:
+    benchmark = build_ls_viral_benchmark(
+        pd.DataFrame(columns=LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS),
+        pd.DataFrame(columns=LS_VIRAL_NEGATIVE_CONTROL_COLUMNS),
+    )
+
+    assert benchmark.empty
+    assert list(benchmark.columns) == list(LS_VIRAL_BENCHMARK_COLUMNS)
 
 
 def _ls_manifest() -> pd.DataFrame:
