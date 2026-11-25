@@ -167,3 +167,14 @@ This writes `data/processed/ls_viral_benchmark_features.tsv` with numeric HLA,
 TCR-gene, CDR3 edit-distance, and peptide-similarity features for each labeled
 benchmark row.
 
+## Baseline scores
+
+Score the labeled benchmark with untrained single-feature baselines:
+
+```bash
+python scripts/build_baseline_scores.py
+```
+
+This writes per-example scores under `data/processed/` and score-level ranking
+metrics under `results/tables/`.
+
