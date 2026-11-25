@@ -178,3 +178,15 @@ python scripts/build_baseline_scores.py
 This writes per-example scores under `data/processed/` and score-level ranking
 metrics under `results/tables/`.
 
+## Benchmark report
+
+Build compact v0.1 report tables from the benchmark summaries and baseline
+metrics:
+
+```bash
+python scripts/build_benchmark_report.py
+```
+
+This writes overview, positive-clone, positive-viral-species, and baseline
+leaderboard TSVs under `results/tables/`.
+

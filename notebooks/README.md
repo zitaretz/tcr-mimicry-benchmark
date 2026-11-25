@@ -16,4 +16,5 @@ Suggested starting notebooks:
 - `08_benchmark_summary.ipynb`
 - `09_benchmark_features.ipynb`
 - `10_baseline_scores.ipynb`
+- `11_benchmark_report.ipynb`
 
