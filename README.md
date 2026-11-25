@@ -110,3 +110,14 @@ This writes `data/processed/ls_viral_exact_matches.tsv` with LS annotations,
 viral annotations, and exact-match flags for HLA, paired CDR3-alpha, and V/J
 genes.
 
+## Peptide similarity
+
+Add LS and viral peptide similarity scores to the exact TCR reuse table:
+
+```bash
+python scripts/build_ls_viral_peptide_similarity.py
+```
+
+This writes `data/processed/ls_viral_peptide_similarity.tsv` with peptide
+identity for equal-length pairs and edit-distance similarity for every pair.
+

@@ -6,6 +6,7 @@ import hashlib
 
 import pandas as pd
 
+from tcrmimicry.scoring import edit_distance, edit_similarity, identity_fraction
 from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
 
 LS_VIRAL_EXACT_MATCH_COLUMNS = (
@@ -44,6 +45,51 @@ LS_VIRAL_EXACT_MATCH_COLUMNS = (
     "viral_trbj",
     "viral_vdjdb_score",
     "viral_reference",
+)
+
+LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS = (
+    "match_id",
+    "sequence_match_level",
+    "hla_match",
+    "cdr3a_match",
+    "trav_match",
+    "traj_match",
+    "trbv_match",
+    "trbj_match",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_peptide",
+    "ls_epitope_source",
+    "ls_hla",
+    "ls_cdr3a",
+    "ls_trav",
+    "ls_traj",
+    "ls_cdr3b",
+    "ls_trbv",
+    "ls_trbj",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_peptide",
+    "viral_epitope_source",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "peptide_same_length",
+    "peptide_length_delta",
+    "peptide_identity",
+    "peptide_edit_distance",
+    "peptide_edit_similarity",
 )
 
 CDR3_COLUMNS = ("cdr3a", "cdr3b")
@@ -117,6 +163,52 @@ def build_ls_viral_exact_matches(
         .sort_values(["ls_clone_id", "viral_antigen_species", "viral_epitope"])
         .reset_index(drop=True)
     )
+
+
+def build_ls_viral_peptide_similarity(
+    exact_matches: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+) -> pd.DataFrame:
+    """Score LS and viral peptide similarity for exact TCR reuse events."""
+    if exact_matches.empty:
+        return pd.DataFrame(columns=LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS)
+
+    peptide_by_epitope = dict(
+        zip(
+            ls_epitopes["epitope_id"].map(_text),
+            ls_epitopes["peptide"].map(_clean_peptide),
+        )
+    )
+
+    rows = []
+    for row in exact_matches.to_dict("records"):
+        ls_peptide = peptide_by_epitope.get(_text(row["ls_epitope"]), "")
+        viral_peptide = _clean_peptide(row["viral_epitope"])
+        if not ls_peptide:
+            raise ValueError(f"No peptide found for LS epitope: {row['ls_epitope']!r}")
+        if not viral_peptide:
+            raise ValueError(f"No viral peptide found for match: {row['match_id']!r}")
+
+        peptide_same_length = len(ls_peptide) == len(viral_peptide)
+        row_out = {column: row[column] for column in LS_VIRAL_EXACT_MATCH_COLUMNS}
+        row_out.update(
+            {
+                "ls_peptide": ls_peptide,
+                "viral_peptide": viral_peptide,
+                "peptide_same_length": peptide_same_length,
+                "peptide_length_delta": len(viral_peptide) - len(ls_peptide),
+                "peptide_identity": (
+                    identity_fraction(ls_peptide, viral_peptide)
+                    if peptide_same_length
+                    else None
+                ),
+                "peptide_edit_distance": edit_distance(ls_peptide, viral_peptide),
+                "peptide_edit_similarity": edit_similarity(ls_peptide, viral_peptide),
+            }
+        )
+        rows.append(row_out)
+
+    return pd.DataFrame(rows, columns=LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS)
 
 
 def _prepare_ls_manifest(df: pd.DataFrame) -> pd.DataFrame:
@@ -243,6 +335,10 @@ def _clean_cdr3(value: object) -> str:
 def _clean_tcr_gene(value: object) -> str:
     text = _text(value)
     return normalize_tcr_gene(text) if text else ""
+
+
+def _clean_peptide(value: object) -> str:
+    return _text(value).upper().replace(" ", "")
 
 
 def _text(value: object) -> str:
