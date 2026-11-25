@@ -146,12 +146,37 @@ STRUCTURE_SEQUENCE_SOURCE_COLUMNS = (
     "curator_notes",
 )
 
+TCR_GERMLINE_TARGET_COLUMNS = (
+    "segment_target_id",
+    "chain",
+    "segment_role",
+    "gene",
+    "sequence",
+    "sequence_source",
+    "sequence_accession",
+    "sequence_url",
+    "curator_notes",
+    "target_count",
+    "model_count",
+    "candidate_count",
+    "max_triage_score",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
     "hla_class_i_heavy_chain": 2,
     "beta_2_microglobulin": 3,
 }
+
+TCR_GERMLINE_SEGMENT_ORDER = {
+    "trav": 0,
+    "traj": 1,
+    "trbv": 2,
+    "trbj": 3,
+}
+
+TCR_SEQUENCE_ROLES = frozenset({"tcr_alpha_variable", "tcr_beta_variable"})
 
 
 def build_structure_readiness(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
@@ -323,6 +348,64 @@ def build_structure_sequence_fill_template(
             ascending=[True, False, False, True, True],
         )
         .drop(columns=["_fill_status_order", "_role_order"])
+        .reset_index(drop=True)
+    )
+
+
+def build_tcr_germline_targets(
+    sequence_targets: pd.DataFrame,
+    sequence_requirements: pd.DataFrame,
+) -> pd.DataFrame:
+    """Deduplicate missing TCR variable-domain targets into V/J genes."""
+    if sequence_targets.empty:
+        return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
+
+    tcr_targets = sequence_targets.loc[
+        sequence_targets["sequence_role"].isin(TCR_SEQUENCE_ROLES)
+        & sequence_targets["fill_status"].eq("needs_sequence")
+    ]
+    if tcr_targets.empty:
+        return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
+
+    rows = _tcr_germline_rows(tcr_targets, sequence_requirements)
+    if not rows:
+        return pd.DataFrame(columns=TCR_GERMLINE_TARGET_COLUMNS)
+
+    return (
+        pd.DataFrame(rows)
+        .groupby(["chain", "segment_role", "gene"], sort=False)
+        .agg(
+            sequence_target_ids=("sequence_target_id", _join_unique),
+            model_count=("model_id", "nunique"),
+            candidate_count=("candidate_id", "nunique"),
+            max_triage_score=("triage_score", "max"),
+        )
+        .reset_index()
+        .assign(
+            segment_target_id=lambda df: [
+                _tcr_germline_segment_id(row)
+                for row in df.to_dict("records")
+            ],
+            sequence="",
+            sequence_source="",
+            sequence_accession="",
+            sequence_url="",
+            curator_notes="",
+            target_count=lambda df: df["sequence_target_ids"].str.count(";") + 1,
+            _segment_order=lambda df: df["segment_role"].map(
+                TCR_GERMLINE_SEGMENT_ORDER
+            ),
+        )
+        .sort_values(
+            [
+                "max_triage_score",
+                "target_count",
+                "_segment_order",
+                "gene",
+            ],
+            ascending=[False, False, True, True],
+        )
+        .loc[:, TCR_GERMLINE_TARGET_COLUMNS]
         .reset_index(drop=True)
     )
 
@@ -625,6 +708,60 @@ def _sequence_requirement_row(
     }
 
 
+def _tcr_germline_rows(
+    tcr_targets: pd.DataFrame,
+    sequence_requirements: pd.DataFrame,
+) -> list[dict[str, object]]:
+    needed_target_ids = set(tcr_targets["sequence_target_id"])
+    return [
+        segment_row
+        for row in sequence_requirements.to_dict("records")
+        if row["sequence_target_id"] in needed_target_ids
+        for segment_row in _tcr_germline_target_rows(
+            sequence_target_id=_text(row["sequence_target_id"]),
+            sequence_role=_text(row["sequence_role"]),
+            v_gene=_text(row["v_gene"]),
+            j_gene=_text(row["j_gene"]),
+            model_id=_text(row["model_id"]),
+            candidate_id=_text(row["candidate_id"]),
+            triage_score=int(row["triage_score"]),
+        )
+    ]
+
+
+def _tcr_germline_target_rows(
+    sequence_target_id: str,
+    sequence_role: str,
+    v_gene: str,
+    j_gene: str,
+    model_id: str,
+    candidate_id: str,
+    triage_score: int,
+) -> list[dict[str, object]]:
+    if sequence_role == "tcr_alpha_variable":
+        chain = "alpha"
+        segment_roles = (("trav", v_gene), ("traj", j_gene))
+    elif sequence_role == "tcr_beta_variable":
+        chain = "beta"
+        segment_roles = (("trbv", v_gene), ("trbj", j_gene))
+    else:
+        return []
+
+    return [
+        {
+            "sequence_target_id": sequence_target_id,
+            "chain": chain,
+            "segment_role": segment_role,
+            "gene": gene,
+            "model_id": model_id,
+            "candidate_id": candidate_id,
+            "triage_score": triage_score,
+        }
+        for segment_role, gene in segment_roles
+        if gene
+    ]
+
+
 def _chain_context_level(
     has_ls_paired_cdr3: bool,
     has_viral_paired_cdr3: bool,
@@ -774,6 +911,12 @@ def _sequence_fill_status(sequence: str, has_lookup_fields: bool) -> str:
 
 def _sequence_target_id(row: pd.Series | dict[str, object]) -> str:
     return f"structure_sequence:{_target_digest(row)}"
+
+
+def _tcr_germline_segment_id(row: pd.Series | dict[str, object]) -> str:
+    values = (_text(row["segment_role"]), _text(row["gene"]))
+    digest = hashlib.sha1("\x1f".join(values).encode()).hexdigest()[:12]
+    return f"tcr_germline:{digest}"
 
 
 def _target_digest(row: pd.Series | dict[str, object]) -> str:

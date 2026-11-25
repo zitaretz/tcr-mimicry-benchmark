@@ -9,12 +9,14 @@ from tcrmimicry.modeling import (
     STRUCTURE_SEQUENCE_SOURCE_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
+    TCR_GERMLINE_TARGET_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
     build_structure_sequence_fill_template,
     build_structure_sequence_requirements,
     build_structure_sequence_target_summary,
     build_structure_sequence_targets,
+    build_tcr_germline_targets,
 )
 
 
@@ -341,6 +343,47 @@ def test_build_structure_sequence_fill_template_returns_empty_schema_without_row
 
     assert template.empty
     assert list(template.columns) == list(STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
+
+
+def test_build_tcr_germline_targets_deduplicates_missing_vj_genes() -> None:
+    requirements = build_structure_sequence_requirements(
+        build_structure_model_plan(_candidate_shortlist())
+    )
+    template = build_structure_sequence_fill_template(
+        build_structure_sequence_targets(requirements)
+    )
+
+    targets = build_tcr_germline_targets(template, requirements)
+
+    assert list(targets.columns) == list(TCR_GERMLINE_TARGET_COLUMNS)
+    assert len(targets) == 6
+    assert set(targets["gene"]) == {
+        "TRAV12-2",
+        "TRAJ30",
+        "TRAV17",
+        "TRAJ45",
+        "TRBV9",
+        "TRBJ2-7",
+    }
+
+    trbv = targets.loc[targets["gene"].eq("TRBV9")].iloc[0]
+    assert trbv["segment_target_id"].startswith("tcr_germline:")
+    assert trbv["chain"] == "beta"
+    assert trbv["segment_role"] == "trbv"
+    assert trbv["target_count"] == 1
+    assert trbv["model_count"] == 4
+    assert trbv["candidate_count"] == 2
+    assert trbv["max_triage_score"] == 12
+    assert trbv["sequence"] == ""
+    assert trbv["sequence_source"] == ""
+    assert trbv["curator_notes"] == ""
+
+
+def test_build_tcr_germline_targets_returns_empty_schema_without_rows() -> None:
+    targets = build_tcr_germline_targets(pd.DataFrame(), pd.DataFrame())
+
+    assert targets.empty
+    assert list(targets.columns) == list(TCR_GERMLINE_TARGET_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:

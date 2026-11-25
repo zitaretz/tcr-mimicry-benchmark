@@ -291,6 +291,17 @@ python scripts/build_ls_viral_structure_sequence_target_summary.py
 
 This writes `results/tables/ls_viral_structure_sequence_target_summary.tsv`.
 
+## LS-vs-viral TCR germline targets
+
+Deduplicate missing TCR variable-domain targets into the unique V/J genes to
+fetch for reconstruction:
+
+```bash
+python scripts/build_ls_viral_tcr_germline_targets.py
+```
+
+This writes `results/tables/ls_viral_tcr_germline_targets.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked
