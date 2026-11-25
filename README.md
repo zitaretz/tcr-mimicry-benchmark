@@ -155,3 +155,15 @@ python scripts/build_benchmark_summary.py
 This writes per-clone, HLA, viral-species, and peptide-quantile summary TSVs
 under `results/tables/`.
 
+## Benchmark features
+
+Build a numeric feature table for first-pass baseline scoring:
+
+```bash
+python scripts/build_benchmark_features.py
+```
+
+This writes `data/processed/ls_viral_benchmark_features.tsv` with numeric HLA,
+TCR-gene, CDR3 edit-distance, and peptide-similarity features for each labeled
+benchmark row.
+
