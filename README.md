@@ -84,3 +84,16 @@ python scripts/normalize_ls_supplements.py
 This writes LS epitopes, recurrent clonotypes, tissue/MMRd CRC overlap evidence,
 validated Jurkat TCRs, and a canonical LS manifest under `data/processed/`.
 
+## Viral TCR references
+
+Fetch the pinned VDJdb release and normalize human MHC-I viral beta-chain
+records:
+
+```bash
+python scripts/fetch_viral_tcr_sources.py
+python scripts/build_viral_tcr_references.py
+```
+
+This writes cached VDJdb files under `data/raw/viral/` and the normalized viral
+reference table to `data/processed/viral_tcrs.tsv`.
+

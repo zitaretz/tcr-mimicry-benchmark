@@ -8,4 +8,5 @@ Suggested starting notebooks:
 - `00_geo_inventory.ipynb`
 - `01_literature_benchmark.ipynb`
 - `02_ls_fsp_first_pass.ipynb`
+- `03_viral_tcr_references.ipynb`
 
