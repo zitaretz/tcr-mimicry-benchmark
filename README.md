@@ -146,6 +146,17 @@ python scripts/build_ls_viral_neighbors.py
 This writes `data/processed/ls_viral_neighbors.tsv` with the top
 edit-distance-ranked viral neighbors and peptide similarity scores.
 
+## LS-vs-viral near-neighbor report
+
+Summarize the nearest-neighbor table into compact per-clone,
+per-viral-species, and top-hit report TSVs:
+
+```bash
+python scripts/build_ls_viral_neighbor_report.py
+```
+
+This writes `ls_viral_neighbor_*` tables under `results/tables/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

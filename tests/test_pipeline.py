@@ -12,6 +12,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_exact_matches",
         "build_ls_viral_peptide_similarity",
         "build_ls_viral_neighbors",
+        "build_ls_viral_neighbor_report",
         "build_ls_viral_negative_controls",
         "build_ls_viral_benchmark",
         "build_benchmark_summary",
