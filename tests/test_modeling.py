@@ -1,7 +1,9 @@
 import pandas as pd
 
 from tcrmimicry.modeling import (
+    STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
+    build_structure_model_plan,
     build_structure_readiness,
 )
 
@@ -38,6 +40,56 @@ def test_build_structure_readiness_returns_empty_schema_without_candidates() -> 
 
     assert readiness.empty
     assert list(readiness.columns) == list(STRUCTURE_READINESS_COLUMNS)
+
+
+def test_build_structure_model_plan_explodes_candidates_by_side() -> None:
+    model_plan = build_structure_model_plan(_candidate_shortlist())
+
+    assert list(model_plan.columns) == list(STRUCTURE_MODEL_PLAN_COLUMNS)
+    assert model_plan["model_id"].tolist() == [
+        "candidate:paired:ls",
+        "candidate:paired:viral",
+        "candidate:beta:ls",
+        "candidate:beta:viral",
+    ]
+
+    paired_ls = model_plan.iloc[0]
+    assert paired_ls["target_context"] == "ls"
+    assert paired_ls["target_label"] == "RNF43-3"
+    assert paired_ls["peptide"] == "TQLARFFPI"
+    assert paired_ls["cdr3a"] == "CATDANMYSGGGADGLTF"
+    assert paired_ls["trav"] == "TRAV17"
+    assert paired_ls["has_paired_cdr3"]
+    assert paired_ls["has_tcr_gene_calls"]
+    assert paired_ls["has_pmhc_names"]
+    assert not paired_ls["tcr_pmhc_model_ready"]
+    assert paired_ls["missing_inputs"] == (
+        "LS full alpha/beta variable-domain sequences; "
+        "HLA protein sequence; "
+        "beta-2-microglobulin sequence"
+    )
+
+    paired_viral = model_plan.iloc[1]
+    assert paired_viral["target_context"] == "viral"
+    assert paired_viral["target_label"] == "YFV"
+    assert paired_viral["peptide"] == "LLWNGPMAV"
+    assert paired_viral["cdr3a"] == "CAVNDDKIIF"
+    assert paired_viral["has_paired_cdr3"]
+    assert paired_viral["has_tcr_gene_calls"]
+
+    beta_viral = model_plan.iloc[3]
+    assert beta_viral["target_context"] == "viral"
+    assert not beta_viral["same_hla"]
+    assert not beta_viral["has_paired_cdr3"]
+    assert not beta_viral["has_tcr_gene_calls"]
+    assert "viral paired CDR3-alpha/beta" in beta_viral["missing_inputs"]
+
+
+def test_build_structure_model_plan_returns_empty_schema_without_candidates() -> None:
+    model_plan = build_structure_model_plan(pd.DataFrame())
+
+    assert model_plan.empty
+    assert list(model_plan.columns) == list(STRUCTURE_MODEL_PLAN_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:

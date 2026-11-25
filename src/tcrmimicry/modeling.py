@@ -26,6 +26,40 @@ STRUCTURE_READINESS_COLUMNS = (
     "missing_inputs",
 )
 
+STRUCTURE_MODEL_PLAN_COLUMNS = (
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "viral_epitope",
+    "same_hla",
+    "target_label",
+    "peptide",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "tcr_alpha_variable_sequence",
+    "tcr_beta_variable_sequence",
+    "hla_sequence",
+    "b2m_sequence",
+    "has_paired_cdr3",
+    "has_tcr_gene_calls",
+    "has_pmhc_names",
+    "has_full_tcr_sequences",
+    "has_hla_sequence",
+    "has_b2m_sequence",
+    "tcr_pmhc_model_ready",
+    "missing_inputs",
+)
+
 
 def build_structure_readiness(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
     """Report what is still missing before TCR-pMHC structure modeling."""
@@ -40,6 +74,26 @@ def build_structure_readiness(candidate_shortlist: pd.DataFrame) -> pd.DataFrame
     return (
         pd.DataFrame(rows, columns=STRUCTURE_READINESS_COLUMNS)
         .sort_values(["triage_score", "candidate_id"], ascending=[False, True])
+        .reset_index(drop=True)
+    )
+
+
+def build_structure_model_plan(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
+    """Explode each candidate into planned LS-side and viral-side TCR-pMHC rows."""
+    if candidate_shortlist.empty:
+        return pd.DataFrame(columns=STRUCTURE_MODEL_PLAN_COLUMNS)
+
+    rows = []
+    for row in candidate_shortlist.to_dict("records"):
+        rows.append(_structure_model_row(row, target_context="ls"))
+        rows.append(_structure_model_row(row, target_context="viral"))
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_MODEL_PLAN_COLUMNS)
+        .sort_values(
+            ["triage_score", "candidate_id", "target_context"],
+            ascending=[False, True, True],
+        )
         .reset_index(drop=True)
     )
 
@@ -103,6 +157,99 @@ def _structure_readiness_row(row: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _structure_model_row(
+    row: dict[str, object],
+    target_context: str,
+) -> dict[str, object]:
+    if target_context == "ls":
+        target_label = row["ls_epitope"]
+        prefix = "ls"
+        peptide_column = "ls_peptide"
+        hla_column = "ls_hla"
+    elif target_context == "viral":
+        target_label = row["viral_antigen_species"]
+        prefix = "viral"
+        peptide_column = "viral_epitope"
+        hla_column = "viral_hla"
+    else:
+        raise ValueError(f"Unknown target context: {target_context}")
+
+    tcr_alpha_variable_sequence = _optional_text(
+        row,
+        f"{prefix}_tcr_alpha_variable_sequence",
+    )
+    tcr_beta_variable_sequence = _optional_text(
+        row,
+        f"{prefix}_tcr_beta_variable_sequence",
+    )
+    hla_sequence = _optional_text(row, f"{prefix}_hla_sequence")
+    b2m_sequence = _optional_text(row, f"{prefix}_b2m_sequence")
+    has_paired_cdr3 = _has_all(row, (f"{prefix}_cdr3a", f"{prefix}_cdr3b"))
+    has_tcr_gene_calls = _has_all(
+        row,
+        (
+            f"{prefix}_trav",
+            f"{prefix}_traj",
+            f"{prefix}_trbv",
+            f"{prefix}_trbj",
+        ),
+    )
+    has_pmhc_names = _has_all(row, (hla_column, peptide_column))
+    has_full_tcr_sequences = _has_all_values(
+        tcr_alpha_variable_sequence,
+        tcr_beta_variable_sequence,
+    )
+    has_hla_sequence = _has_all_values(hla_sequence)
+    has_b2m_sequence = _has_all_values(b2m_sequence)
+
+    return {
+        "model_id": f"{row['candidate_id']}:{target_context}",
+        "candidate_id": row["candidate_id"],
+        "target_context": target_context,
+        "candidate_tier": row["candidate_tier"],
+        "triage_score": int(row["triage_score"]),
+        "ls_clone_id": row["ls_clone_id"],
+        "ls_epitope": row["ls_epitope"],
+        "viral_antigen_species": row["viral_antigen_species"],
+        "viral_epitope": row["viral_epitope"],
+        "same_hla": _bool(row["same_hla"]),
+        "target_label": target_label,
+        "peptide": row[peptide_column],
+        "hla": row[hla_column],
+        "cdr3a": row[f"{prefix}_cdr3a"],
+        "trav": row[f"{prefix}_trav"],
+        "traj": row[f"{prefix}_traj"],
+        "cdr3b": row[f"{prefix}_cdr3b"],
+        "trbv": row[f"{prefix}_trbv"],
+        "trbj": row[f"{prefix}_trbj"],
+        "tcr_alpha_variable_sequence": tcr_alpha_variable_sequence,
+        "tcr_beta_variable_sequence": tcr_beta_variable_sequence,
+        "hla_sequence": hla_sequence,
+        "b2m_sequence": b2m_sequence,
+        "has_paired_cdr3": has_paired_cdr3,
+        "has_tcr_gene_calls": has_tcr_gene_calls,
+        "has_pmhc_names": has_pmhc_names,
+        "has_full_tcr_sequences": has_full_tcr_sequences,
+        "has_hla_sequence": has_hla_sequence,
+        "has_b2m_sequence": has_b2m_sequence,
+        "tcr_pmhc_model_ready": (
+            has_pmhc_names
+            and has_full_tcr_sequences
+            and has_hla_sequence
+            and has_b2m_sequence
+        ),
+        "missing_inputs": _model_missing_inputs(
+            target_context=target_context,
+            has_paired_cdr3=has_paired_cdr3,
+            has_tcr_gene_calls=has_tcr_gene_calls,
+            has_pmhc_names=has_pmhc_names,
+            has_full_tcr_sequences=has_full_tcr_sequences,
+            has_hla_sequence=has_hla_sequence,
+            has_b2m_sequence=has_b2m_sequence,
+        ),
+    }
+
+
 def _chain_context_level(
     has_ls_paired_cdr3: bool,
     has_viral_paired_cdr3: bool,
@@ -151,8 +298,39 @@ def _missing_inputs(
     return "; ".join(missing)
 
 
+def _model_missing_inputs(
+    target_context: str,
+    has_paired_cdr3: bool,
+    has_tcr_gene_calls: bool,
+    has_pmhc_names: bool,
+    has_full_tcr_sequences: bool,
+    has_hla_sequence: bool,
+    has_b2m_sequence: bool,
+) -> str:
+    missing = []
+    target_name = "LS" if target_context == "ls" else "viral"
+    if not has_paired_cdr3:
+        missing.append(f"{target_name} paired CDR3-alpha/beta")
+    if not has_tcr_gene_calls:
+        missing.append(f"{target_name} alpha/beta V/J gene calls")
+    if not has_pmhc_names:
+        missing.append(f"{target_name} peptide/HLA names")
+    if not has_full_tcr_sequences:
+        missing.append(f"{target_name} full alpha/beta variable-domain sequences")
+    if not has_hla_sequence:
+        missing.append("HLA protein sequence")
+    if not has_b2m_sequence:
+        missing.append("beta-2-microglobulin sequence")
+
+    return "; ".join(missing)
+
+
 def _has_all(row: dict[str, object], columns: tuple[str, ...]) -> bool:
     return all(_text(row[column]) for column in columns)
+
+
+def _has_all_values(*values: str) -> bool:
+    return all(values)
 
 
 def _bool(value: object) -> bool:
@@ -169,3 +347,7 @@ def _text(value: object) -> str:
         return ""
 
     return str(value).strip()
+
+
+def _optional_text(row: dict[str, object], column: str) -> str:
+    return _text(row[column]) if column in row else ""

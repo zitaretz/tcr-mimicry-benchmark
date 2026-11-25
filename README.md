@@ -248,6 +248,17 @@ python scripts/build_ls_viral_structure_readiness.py
 
 This writes `results/tables/ls_viral_structure_readiness.tsv`.
 
+## LS-vs-viral structure model plan
+
+Explode each candidate pair into planned LS-side and viral-side TCR-pMHC model
+rows:
+
+```bash
+python scripts/build_ls_viral_structure_model_plan.py
+```
+
+This writes `results/tables/ls_viral_structure_model_plan.tsv`.
+
 ## LS-vs-viral candidate report
 
 Merge shortlist scores and structure-readiness fields into a compact ranked
