@@ -66,6 +66,18 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "neighbor_clone_cdr3b",
+        Path("results/figures/neighbor_clone_cdr3b.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "neighbor_viral_species",
+        Path("results/figures/neighbor_viral_species.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

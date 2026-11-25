@@ -52,6 +52,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_neighbor_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_neighbor_figures",
+        description="Plot LS-vs-viral nearest-neighbor report figures",
+        script="scripts/build_ls_viral_neighbor_figures.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_negative_controls",
         description="Sample HLA-matched viral negative controls",
         script="scripts/build_ls_viral_negative_controls.py",

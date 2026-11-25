@@ -30,6 +30,11 @@ LITERATURE_FIGURE_OUTPUTS = {
     "known_crossreactive_pairs": "known_crossreactive_pairs.png",
 }
 
+NEIGHBOR_FIGURE_OUTPUTS = {
+    "neighbor_clone_cdr3b": "neighbor_clone_cdr3b.png",
+    "neighbor_viral_species": "neighbor_viral_species.png",
+}
+
 Color = Union[str, list[str]]
 
 
@@ -59,6 +64,21 @@ def build_literature_case_figures(
     }
 
 
+def build_neighbor_figures(
+    neighbor_clone_summary: pd.DataFrame,
+    neighbor_viral_species_summary: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build figures for LS-vs-viral nearest-neighbor report tables."""
+    return {
+        "neighbor_clone_cdr3b": plot_neighbor_clone_cdr3b(
+            neighbor_clone_summary
+        ),
+        "neighbor_viral_species": plot_neighbor_viral_species(
+            neighbor_viral_species_summary
+        ),
+    }
+
+
 def save_report_figures(
     figures: dict[str, Figure],
     out_dir: Path,
@@ -75,6 +95,57 @@ def save_literature_case_figures(
 ) -> dict[str, Path]:
     """Save literature case figures and return their output paths."""
     return _save_figures(figures, LITERATURE_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def save_neighbor_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save nearest-neighbor figures and return their output paths."""
+    return _save_figures(figures, NEIGHBOR_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def plot_neighbor_clone_cdr3b(neighbor_clone_summary: pd.DataFrame) -> Figure:
+    """Plot best viral CDR3-beta edit similarity by LS clone."""
+    plot_df = neighbor_clone_summary.sort_values(
+        ["best_cdr3b_edit_similarity", "ls_clone_id"],
+        ascending=[True, False],
+    )
+    labels = [
+        f"{row.ls_epitope}\n{row.ls_hla}\n{row.ls_clone_id.rsplit(':', 1)[-1]}"
+        for row in plot_df.itertuples()
+    ]
+
+    return _barh(
+        values=plot_df["best_cdr3b_edit_similarity"].astype(float).tolist(),
+        labels=labels,
+        color="#3182bd",
+        xlabel="Best viral CDR3-beta edit similarity",
+        title="Nearest HLA-matched viral neighbors by LS clone",
+        annotate=lambda value: f"{value:.3f}",
+        xmax=1.05,
+    )
+
+
+def plot_neighbor_viral_species(
+    neighbor_viral_species_summary: pd.DataFrame,
+) -> Figure:
+    """Plot viral species counts in nearest-neighbor rows."""
+    plot_df = neighbor_viral_species_summary.sort_values(
+        ["neighbor_count", "unique_ls_clones", "viral_antigen_species"],
+        ascending=[True, True, False],
+    )
+
+    return _barh(
+        values=plot_df["neighbor_count"].astype(float).tolist(),
+        labels=plot_df["viral_antigen_species"].tolist(),
+        color="#74a9cf",
+        xlabel="Nearest-neighbor rows",
+        title="Viral species in HLA-matched near-neighbor scan",
+        annotate=lambda value: f"{int(value)}",
+        xmax=max(3, int(plot_df["neighbor_count"].max()) + 1),
+    )
 
 
 def plot_known_crossreactive_pair_scores(
