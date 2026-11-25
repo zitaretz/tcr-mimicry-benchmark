@@ -29,6 +29,7 @@ docs/
 notebooks/
 results/
   figures/
+  reports/
   tables/
 scripts/
 src/tcrmimicry/
@@ -257,6 +258,17 @@ python scripts/build_ls_viral_candidate_report.py
 ```
 
 This writes `results/tables/ls_viral_candidate_report.tsv`.
+
+## LS-vs-viral readable candidate report
+
+Render the compact candidate table into a Markdown report with at-a-glance
+counts, top candidates, and missing structure-modeling inputs:
+
+```bash
+python scripts/build_ls_viral_candidate_markdown.py
+```
+
+This writes `results/reports/ls_viral_candidate_report.md`.
 
 ## LS-vs-viral candidate figures
 

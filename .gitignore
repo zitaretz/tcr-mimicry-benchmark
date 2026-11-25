@@ -19,6 +19,8 @@ data/processed/*
 # Generated outputs can be rebuilt from scripts/notebooks.
 results/figures/*
 !results/figures/.gitkeep
+results/reports/*
+!results/reports/.gitkeep
 results/tables/*
 !results/tables/.gitkeep
 

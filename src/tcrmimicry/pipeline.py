@@ -97,6 +97,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_candidate_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_candidate_markdown",
+        description="Render the readable LS-vs-viral candidate report",
+        script="scripts/build_ls_viral_candidate_markdown.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_candidate_figures",
         description="Plot the LS-vs-viral candidate shortlist",
         script="scripts/build_ls_viral_candidate_figures.py",

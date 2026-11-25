@@ -111,6 +111,11 @@ CANDIDATE_REPORT_COLUMNS = (
     "interpretation",
 )
 
+CANDIDATE_MISSING_INPUT_COLUMNS = (
+    "missing_input",
+    "candidate_count",
+)
+
 
 def build_candidate_report(
     candidate_shortlist: pd.DataFrame,
@@ -147,6 +152,97 @@ def build_candidate_report(
     )
 
     return report.loc[:, CANDIDATE_REPORT_COLUMNS].reset_index(drop=True)
+
+
+def render_candidate_markdown(
+    candidate_report: pd.DataFrame,
+    max_rows: int = 10,
+) -> str:
+    """Render a readable Markdown report for ranked LS-vs-viral candidates."""
+    if max_rows <= 0:
+        raise ValueError("max_rows must be positive.")
+
+    lines = [
+        "# LS-vs-viral candidate report",
+        "",
+    ]
+    if candidate_report.empty:
+        lines.append("No LS-vs-viral candidates passed the shortlist filters.")
+        return "\n".join(lines) + "\n"
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Candidate pairs: {len(candidate_report)}",
+            f"- Exact CDR3-beta reuse pairs: {_count_bool(candidate_report, 'exact_cdr3b_reuse')}",
+            f"- Same-HLA pairs: {_count_same_hla(candidate_report)}",
+            f"- Public CMV NLVPMVATV pairs: {_count_bool(candidate_report, 'likely_public_cmv')}",
+            f"- TCR-pMHC model-ready pairs: {_count_bool(candidate_report, 'tcr_pmhc_model_ready')}",
+            "",
+            "## Top candidates",
+            "",
+            "| Rank | LS clone | Viral target | HLA | CDR3-beta | Evidence | Modeling |",
+            "| ---: | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+
+    for row in candidate_report.head(max_rows).to_dict("records"):
+        lines.append(_candidate_markdown_row(row))
+
+    missing_inputs = summarize_missing_modeling_inputs(candidate_report)
+    lines.extend(
+        [
+            "",
+            "## Missing modeling inputs",
+            "",
+        ]
+    )
+    if missing_inputs.empty:
+        lines.append("- None")
+    else:
+        lines.extend(
+            [
+                "| Missing input | Candidate pairs |",
+                "| --- | ---: |",
+            ]
+        )
+        for row in missing_inputs.to_dict("records"):
+            lines.append(
+                "| "
+                + " | ".join(
+                    [
+                        _markdown_cell(row["missing_input"]),
+                        str(row["candidate_count"]),
+                    ]
+                )
+                + " |"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def summarize_missing_modeling_inputs(candidate_report: pd.DataFrame) -> pd.DataFrame:
+    """Count missing structure-modeling inputs across candidate rows."""
+    if candidate_report.empty:
+        return pd.DataFrame(columns=CANDIDATE_MISSING_INPUT_COLUMNS)
+
+    missing = []
+    for value in candidate_report["missing_inputs"]:
+        missing.extend(part.strip() for part in _text(value).split(";") if part.strip())
+
+    if not missing:
+        return pd.DataFrame(columns=CANDIDATE_MISSING_INPUT_COLUMNS)
+
+    return (
+        pd.Series(missing, name="missing_input")
+        .value_counts()
+        .rename_axis("missing_input")
+        .reset_index(name="candidate_count")
+        .loc[:, CANDIDATE_MISSING_INPUT_COLUMNS]
+        .sort_values(["candidate_count", "missing_input"], ascending=[False, True])
+        .reset_index(drop=True)
+    )
 
 
 def build_benchmark_report(
@@ -406,6 +502,59 @@ def _candidate_interpretation(row: dict[str, object]) -> str:
     return "near beta neighbor"
 
 
+def _candidate_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        str(row["rank"]),
+        _clone_label(row["ls_clone_id"]),
+        f"{row['viral_antigen_species']} {row['viral_epitope']}",
+        _hla_label(row),
+        _cdr3b_label(row),
+        row["interpretation"],
+        _modeling_label(row),
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _clone_label(value: object) -> str:
+    return _text(value).rsplit(":", 1)[-1]
+
+
+def _hla_label(row: dict[str, object]) -> str:
+    ls_hla = _text(row["ls_hla"])
+    viral_hla = _text(row["viral_hla"])
+    if ls_hla == viral_hla:
+        return viral_hla
+
+    return f"{ls_hla} vs {viral_hla}"
+
+
+def _cdr3b_label(row: dict[str, object]) -> str:
+    distance = int(row["best_cdr3b_edit_distance"])
+    if distance == 0:
+        return "exact"
+
+    return f"edit {distance}; similarity {float(row['best_cdr3b_edit_similarity']):.3f}"
+
+
+def _modeling_label(row: dict[str, object]) -> str:
+    if _bool(row["tcr_pmhc_model_ready"]):
+        return f"{row['chain_context_level']}; ready"
+
+    return f"{row['chain_context_level']}; missing {_text(row['missing_inputs'])}"
+
+
+def _markdown_cell(value: object) -> str:
+    return _text(value).replace("\\", "\\\\").replace("|", "\\|").replace("*", "\\*")
+
+
+def _count_bool(df: pd.DataFrame, column: str) -> int:
+    return int(df[column].map(_bool).sum())
+
+
+def _count_same_hla(df: pd.DataFrame) -> int:
+    return int(df["ls_hla"].map(_text).eq(df["viral_hla"].map(_text)).sum())
+
+
 def _bool(value: object) -> bool:
     if pd.isna(value):
         return False
@@ -413,3 +562,10 @@ def _bool(value: object) -> bool:
         return value
 
     return str(value).strip().lower() in {"1", "true", "yes"}
+
+
+def _text(value: object) -> str:
+    if pd.isna(value):
+        return ""
+
+    return str(value).strip()

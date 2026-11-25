@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.report import (
+    CANDIDATE_MISSING_INPUT_COLUMNS,
     CANDIDATE_REPORT_COLUMNS,
     NEIGHBOR_CLONE_SUMMARY_COLUMNS,
     NEIGHBOR_TOP_COLUMNS,
@@ -14,7 +15,9 @@ from tcrmimicry.report import (
     build_benchmark_report,
     build_candidate_report,
     build_neighbor_report,
+    render_candidate_markdown,
     select_top_neighbors,
+    summarize_missing_modeling_inputs,
     summarize_neighbors_by_clone,
     summarize_neighbors_by_viral_species,
     summarize_overview,
@@ -135,6 +138,59 @@ def test_build_candidate_report_returns_empty_schema_without_candidates() -> Non
 
     assert report.empty
     assert list(report.columns) == list(CANDIDATE_REPORT_COLUMNS)
+
+
+def test_render_candidate_markdown_summarizes_top_rows() -> None:
+    report = build_candidate_report(
+        candidate_shortlist=_candidate_shortlist(),
+        structure_readiness=_structure_readiness(),
+    )
+
+    markdown = render_candidate_markdown(report, max_rows=2)
+
+    assert markdown.startswith("# LS-vs-viral candidate report")
+    assert "- Candidate pairs: 3" in markdown
+    assert "- Exact CDR3-beta reuse pairs: 1" in markdown
+    assert "- Public CMV NLVPMVATV pairs: 1" in markdown
+    assert (
+        "| 1 | RNF43-3_C5 | YFV LLWNGPMAV | HLA-A\\*02:01 | "
+        "edit 1; similarity 0.900 | exact beta reuse with matching TRBV/TRBJ | "
+        "paired_cdr3_with_vj; missing full alpha/beta variable-domain sequences |"
+        in markdown
+    )
+    assert "candidate:public-cmv" not in markdown
+
+
+def test_render_candidate_markdown_returns_empty_message_without_candidates() -> None:
+    markdown = render_candidate_markdown(pd.DataFrame())
+
+    assert "No LS-vs-viral candidates" in markdown
+
+
+def test_render_candidate_markdown_rejects_nonpositive_row_count() -> None:
+    with pytest.raises(ValueError, match="max_rows"):
+        render_candidate_markdown(_candidate_shortlist(), max_rows=0)
+
+
+def test_summarize_missing_modeling_inputs_counts_split_inputs() -> None:
+    report = build_candidate_report(
+        candidate_shortlist=_candidate_shortlist(),
+        structure_readiness=_structure_readiness(),
+    )
+
+    missing = summarize_missing_modeling_inputs(report)
+
+    assert list(missing.columns) == list(CANDIDATE_MISSING_INPUT_COLUMNS)
+    assert missing.to_dict("records") == [
+        {
+            "missing_input": "full alpha/beta variable-domain sequences",
+            "candidate_count": 2,
+        },
+        {
+            "missing_input": "viral paired CDR3-alpha/beta",
+            "candidate_count": 1,
+        },
+    ]
 
 
 def test_select_top_neighbors_keeps_top_n_per_clone() -> None:

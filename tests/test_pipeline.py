@@ -22,6 +22,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_candidate_shortlist",
         "build_ls_viral_structure_readiness",
         "build_ls_viral_candidate_report",
+        "build_ls_viral_candidate_markdown",
         "build_ls_viral_candidate_figures",
         "build_baseline_scores",
         "build_benchmark_report",
