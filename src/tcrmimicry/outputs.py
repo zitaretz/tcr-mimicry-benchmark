@@ -128,6 +128,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_structure_sequence_fill_template",
+        Path("results/tables/ls_viral_structure_sequence_fill_template.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_candidate_report",
         Path("results/tables/ls_viral_candidate_report.tsv"),
         "tsv",

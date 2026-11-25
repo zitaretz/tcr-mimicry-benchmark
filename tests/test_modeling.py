@@ -3,11 +3,13 @@ import pandas as pd
 from tcrmimicry.modeling import (
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
+    STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS,
     STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_COLUMNS,
     STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS,
     build_structure_model_plan,
     build_structure_readiness,
+    build_structure_sequence_fill_template,
     build_structure_sequence_requirements,
     build_structure_sequence_target_summary,
     build_structure_sequence_targets,
@@ -230,6 +232,42 @@ def test_build_structure_sequence_target_summary_returns_empty_schema_without_ro
 
     assert summary.empty
     assert list(summary.columns) == list(STRUCTURE_SEQUENCE_TARGET_SUMMARY_COLUMNS)
+
+
+def test_build_structure_sequence_fill_template_prepares_curation_rows() -> None:
+    targets = build_structure_sequence_targets(
+        build_structure_sequence_requirements(
+            build_structure_model_plan(_candidate_shortlist())
+        )
+    )
+    targets.loc[
+        targets["sequence_role"].eq("beta_2_microglobulin"),
+        "sequence",
+    ] = "B2MSEQ"
+
+    template = build_structure_sequence_fill_template(targets)
+
+    assert list(template.columns) == list(STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
+    assert len(template) == 6
+    assert template["fill_status"].value_counts().to_dict() == {
+        "needs_sequence": 4,
+        "filled": 1,
+        "blocked_lookup_fields": 1,
+    }
+
+    missing_alpha = template.iloc[-1]
+    assert missing_alpha["fill_status"] == "blocked_lookup_fields"
+    assert missing_alpha["missing_lookup_fields"] == "CDR3; V gene; J gene"
+    assert missing_alpha["sequence_source"] == ""
+    assert missing_alpha["sequence_accession"] == ""
+    assert missing_alpha["curator_notes"] == ""
+
+
+def test_build_structure_sequence_fill_template_returns_empty_schema_without_rows() -> None:
+    template = build_structure_sequence_fill_template(pd.DataFrame())
+
+    assert template.empty
+    assert list(template.columns) == list(STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:
