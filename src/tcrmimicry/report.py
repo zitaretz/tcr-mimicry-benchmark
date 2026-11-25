@@ -86,6 +86,68 @@ NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS = (
     "median_peptide_edit_similarity",
 )
 
+CANDIDATE_REPORT_COLUMNS = (
+    "rank",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_peptide",
+    "ls_hla",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_hla",
+    "best_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "best_peptide_edit_similarity",
+    "same_trbv",
+    "same_trbj",
+    "exact_cdr3b_reuse",
+    "likely_public_cmv",
+    "chain_context_level",
+    "tcr_pmhc_model_ready",
+    "missing_inputs",
+    "interpretation",
+)
+
+
+def build_candidate_report(
+    candidate_shortlist: pd.DataFrame,
+    structure_readiness: pd.DataFrame,
+) -> pd.DataFrame:
+    """Build a compact report from candidate shortlist and readiness rows."""
+    if candidate_shortlist.empty:
+        return pd.DataFrame(columns=CANDIDATE_REPORT_COLUMNS)
+
+    readiness_columns = [
+        "candidate_id",
+        "chain_context_level",
+        "tcr_pmhc_model_ready",
+        "missing_inputs",
+    ]
+    report = candidate_shortlist.merge(
+        structure_readiness.loc[:, readiness_columns],
+        on="candidate_id",
+        how="left",
+    ).sort_values(
+        [
+            "triage_score",
+            "best_cdr3b_edit_distance",
+            "best_peptide_edit_similarity",
+            "candidate_id",
+        ],
+        ascending=[False, True, False, True],
+    )
+    report = report.assign(
+        rank=range(1, len(report) + 1),
+        interpretation=lambda df: [
+            _candidate_interpretation(row) for row in df.to_dict("records")
+        ],
+    )
+
+    return report.loc[:, CANDIDATE_REPORT_COLUMNS].reset_index(drop=True)
+
 
 def build_benchmark_report(
     clone_summary: pd.DataFrame,
@@ -325,5 +387,29 @@ def _optional_float(row: pd.Series, column: str) -> float | None:
 
 def _sum_bool(values: pd.Series) -> int:
     return int(
-        values.map(lambda value: str(value).strip().lower() in {"1", "true", "yes"}).sum()
+        values.map(_bool).sum()
     )
+
+
+def _candidate_interpretation(row: dict[str, object]) -> str:
+    if _bool(row["likely_public_cmv"]):
+        return "deprioritized public CMV NLVPMVATV beta-neighbor"
+    if _bool(row["exact_cdr3b_reuse"]) and _bool(row["same_trbv"]) and _bool(row["same_trbj"]):
+        return "exact beta reuse with matching TRBV/TRBJ"
+    if _bool(row["exact_cdr3b_reuse"]):
+        return "exact beta reuse"
+    if _bool(row["same_trbv"]) and _bool(row["same_trbj"]):
+        return "near beta neighbor with matching TRBV/TRBJ"
+    if _bool(row["same_trbj"]):
+        return "near beta neighbor with matching TRBJ"
+
+    return "near beta neighbor"
+
+
+def _bool(value: object) -> bool:
+    if pd.isna(value):
+        return False
+    if isinstance(value, bool):
+        return value
+
+    return str(value).strip().lower() in {"1", "true", "yes"}

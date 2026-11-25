@@ -247,6 +247,17 @@ python scripts/build_ls_viral_structure_readiness.py
 
 This writes `results/tables/ls_viral_structure_readiness.tsv`.
 
+## LS-vs-viral candidate report
+
+Merge shortlist scores and structure-readiness fields into a compact ranked
+candidate table:
+
+```bash
+python scripts/build_ls_viral_candidate_report.py
+```
+
+This writes `results/tables/ls_viral_candidate_report.tsv`.
+
 ## LS-vs-viral candidate figures
 
 Plot the candidate shortlist:
