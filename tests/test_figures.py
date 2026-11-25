@@ -6,13 +6,16 @@ from tcrmimicry.figures import (
     CANDIDATE_FIGURE_OUTPUTS,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
+    MODEL_INPUT_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
     build_candidate_figures,
     build_literature_case_figures,
+    build_model_input_figures,
     build_neighbor_figures,
     build_report_figures,
     save_candidate_figures,
     save_literature_case_figures,
+    save_model_input_figures,
     save_neighbor_figures,
     save_report_figures,
 )
@@ -122,6 +125,30 @@ def test_save_candidate_figures_writes_pngs(tmp_path: Path) -> None:
     assert set(paths) == set(CANDIDATE_FIGURE_OUTPUTS)
     assert sorted(path.name for path in paths.values()) == sorted(
         CANDIDATE_FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def test_build_model_input_figures_returns_all_figures() -> None:
+    figures = build_model_input_figures(_model_input_summary())
+
+    assert set(figures) == set(MODEL_INPUT_FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_model_input_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_model_input_figures(_model_input_summary())
+
+    paths = save_model_input_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(MODEL_INPUT_FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        MODEL_INPUT_FIGURE_OUTPUTS.values()
     )
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
@@ -248,5 +275,16 @@ def _candidate_shortlist() -> pd.DataFrame:
             "best_cdr3b_edit_similarity": [1, 0.93, 0.85],
             "best_peptide_edit_similarity": [0, 0.4, 0],
             "exact_cdr3b_reuse": [True, False, False],
+        }
+    )
+
+
+def _model_input_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "target_context": ["ls", "viral", "viral"],
+            "model_input_status": ["ready", "ready", "missing_inputs"],
+            "model_count": [18, 11, 11],
+            "candidate_count": [18, 11, 11],
         }
     )

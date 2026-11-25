@@ -143,6 +143,27 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_structure_model_input_summary",
+        Path("results/tables/ls_viral_structure_model_input_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_ready_model_inputs",
+        Path("results/tables/ls_viral_ready_model_inputs.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_blocked_model_inputs",
+        Path("results/tables/ls_viral_blocked_model_inputs.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "model_input_status",
+        Path("results/figures/model_input_status.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
         "ls_viral_tcr_germline_targets",
         Path("results/tables/ls_viral_tcr_germline_targets.tsv"),
         "tsv",

@@ -40,6 +40,10 @@ CANDIDATE_FIGURE_OUTPUTS = {
     "candidate_shortlist": "candidate_shortlist.png",
 }
 
+MODEL_INPUT_FIGURE_OUTPUTS = {
+    "model_input_status": "model_input_status.png",
+}
+
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
     "high": "#2c7fb8",
@@ -101,6 +105,15 @@ def build_candidate_figures(
     }
 
 
+def build_model_input_figures(
+    model_input_summary: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build figures for LS-vs-viral TCR-pMHC model inputs."""
+    return {
+        "model_input_status": plot_model_input_status(model_input_summary),
+    }
+
+
 def save_report_figures(
     figures: dict[str, Figure],
     out_dir: Path,
@@ -135,6 +148,15 @@ def save_candidate_figures(
 ) -> dict[str, Path]:
     """Save candidate-shortlist figures and return their output paths."""
     return _save_figures(figures, CANDIDATE_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def save_model_input_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save model-input figures and return their output paths."""
+    return _save_figures(figures, MODEL_INPUT_FIGURE_OUTPUTS, out_dir, dpi)
 
 
 def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
@@ -219,6 +241,101 @@ def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
         frameon=False,
         fontsize=8,
     )
+
+    return figure
+
+
+def plot_model_input_status(model_input_summary: pd.DataFrame) -> Figure:
+    """Plot ready versus blocked TCR-pMHC model inputs."""
+    plot_df = (
+        model_input_summary.pivot_table(
+            index="target_context",
+            columns="model_input_status",
+            values="model_count",
+            aggfunc="sum",
+            fill_value=0,
+        )
+        .reindex(["ls", "viral"])
+        .fillna(0)
+    )
+    labels = ["LS-side models", "Viral-side models"]
+    ready_counts = plot_df.get("ready", pd.Series(0, index=plot_df.index)).tolist()
+    missing_counts = plot_df.get(
+        "missing_inputs",
+        pd.Series(0, index=plot_df.index),
+    ).tolist()
+    totals = [ready + missing for ready, missing in zip(ready_counts, missing_counts)]
+    xmax = max(4, max(totals) + 2)
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(7.2, 3.2), layout="constrained")
+    positions = range(len(labels))
+    axis.barh(
+        positions,
+        ready_counts,
+        color="#238b45",
+        height=0.62,
+        label="ready",
+    )
+    axis.barh(
+        positions,
+        missing_counts,
+        left=ready_counts,
+        color="#e6550d",
+        height=0.62,
+        label="missing inputs",
+    )
+
+    axis.set_yticks(positions, labels=labels)
+    axis.set_xlim(0, xmax)
+    axis.set_xlabel("Planned TCR-pMHC models")
+    axis.set_title("Structure model input readiness", pad=12, weight="bold")
+    axis.grid(axis="x", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        loc="upper right",
+        bbox_to_anchor=(1, 1.14),
+        frameon=False,
+        ncols=2,
+    )
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    for index, (ready, missing, total) in enumerate(
+        zip(ready_counts, missing_counts, totals)
+    ):
+        if ready:
+            axis.text(
+                ready / 2,
+                index,
+                f"{int(ready)} ready",
+                va="center",
+                ha="center",
+                fontsize=9,
+                color="white",
+                weight="bold",
+            )
+        if missing:
+            axis.text(
+                ready + missing / 2,
+                index,
+                f"{int(missing)} missing",
+                va="center",
+                ha="center",
+                fontsize=9,
+                color="white",
+                weight="bold",
+            )
+        axis.text(
+            total + xmax * 0.02,
+            index,
+            f"{int(total)}",
+            va="center",
+            ha="left",
+            fontsize=9,
+        )
 
     return figure
 

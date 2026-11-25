@@ -28,6 +28,8 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_structure_sequence_fill_template",
         "build_ls_viral_structure_sequence_target_summary",
         "build_ls_viral_structure_model_inputs",
+        "build_ls_viral_structure_model_input_report",
+        "build_ls_viral_structure_model_input_figures",
         "build_ls_viral_tcr_germline_targets",
         "build_ls_viral_candidate_report",
         "build_ls_viral_candidate_markdown",
