@@ -121,3 +121,15 @@ python scripts/build_ls_viral_peptide_similarity.py
 This writes `data/processed/ls_viral_peptide_similarity.tsv` with peptide
 identity for equal-length pairs and edit-distance similarity for every pair.
 
+## Viral negative controls
+
+Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch
+syndrome TCR:
+
+```bash
+python scripts/build_ls_viral_negative_controls.py
+```
+
+This writes `data/processed/ls_viral_negative_controls.tsv` with viral rows
+that match the LS HLA but do not exactly reuse the LS CDR3-beta sequence.
+
