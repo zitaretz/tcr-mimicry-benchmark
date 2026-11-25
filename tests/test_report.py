@@ -2,11 +2,14 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.report import (
+    BLOCKED_MODEL_INPUT_COLUMNS,
     CANDIDATE_MISSING_INPUT_COLUMNS,
     CANDIDATE_REPORT_COLUMNS,
+    MODEL_INPUT_SUMMARY_COLUMNS,
     NEIGHBOR_CLONE_SUMMARY_COLUMNS,
     NEIGHBOR_TOP_COLUMNS,
     NEIGHBOR_VIRAL_SPECIES_SUMMARY_COLUMNS,
+    READY_MODEL_INPUT_COLUMNS,
     REPORT_BASELINE_LEADERBOARD_COLUMNS,
     REPORT_OVERVIEW_COLUMNS,
     REPORT_POSITIVE_CLONE_COLUMNS,
@@ -14,10 +17,14 @@ from tcrmimicry.report import (
     build_baseline_leaderboard,
     build_benchmark_report,
     build_candidate_report,
+    build_model_input_report,
     build_neighbor_report,
     render_candidate_markdown,
+    select_blocked_model_inputs,
+    select_ready_model_inputs,
     select_top_neighbors,
     summarize_missing_modeling_inputs,
+    summarize_model_inputs,
     summarize_neighbors_by_clone,
     summarize_neighbors_by_viral_species,
     summarize_overview,
@@ -241,6 +248,70 @@ def test_summarize_neighbors_by_viral_species_counts_hits() -> None:
     assert cmv["median_peptide_edit_similarity"] == 0.65
 
 
+def test_build_model_input_report_returns_all_tables() -> None:
+    report = build_model_input_report(_model_inputs())
+
+    assert set(report) == {"summary", "ready", "blocked"}
+
+
+def test_summarize_model_inputs_counts_status_by_context() -> None:
+    summary = summarize_model_inputs(_model_inputs())
+
+    assert list(summary.columns) == list(MODEL_INPUT_SUMMARY_COLUMNS)
+    assert summary.to_dict("records") == [
+        {
+            "target_context": "ls",
+            "model_input_status": "ready",
+            "model_count": 1,
+            "candidate_count": 1,
+        },
+        {
+            "target_context": "viral",
+            "model_input_status": "ready",
+            "model_count": 1,
+            "candidate_count": 1,
+        },
+        {
+            "target_context": "viral",
+            "model_input_status": "missing_inputs",
+            "model_count": 1,
+            "candidate_count": 1,
+        },
+    ]
+
+
+def test_select_ready_model_inputs_keeps_package_paths() -> None:
+    ready = select_ready_model_inputs(_model_inputs())
+
+    assert list(ready.columns) == list(READY_MODEL_INPUT_COLUMNS)
+    assert ready["model_id"].tolist() == [
+        "candidate:exact:ls",
+        "candidate:exact:viral",
+    ]
+    assert ready.iloc[0]["alphafold3_json"] == "alphafold3/exact_ls.json"
+    assert ready.iloc[0]["multichain_fasta"] == "fasta/exact_ls.fasta"
+
+
+def test_select_blocked_model_inputs_keeps_missing_inputs() -> None:
+    blocked = select_blocked_model_inputs(_model_inputs())
+
+    assert list(blocked.columns) == list(BLOCKED_MODEL_INPUT_COLUMNS)
+    assert blocked["model_id"].tolist() == ["candidate:near:viral"]
+    assert blocked.iloc[0]["cdr3a"] == ""
+    assert blocked.iloc[0]["missing_inputs"] == "TCR alpha variable domain"
+
+
+def test_build_model_input_report_returns_empty_schemas_without_rows() -> None:
+    report = build_model_input_report(pd.DataFrame())
+
+    assert report["summary"].empty
+    assert list(report["summary"].columns) == list(MODEL_INPUT_SUMMARY_COLUMNS)
+    assert report["ready"].empty
+    assert list(report["ready"].columns) == list(READY_MODEL_INPUT_COLUMNS)
+    assert report["blocked"].empty
+    assert list(report["blocked"].columns) == list(BLOCKED_MODEL_INPUT_COLUMNS)
+
+
 def test_build_benchmark_report_returns_empty_schemas_without_rows() -> None:
     report = build_benchmark_report(
         clone_summary=pd.DataFrame(),
@@ -447,6 +518,77 @@ def _peptide_quantile(label: int, median: float) -> dict[str, object]:
         "peptide_edit_similarity_q75": median,
         "peptide_edit_similarity_max": median,
         "peptide_identity_median": 0,
+    }
+
+
+def _model_inputs() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _model_input(
+                "candidate:near:viral",
+                candidate_id="candidate:near",
+                target_context="viral",
+                triage_score=6,
+                status="missing_inputs",
+                missing_inputs="TCR alpha variable domain",
+                cdr3a="",
+                alphafold3_json="",
+                multichain_fasta="",
+            ),
+            _model_input(
+                "candidate:exact:viral",
+                candidate_id="candidate:exact",
+                target_context="viral",
+                triage_score=12,
+                alphafold3_json="alphafold3/exact_viral.json",
+                multichain_fasta="fasta/exact_viral.fasta",
+            ),
+            _model_input(
+                "candidate:exact:ls",
+                candidate_id="candidate:exact",
+                target_context="ls",
+                triage_score=12,
+                alphafold3_json="alphafold3/exact_ls.json",
+                multichain_fasta="fasta/exact_ls.fasta",
+            ),
+        ]
+    )
+
+
+def _model_input(
+    model_id: str,
+    candidate_id: str,
+    target_context: str,
+    triage_score: int,
+    alphafold3_json: str,
+    multichain_fasta: str,
+    status: str = "ready",
+    missing_inputs: str = "",
+    cdr3a: str = "CATDANMYSGGGADGLTF",
+) -> dict[str, object]:
+    return {
+        "model_id": model_id,
+        "model_input_id": model_id.replace(":", "_"),
+        "candidate_id": candidate_id,
+        "target_context": target_context,
+        "candidate_tier": "exact_vj_reuse",
+        "triage_score": triage_score,
+        "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+        "ls_epitope": "RNF43-3",
+        "viral_antigen_species": "YFV",
+        "target_label": "RNF43-3",
+        "peptide": "TQLARFFPI",
+        "hla": "HLA-A*02:01",
+        "cdr3a": cdr3a,
+        "trav": "TRAV17",
+        "traj": "TRAJ45",
+        "cdr3b": "CASSVAAGSSYEQYF",
+        "trbv": "TRBV9",
+        "trbj": "TRBJ2-7",
+        "model_input_status": status,
+        "missing_inputs": missing_inputs,
+        "alphafold3_json": alphafold3_json,
+        "multichain_fasta": multichain_fasta,
     }
 
 

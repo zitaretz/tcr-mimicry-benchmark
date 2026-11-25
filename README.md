@@ -313,6 +313,20 @@ python scripts/build_ls_viral_structure_model_inputs.py
 This writes `results/tables/ls_viral_structure_model_inputs.tsv` and ready
 inputs under `results/model_inputs/ls_viral_tcr_pmhc/`.
 
+## LS-vs-viral structure model input report
+
+Summarize ready AlphaFold 3/FASTA jobs and the model rows still blocked by
+missing sequences:
+
+```bash
+python scripts/build_ls_viral_structure_model_input_report.py
+python scripts/build_ls_viral_structure_model_input_figures.py
+```
+
+These write `results/tables/ls_viral_ready_model_inputs.tsv`,
+`results/tables/ls_viral_blocked_model_inputs.tsv`, and
+`results/figures/model_input_status.png`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

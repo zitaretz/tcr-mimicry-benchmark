@@ -116,6 +116,61 @@ CANDIDATE_MISSING_INPUT_COLUMNS = (
     "candidate_count",
 )
 
+MODEL_INPUT_SUMMARY_COLUMNS = (
+    "target_context",
+    "model_input_status",
+    "model_count",
+    "candidate_count",
+)
+
+READY_MODEL_INPUT_COLUMNS = (
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "alphafold3_json",
+    "multichain_fasta",
+)
+
+BLOCKED_MODEL_INPUT_COLUMNS = (
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "missing_inputs",
+)
+
+MODEL_CONTEXT_ORDER = {
+    "ls": 0,
+    "viral": 1,
+}
+
+MODEL_INPUT_STATUS_ORDER = {
+    "ready": 0,
+    "missing_inputs": 1,
+}
+
 
 def build_candidate_report(
     candidate_shortlist: pd.DataFrame,
@@ -243,6 +298,62 @@ def summarize_missing_modeling_inputs(candidate_report: pd.DataFrame) -> pd.Data
         .sort_values(["candidate_count", "missing_input"], ascending=[False, True])
         .reset_index(drop=True)
     )
+
+
+def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Build compact inspection tables for TCR-pMHC model inputs."""
+    return {
+        "summary": summarize_model_inputs(model_inputs),
+        "ready": select_ready_model_inputs(model_inputs),
+        "blocked": select_blocked_model_inputs(model_inputs),
+    }
+
+
+def summarize_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
+    """Count model inputs by context and readiness status."""
+    if model_inputs.empty:
+        return pd.DataFrame(columns=MODEL_INPUT_SUMMARY_COLUMNS)
+
+    return (
+        model_inputs.groupby(
+            ["target_context", "model_input_status"],
+            dropna=False,
+        )
+        .agg(
+            model_count=("model_id", "size"),
+            candidate_count=("candidate_id", "nunique"),
+        )
+        .reset_index()
+        .assign(
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+            _status_order=lambda df: df["model_input_status"].map(
+                MODEL_INPUT_STATUS_ORDER
+            ),
+        )
+        .sort_values(["_context_order", "_status_order", "target_context"])
+        .loc[:, MODEL_INPUT_SUMMARY_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def select_ready_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
+    """Select runnable model inputs with their AF3 JSON and FASTA paths."""
+    if model_inputs.empty:
+        return pd.DataFrame(columns=READY_MODEL_INPUT_COLUMNS)
+
+    return _sort_model_inputs(
+        model_inputs.loc[model_inputs["model_input_status"].eq("ready")]
+    ).loc[:, READY_MODEL_INPUT_COLUMNS]
+
+
+def select_blocked_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
+    """Select model inputs that still lack at least one sequence."""
+    if model_inputs.empty:
+        return pd.DataFrame(columns=BLOCKED_MODEL_INPUT_COLUMNS)
+
+    return _sort_model_inputs(
+        model_inputs.loc[model_inputs["model_input_status"].ne("ready")]
+    ).loc[:, BLOCKED_MODEL_INPUT_COLUMNS]
 
 
 def build_benchmark_report(
@@ -513,6 +624,20 @@ def _candidate_markdown_row(row: dict[str, object]) -> str:
         _modeling_label(row),
     ]
     return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _sort_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
+    return (
+        model_inputs.assign(
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+        )
+        .sort_values(
+            ["triage_score", "candidate_id", "_context_order"],
+            ascending=[False, True, True],
+        )
+        .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
 
 
 def _clone_label(value: object) -> str:
