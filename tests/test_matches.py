@@ -2,7 +2,9 @@ import pandas as pd
 
 from tcrmimicry.matches import (
     LS_VIRAL_EXACT_MATCH_COLUMNS,
+    LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS,
     build_ls_viral_exact_matches,
+    build_ls_viral_peptide_similarity,
 )
 
 
@@ -40,6 +42,42 @@ def test_build_ls_viral_exact_matches_returns_empty_schema_without_hits() -> Non
 
     assert matches.empty
     assert list(matches.columns) == list(LS_VIRAL_EXACT_MATCH_COLUMNS)
+
+
+def test_build_ls_viral_peptide_similarity_scores_exact_reuse_events() -> None:
+    similarities = build_ls_viral_peptide_similarity(
+        _peptide_exact_matches(),
+        _ls_epitopes(),
+    )
+
+    same_length = similarities.iloc[0]
+    longer_viral = similarities.iloc[1]
+
+    assert list(similarities.columns) == list(LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS)
+    assert same_length["ls_peptide"] == "TQLARFFPI"
+    assert same_length["viral_peptide"] == "TQLVRFFPI"
+    assert bool(same_length["peptide_same_length"]) is True
+    assert same_length["peptide_length_delta"] == 0
+    assert same_length["peptide_identity"] == 8 / 9
+    assert same_length["peptide_edit_distance"] == 1
+    assert same_length["peptide_edit_similarity"] == 8 / 9
+
+    assert bool(longer_viral["peptide_same_length"]) is False
+    assert longer_viral["peptide_length_delta"] == 1
+    assert pd.isna(longer_viral["peptide_identity"])
+    assert longer_viral["peptide_edit_similarity"] == 0.9
+
+
+def test_build_ls_viral_peptide_similarity_requires_ls_peptides() -> None:
+    epitopes = _ls_epitopes()
+    epitopes["epitope_id"] = "OTHER"
+
+    try:
+        build_ls_viral_peptide_similarity(_peptide_exact_matches(), epitopes)
+    except ValueError as error:
+        assert "RNF43-3" in str(error)
+    else:
+        raise AssertionError("Expected a missing peptide error")
 
 
 def _ls_manifest() -> pd.DataFrame:
@@ -85,6 +123,75 @@ def _ls_manifest() -> pd.DataFrame:
             },
         ]
     )
+
+
+def _ls_epitopes() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "source_workbook": "mmc3.xlsx",
+                "source_sheet": "Table S2A",
+                "peptide_type": "neoantigen",
+                "epitope_id": "RNF43-3",
+                "source_gene": "RNF43",
+                "peptide": "TQLARFFPI",
+                "peptide_length": 9,
+                "hla": "HLA-A*02:01",
+                "median_binding_affinity_nm": 71.841,
+                "binding_stability_hours": 1.6621,
+            }
+        ]
+    )
+
+
+def _peptide_exact_matches() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _peptide_match_row("match:1", viral_epitope="TQLVRFFPI"),
+            _peptide_match_row("match:2", viral_epitope="TQLARFFPIV"),
+        ]
+    )
+
+
+def _peptide_match_row(match_id: str, viral_epitope: str) -> dict[str, object]:
+    row = {column: "" for column in LS_VIRAL_EXACT_MATCH_COLUMNS}
+    row.update(
+        {
+            "match_id": match_id,
+            "sequence_match_level": "cdr3b",
+            "hla_match": True,
+            "cdr3a_match": False,
+            "trav_match": False,
+            "traj_match": False,
+            "trbv_match": True,
+            "trbj_match": True,
+            "ls_clone_id": "ls:clone-1",
+            "ls_epitope": "RNF43-3",
+            "ls_epitope_source": "RNF43",
+            "ls_hla": "HLA-A*02:01",
+            "ls_cdr3a": "CAASSSNTGKLIF",
+            "ls_trav": "TRAV12-2",
+            "ls_traj": "TRAJ42",
+            "ls_cdr3b": "CASSIRSSYEQYF",
+            "ls_trbv": "TRBV7-2",
+            "ls_trbj": "TRBJ2-7",
+            "viral_source_db": "VDJdb",
+            "viral_source_record": "vdjdb:1",
+            "viral_complex_id": "1",
+            "viral_epitope": viral_epitope,
+            "viral_epitope_source": "protein",
+            "viral_antigen_species": "virus",
+            "viral_hla": "HLA-A*02:01",
+            "viral_mhc_a": "HLA-A*02:01",
+            "viral_mhc_b": "B2M",
+            "viral_cdr3b": "CASSIRSSYEQYF",
+            "viral_trbv": "TRBV7-2",
+            "viral_trbj": "TRBJ2-7",
+            "viral_vdjdb_score": 3,
+            "viral_reference": "PMID:1",
+        }
+    )
+    return row
 
 
 def _viral_tcrs() -> pd.DataFrame:
