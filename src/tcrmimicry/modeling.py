@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 
 import pandas as pd
 
@@ -60,6 +61,35 @@ STRUCTURE_MODEL_PLAN_COLUMNS = (
     "has_b2m_sequence",
     "tcr_pmhc_model_ready",
     "missing_inputs",
+)
+
+STRUCTURE_MODEL_INPUT_COLUMNS = (
+    "model_id",
+    "model_input_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "model_input_status",
+    "missing_inputs",
+    "alphafold3_json",
+    "multichain_fasta",
+    "tcr_alpha_variable_sequence",
+    "tcr_beta_variable_sequence",
+    "hla_sequence",
+    "b2m_sequence",
 )
 
 STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
@@ -189,6 +219,21 @@ TCR_GERMLINE_SEGMENT_ORDER = {
 }
 
 TCR_SEQUENCE_ROLES = frozenset({"tcr_alpha_variable", "tcr_beta_variable"})
+
+MODEL_INPUT_SEQUENCE_COLUMNS = (
+    ("tcr_alpha_variable", "tcr_alpha_variable_sequence", "TCR alpha variable domain"),
+    ("tcr_beta_variable", "tcr_beta_variable_sequence", "TCR beta variable domain"),
+    ("hla_class_i_heavy_chain", "hla_sequence", "HLA class I heavy chain"),
+    ("beta_2_microglobulin", "b2m_sequence", "beta-2-microglobulin"),
+)
+
+MODEL_INPUT_CHAIN_COLUMNS = (
+    ("A", "hla_sequence", "hla_class_i_heavy_chain"),
+    ("B", "b2m_sequence", "beta_2_microglobulin"),
+    ("C", "peptide", "peptide"),
+    ("D", "tcr_alpha_variable_sequence", "tcr_alpha_variable"),
+    ("E", "tcr_beta_variable_sequence", "tcr_beta_variable"),
+)
 
 
 def build_structure_readiness(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
@@ -460,6 +505,56 @@ def build_tcr_variable_sequence_sources(
         .drop(columns="_role_order")
         .reset_index(drop=True)
     )
+
+
+def build_structure_model_inputs(
+    model_plan: pd.DataFrame,
+    sequence_requirements: pd.DataFrame,
+    sequence_fill_template: pd.DataFrame,
+) -> pd.DataFrame:
+    """Build per-model sequence manifests for ready TCR-pMHC inputs."""
+    if model_plan.empty:
+        return pd.DataFrame(columns=STRUCTURE_MODEL_INPUT_COLUMNS)
+
+    requirements_by_model = _sequence_requirements_by_model(sequence_requirements)
+    sequence_by_target = _filled_sequences_by_target_id(sequence_fill_template)
+    rows = [
+        _structure_model_input_row(
+            row,
+            requirements_by_model.get(_text(row["model_id"]), {}),
+            sequence_by_target,
+        )
+        for row in model_plan.to_dict("records")
+    ]
+
+    return pd.DataFrame(rows, columns=STRUCTURE_MODEL_INPUT_COLUMNS)
+
+
+def alphafold3_model_input(row: pd.Series | dict[str, object]) -> dict[str, object]:
+    """Build an AlphaFold 3 JSON payload from a ready model input row."""
+    return {
+        "name": _text(row["model_input_id"]),
+        "modelSeeds": [1],
+        "sequences": [
+            {
+                "protein": {
+                    "id": chain_id,
+                    "sequence": sequence,
+                }
+            }
+            for chain_id, sequence, _ in _model_input_chain_sequences(row)
+        ],
+        "dialect": "alphafold3",
+        "version": 1,
+    }
+
+
+def multichain_fasta_model_input(row: pd.Series | dict[str, object]) -> str:
+    """Build a compact multichain FASTA payload from a ready model input row."""
+    return "\n".join(
+        f">{chain_id}|protein|{label}\n{_wrap_sequence(sequence)}"
+        for chain_id, sequence, label in _model_input_chain_sequences(row)
+    ) + "\n"
 
 
 def _structure_readiness_row(row: dict[str, object]) -> dict[str, object]:
@@ -760,6 +855,59 @@ def _sequence_requirement_row(
     }
 
 
+def _structure_model_input_row(
+    row: dict[str, object],
+    requirements: dict[str, dict[str, object]],
+    sequence_by_target: dict[str, dict[str, object]],
+) -> dict[str, object]:
+    sequences = {}
+    missing_inputs = []
+    for role, column, label in MODEL_INPUT_SEQUENCE_COLUMNS:
+        requirement = requirements.get(role, {})
+        filled = sequence_by_target.get(_text(requirement.get("sequence_target_id")), {})
+        sequence = _text(filled.get("sequence", requirement.get("sequence", "")))
+        sequences[column] = sequence
+        if not sequence:
+            missing_inputs.append(label)
+
+    peptide = _text(row["peptide"])
+    if not peptide:
+        missing_inputs.append("peptide")
+
+    hla = _text(row["hla"])
+    if not hla:
+        missing_inputs.append("HLA allele")
+
+    model_input_id = _model_input_id(row["model_id"])
+    is_ready = not missing_inputs
+
+    return {
+        "model_id": row["model_id"],
+        "model_input_id": model_input_id,
+        "candidate_id": row["candidate_id"],
+        "target_context": row["target_context"],
+        "candidate_tier": row["candidate_tier"],
+        "triage_score": int(row["triage_score"]),
+        "ls_clone_id": row["ls_clone_id"],
+        "ls_epitope": row["ls_epitope"],
+        "viral_antigen_species": row["viral_antigen_species"],
+        "target_label": row["target_label"],
+        "peptide": peptide,
+        "hla": hla,
+        "cdr3a": row["cdr3a"],
+        "trav": row["trav"],
+        "traj": row["traj"],
+        "cdr3b": row["cdr3b"],
+        "trbv": row["trbv"],
+        "trbj": row["trbj"],
+        "model_input_status": "ready" if is_ready else "missing_inputs",
+        "missing_inputs": "; ".join(missing_inputs),
+        "alphafold3_json": f"alphafold3/{model_input_id}.json" if is_ready else "",
+        "multichain_fasta": f"fasta/{model_input_id}.fasta" if is_ready else "",
+        **sequences,
+    }
+
+
 def _tcr_germline_rows(
     tcr_targets: pd.DataFrame,
     sequence_requirements: pd.DataFrame,
@@ -1023,6 +1171,44 @@ def _sequence_sources_by_target_id(
     return sources
 
 
+def _sequence_requirements_by_model(
+    sequence_requirements: pd.DataFrame,
+) -> dict[str, dict[str, dict[str, object]]]:
+    if sequence_requirements.empty:
+        return {}
+
+    requirements: dict[str, dict[str, dict[str, object]]] = {}
+    for row in sequence_requirements.to_dict("records"):
+        model_id = _text(row["model_id"])
+        sequence_role = _text(row["sequence_role"])
+        requirements.setdefault(model_id, {})
+        if sequence_role in requirements[model_id]:
+            raise ValueError(
+                f"Duplicate model sequence requirement: {model_id} {sequence_role}"
+            )
+
+        requirements[model_id][sequence_role] = row
+
+    return requirements
+
+
+def _filled_sequences_by_target_id(
+    sequence_fill_template: pd.DataFrame,
+) -> dict[str, dict[str, object]]:
+    if sequence_fill_template.empty:
+        return {}
+
+    sequences = {}
+    for row in sequence_fill_template.to_dict("records"):
+        sequence_target_id = _text(row["sequence_target_id"])
+        if sequence_target_id in sequences:
+            raise ValueError(f"Duplicate sequence fill target: {sequence_target_id}")
+
+        sequences[sequence_target_id] = row
+
+    return sequences
+
+
 def _tcr_germline_sources_by_segment_id(
     germline_sources: pd.DataFrame | None,
 ) -> dict[str, dict[str, object]]:
@@ -1141,6 +1327,33 @@ def _target_sequence_name(row: pd.Series) -> str:
         return _text(row["hla"])
 
     return _text(row["sequence_name"])
+
+
+def _model_input_chain_sequences(
+    row: pd.Series | dict[str, object],
+) -> tuple[tuple[str, str, str], ...]:
+    sequences = []
+    missing = []
+    for chain_id, column, label in MODEL_INPUT_CHAIN_COLUMNS:
+        sequence = _text(row[column])
+        if sequence:
+            sequences.append((chain_id, sequence, label))
+        else:
+            missing.append(label)
+
+    if missing:
+        raise ValueError(f"Missing model input sequences: {'; '.join(missing)}")
+
+    return tuple(sequences)
+
+
+def _model_input_id(model_id: object) -> str:
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", _text(model_id)).strip("_").lower()
+    return normalized or "model_input"
+
+
+def _wrap_sequence(sequence: str, width: int = 80) -> str:
+    return "\n".join(sequence[index : index + width] for index in range(0, len(sequence), width))
 
 
 def _first_text(values: pd.Series) -> str:

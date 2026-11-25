@@ -301,6 +301,18 @@ python scripts/build_ls_viral_structure_sequence_target_summary.py
 
 This writes `results/tables/ls_viral_structure_sequence_target_summary.tsv`.
 
+## LS-vs-viral structure model inputs
+
+Join filled alpha, beta, HLA, and B2M sequences back onto the planned
+TCR-pMHC rows and write ready AlphaFold 3 JSON plus multichain FASTA files:
+
+```bash
+python scripts/build_ls_viral_structure_model_inputs.py
+```
+
+This writes `results/tables/ls_viral_structure_model_inputs.tsv` and ready
+inputs under `results/model_inputs/ls_viral_tcr_pmhc/`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to
