@@ -14,8 +14,8 @@ def main() -> None:
     parser.add_argument(
         "--sequence-targets",
         type=Path,
-        default=Path("results/tables/ls_viral_structure_sequence_targets.tsv"),
-        help="Deduplicated LS-vs-viral structure sequence target TSV.",
+        default=Path("results/tables/ls_viral_structure_sequence_fill_template.tsv"),
+        help="Filled LS-vs-viral structure sequence target TSV.",
     )
     parser.add_argument(
         "--out",

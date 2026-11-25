@@ -132,6 +132,20 @@ STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS = (
     "curator_notes",
 )
 
+STRUCTURE_SEQUENCE_SOURCE_COLUMNS = (
+    "sequence_role",
+    "sequence_name",
+    "cdr3",
+    "v_gene",
+    "j_gene",
+    "hla",
+    "sequence",
+    "sequence_source",
+    "sequence_accession",
+    "sequence_url",
+    "curator_notes",
+)
+
 SEQUENCE_ROLE_ORDER = {
     "tcr_alpha_variable": 0,
     "tcr_beta_variable": 1,
@@ -238,7 +252,9 @@ def build_structure_sequence_target_summary(
 
     summary = (
         sequence_targets.assign(
-            _has_lookup_fields=lambda df: df["has_lookup_fields"].map(_bool),
+            _has_lookup_fields=lambda df: [
+                _target_has_lookup_fields(row) for row in df.to_dict("records")
+            ],
             _has_sequence=lambda df: df["sequence"].map(_text).ne(""),
         )
         .groupby("sequence_role", dropna=False)
@@ -269,13 +285,18 @@ def build_structure_sequence_target_summary(
 
 def build_structure_sequence_fill_template(
     sequence_targets: pd.DataFrame,
+    sequence_sources: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Build a fillable sequence-curation template from unique targets."""
     if sequence_targets.empty:
         return pd.DataFrame(columns=STRUCTURE_SEQUENCE_FILL_TEMPLATE_COLUMNS)
 
+    source_by_target = _sequence_sources_by_target_id(sequence_sources)
     rows = [
-        _sequence_fill_template_row(row)
+        _sequence_fill_template_row(
+            row,
+            source_by_target.get(row["sequence_target_id"]),
+        )
         for row in sequence_targets.to_dict("records")
     ]
 
@@ -524,12 +545,21 @@ def _sequence_requirement_rows(row: dict[str, object]) -> list[dict[str, object]
     ]
 
 
-def _sequence_fill_template_row(row: dict[str, object]) -> dict[str, object]:
+def _sequence_fill_template_row(
+    row: dict[str, object],
+    source: dict[str, object] | None = None,
+) -> dict[str, object]:
+    source = source or {}
+    sequence = _text(source.get("sequence", row["sequence"]))
+
     return {
         "sequence_target_id": row["sequence_target_id"],
         "sequence_role": row["sequence_role"],
         "sequence_name": row["sequence_name"],
-        "fill_status": _sequence_fill_status(row),
+        "fill_status": _sequence_fill_status(
+            sequence=sequence,
+            has_lookup_fields=_bool(row["has_lookup_fields"]),
+        ),
         "missing_lookup_fields": row["missing_lookup_fields"],
         "model_count": row["model_count"],
         "candidate_count": row["candidate_count"],
@@ -539,11 +569,11 @@ def _sequence_fill_template_row(row: dict[str, object]) -> dict[str, object]:
         "v_gene": row["v_gene"],
         "j_gene": row["j_gene"],
         "hla": row["hla"],
-        "sequence": row["sequence"],
-        "sequence_source": "",
-        "sequence_accession": "",
-        "sequence_url": "",
-        "curator_notes": "",
+        "sequence": sequence,
+        "sequence_source": source.get("sequence_source", ""),
+        "sequence_accession": source.get("sequence_accession", ""),
+        "sequence_url": source.get("sequence_url", ""),
+        "curator_notes": source.get("curator_notes", ""),
     }
 
 
@@ -681,10 +711,62 @@ def _sequence_target_key(row: pd.Series | dict[str, object]) -> str:
     return "\x1f".join(_text(value) for value in values)
 
 
-def _sequence_fill_status(row: dict[str, object]) -> str:
-    if _text(row["sequence"]):
+def _sequence_sources_by_target_id(
+    sequence_sources: pd.DataFrame | None,
+) -> dict[str, dict[str, object]]:
+    if sequence_sources is None or sequence_sources.empty:
+        return {}
+
+    sources = {}
+    for source in sequence_sources.to_dict("records"):
+        row = _sequence_source_row(source)
+        sequence_target_id = _text(row["sequence_target_id"])
+        if sequence_target_id in sources:
+            raise ValueError(f"Duplicate sequence source target: {sequence_target_id}")
+        sources[sequence_target_id] = row
+
+    return sources
+
+
+def _sequence_source_row(row: dict[str, object]) -> dict[str, object]:
+    sequence_role = _text(row["sequence_role"])
+    cdr3 = _text(row["cdr3"])
+    v_gene = _text(row["v_gene"])
+    j_gene = _text(row["j_gene"])
+    hla = _text(row["hla"])
+
+    source = {
+        "sequence_role": sequence_role,
+        "sequence_name": _text(row["sequence_name"]),
+        "cdr3": cdr3,
+        "v_gene": v_gene,
+        "j_gene": j_gene,
+        "hla": hla,
+        "sequence": _text(row["sequence"]),
+        "sequence_source": _text(row["sequence_source"]),
+        "sequence_accession": _text(row["sequence_accession"]),
+        "sequence_url": _text(row["sequence_url"]),
+        "curator_notes": _text(row["curator_notes"]),
+        "has_lookup_fields": True,
+        "requirement_id": "",
+    }
+    return {
+        "sequence_target_id": _sequence_target_id(source),
+        **source,
+    }
+
+
+def _target_has_lookup_fields(row: dict[str, object]) -> bool:
+    if "has_lookup_fields" in row:
+        return _bool(row["has_lookup_fields"])
+
+    return _text(row.get("fill_status", "")) != "blocked_lookup_fields"
+
+
+def _sequence_fill_status(sequence: str, has_lookup_fields: bool) -> str:
+    if sequence:
         return "filled"
-    if _bool(row["has_lookup_fields"]):
+    if has_lookup_fields:
         return "needs_sequence"
 
     return "blocked_lookup_fields"

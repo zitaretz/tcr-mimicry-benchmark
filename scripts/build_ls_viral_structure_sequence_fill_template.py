@@ -23,11 +23,18 @@ def main() -> None:
         default=Path("results/tables/ls_viral_structure_sequence_fill_template.tsv"),
         help="Output TSV path.",
     )
+    parser.add_argument(
+        "--sequence-sources",
+        type=Path,
+        default=Path("data/references/structure_sequences.tsv"),
+        help="Curated structure sequence source TSV.",
+    )
     args = parser.parse_args()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     template = build_structure_sequence_fill_template(
-        read_table(args.sequence_targets)
+        read_table(args.sequence_targets),
+        read_table(args.sequence_sources),
     )
     template.to_csv(args.out, sep="\t", index=False)
 
