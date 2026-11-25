@@ -92,6 +92,32 @@ STRUCTURE_MODEL_INPUT_COLUMNS = (
     "b2m_sequence",
 )
 
+BOLTZ_STRUCTURE_BATCH_COLUMNS = (
+    "selection_rank",
+    "batch_name",
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "boltz_run_name",
+    "boltz_json",
+    "alphafold3_json",
+    "multichain_fasta",
+)
+
+MODEL_CONTEXT_ORDER = {
+    "ls": 0,
+    "viral": 1,
+}
+
 STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
     "requirement_id",
     "sequence_target_id",
@@ -530,6 +556,39 @@ def build_structure_model_inputs(
     return pd.DataFrame(rows, columns=STRUCTURE_MODEL_INPUT_COLUMNS)
 
 
+def build_boltz_structure_batch(
+    top_ready_model_inputs: pd.DataFrame,
+    structure_model_inputs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Select full sequence rows for the top Boltz structure batch."""
+    if top_ready_model_inputs.empty or structure_model_inputs.empty:
+        return pd.DataFrame(columns=BOLTZ_STRUCTURE_BATCH_COLUMNS)
+
+    batch_keys = top_ready_model_inputs.loc[
+        :,
+        ["model_input_id", "selection_rank", "batch_name"],
+    ]
+    batch = structure_model_inputs.merge(
+        batch_keys,
+        on="model_input_id",
+        how="inner",
+    )
+    if batch.empty:
+        return pd.DataFrame(columns=BOLTZ_STRUCTURE_BATCH_COLUMNS)
+
+    return (
+        batch.assign(
+            triage_score=lambda df: pd.to_numeric(df["triage_score"]),
+            boltz_run_name=lambda df: df["batch_name"] + "__" + df["model_input_id"],
+            boltz_json=lambda df: "boltz/" + df["model_input_id"] + ".json",
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+        )
+        .sort_values(["selection_rank", "_context_order"])
+        .loc[:, BOLTZ_STRUCTURE_BATCH_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def alphafold3_model_input(row: pd.Series | dict[str, object]) -> dict[str, object]:
     """Build an AlphaFold 3 JSON payload from a ready model input row."""
     return {
@@ -546,6 +605,20 @@ def alphafold3_model_input(row: pd.Series | dict[str, object]) -> dict[str, obje
         ],
         "dialect": "alphafold3",
         "version": 1,
+    }
+
+
+def boltz_structure_payload(row: pd.Series | dict[str, object]) -> dict[str, object]:
+    """Build a Boltz structure-and-binding API payload for a model input row."""
+    return {
+        "entities": [
+            {
+                "type": "protein",
+                "chain_ids": [chain_id],
+                "value": sequence,
+            }
+            for chain_id, sequence, _ in _model_input_chain_sequences(row)
+        ],
     }
 
 

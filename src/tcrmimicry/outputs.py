@@ -168,6 +168,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_first_structure_batch",
+        Path("results/tables/ls_viral_first_structure_batch.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",

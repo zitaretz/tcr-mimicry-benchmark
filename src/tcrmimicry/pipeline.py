@@ -137,6 +137,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_top_ready_models.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_first_batch",
+        description="Build Boltz payloads for the first LS-vs-viral structure batch",
+        script="scripts/build_ls_viral_boltz_first_batch.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",
