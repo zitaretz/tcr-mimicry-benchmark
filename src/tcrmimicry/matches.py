@@ -140,6 +140,56 @@ LS_VIRAL_NEGATIVE_CONTROL_COLUMNS = (
     "peptide_edit_similarity",
 )
 
+LS_VIRAL_BENCHMARK_COLUMNS = (
+    "example_id",
+    "label",
+    "example_type",
+    "sequence_match_level",
+    "sample_rank",
+    "random_seed",
+    "hla_match",
+    "cdr3b_match",
+    "cdr3a_match",
+    "trav_match",
+    "traj_match",
+    "trbv_match",
+    "trbj_match",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_peptide",
+    "ls_epitope_source",
+    "ls_hla",
+    "ls_cdr3a",
+    "ls_trav",
+    "ls_traj",
+    "ls_cdr3b",
+    "ls_trbv",
+    "ls_trbj",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_peptide",
+    "viral_epitope_source",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "peptide_same_length",
+    "peptide_length_delta",
+    "peptide_identity",
+    "peptide_edit_distance",
+    "peptide_edit_similarity",
+)
+
 CDR3_COLUMNS = ("cdr3a", "cdr3b")
 TCR_GENE_COLUMNS = ("trav", "traj", "trbv", "trbj")
 
@@ -296,6 +346,31 @@ def build_ls_viral_negative_controls(
         return pd.DataFrame(columns=LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
 
     return pd.DataFrame(rows, columns=LS_VIRAL_NEGATIVE_CONTROL_COLUMNS)
+
+
+def build_ls_viral_benchmark(
+    positive_matches: pd.DataFrame,
+    negative_controls: pd.DataFrame,
+) -> pd.DataFrame:
+    """Stack exact TCR-reuse hits and viral controls into a labeled benchmark."""
+    positives = [
+        _benchmark_row(row, label=1, example_type="exact_cdr3b_reuse")
+        for row in positive_matches.to_dict("records")
+    ]
+    negatives = [
+        _benchmark_row(row, label=0, example_type=_text(row["control_type"]))
+        for row in negative_controls.to_dict("records")
+    ]
+
+    rows = positives + negatives
+    if not rows:
+        return pd.DataFrame(columns=LS_VIRAL_BENCHMARK_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=LS_VIRAL_BENCHMARK_COLUMNS)
+        .sort_values(["label", "ls_clone_id", "viral_source_record"], ascending=[False, True, True])
+        .reset_index(drop=True)
+    )
 
 
 def _prepare_ls_manifest(df: pd.DataFrame) -> pd.DataFrame:
@@ -460,6 +535,67 @@ def _negative_control_row(
         ),
         "peptide_edit_distance": edit_distance(ls_peptide, viral_peptide),
         "peptide_edit_similarity": edit_similarity(ls_peptide, viral_peptide),
+    }
+
+
+def _benchmark_row(
+    row: dict[str, object],
+    label: int,
+    example_type: str,
+) -> dict[str, object]:
+    is_positive = label == 1
+    example_id = row["match_id"] if is_positive else row["control_id"]
+
+    return {
+        "example_id": example_id,
+        "label": label,
+        "example_type": example_type,
+        "sequence_match_level": (
+            _text(row["sequence_match_level"]) if is_positive else "cdr3b_mismatch"
+        ),
+        "sample_rank": "" if is_positive else row["sample_rank"],
+        "random_seed": "" if is_positive else row["random_seed"],
+        "hla_match": row["hla_match"],
+        "cdr3b_match": is_positive,
+        "cdr3a_match": row["cdr3a_match"],
+        "trav_match": row["trav_match"],
+        "traj_match": row["traj_match"],
+        "trbv_match": row["trbv_match"],
+        "trbj_match": row["trbj_match"],
+        "ls_clone_id": row["ls_clone_id"],
+        "ls_epitope": row["ls_epitope"],
+        "ls_peptide": row["ls_peptide"],
+        "ls_epitope_source": row["ls_epitope_source"],
+        "ls_hla": row["ls_hla"],
+        "ls_cdr3a": row["ls_cdr3a"],
+        "ls_trav": row["ls_trav"],
+        "ls_traj": row["ls_traj"],
+        "ls_cdr3b": row["ls_cdr3b"],
+        "ls_trbv": row["ls_trbv"],
+        "ls_trbj": row["ls_trbj"],
+        "viral_source_db": row["viral_source_db"],
+        "viral_source_record": row["viral_source_record"],
+        "viral_complex_id": row["viral_complex_id"],
+        "viral_epitope": row["viral_epitope"],
+        "viral_peptide": row["viral_peptide"],
+        "viral_epitope_source": row["viral_epitope_source"],
+        "viral_antigen_species": row["viral_antigen_species"],
+        "viral_hla": row["viral_hla"],
+        "viral_mhc_a": row["viral_mhc_a"],
+        "viral_mhc_b": row["viral_mhc_b"],
+        "viral_cdr3a": row["viral_cdr3a"],
+        "viral_trav": row["viral_trav"],
+        "viral_traj": row["viral_traj"],
+        "viral_cdr3b": row["viral_cdr3b"],
+        "viral_trbv": row["viral_trbv"],
+        "viral_trbj": row["viral_trbj"],
+        "viral_vdjdb_score": row["viral_vdjdb_score"],
+        "viral_reference": row["viral_reference"],
+        "peptide_same_length": row["peptide_same_length"],
+        "peptide_length_delta": row["peptide_length_delta"],
+        "peptide_identity": row["peptide_identity"],
+        "peptide_edit_distance": row["peptide_edit_distance"],
+        "peptide_edit_similarity": row["peptide_edit_similarity"],
     }
 
 

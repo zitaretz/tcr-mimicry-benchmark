@@ -133,3 +133,14 @@ python scripts/build_ls_viral_negative_controls.py
 This writes `data/processed/ls_viral_negative_controls.tsv` with viral rows
 that match the LS HLA but do not exactly reuse the LS CDR3-beta sequence.
 
+## Labeled benchmark
+
+Stack exact CDR3-beta reuse hits with HLA-matched controls:
+
+```bash
+python scripts/build_ls_viral_benchmark.py
+```
+
+This writes `data/processed/ls_viral_benchmark.tsv` with `label = 1` for exact
+TCR-reuse hits and `label = 0` for sampled viral controls.
+
