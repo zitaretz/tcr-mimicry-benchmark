@@ -57,6 +57,7 @@ LS-vs-viral benchmark and literature-case TSVs and PNGs in dependency order:
 
 ```bash
 python scripts/rebuild_local_outputs.py
+python scripts/check_rebuilt_outputs.py
 ```
 
 Use the fetch scripts below only when the raw ignored caches need to be
