@@ -550,10 +550,10 @@ def select_blocked_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
 
 def build_top_ready_model_report(
     ready_model_inputs: pd.DataFrame,
-    max_pairs: int = 2,
+    max_pairs: int = 4,
     batch_name: str = "first_boltz_af3_smoke",
 ) -> dict[str, pd.DataFrame]:
-    """Build paired and first-batch tables for runnable model inputs."""
+    """Build paired and selected-batch tables for runnable model inputs."""
     ready_pairs = build_ready_model_pairs(
         ready_model_inputs,
         max_pairs=max_pairs,
@@ -570,7 +570,7 @@ def build_top_ready_model_report(
 
 def build_ready_model_pairs(
     ready_model_inputs: pd.DataFrame,
-    max_pairs: int = 2,
+    max_pairs: int = 4,
 ) -> pd.DataFrame:
     """Pair candidates with both LS and viral model inputs ready to run."""
     if max_pairs <= 0:
@@ -627,7 +627,7 @@ def select_top_ready_model_inputs(
     ready_pairs: pd.DataFrame,
     batch_name: str = "first_boltz_af3_smoke",
 ) -> pd.DataFrame:
-    """Select paired LS and viral model inputs for the first modeling batch."""
+    """Select paired LS and viral model inputs for the configured modeling batch."""
     if ready_model_inputs.empty or ready_pairs.empty:
         return pd.DataFrame(columns=TOP_READY_MODEL_INPUT_COLUMNS)
 
