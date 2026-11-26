@@ -427,6 +427,15 @@ python scripts/build_ls_viral_boltz_case_report.py
 
 This writes `results/reports/ls_viral_boltz_rnf43_yfv_report.md`.
 
+Render a multi-case atlas for every completed native/cross-dock Boltz
+candidate:
+
+```bash
+python scripts/build_ls_viral_boltz_atlas_report.py
+```
+
+This writes `results/reports/ls_viral_boltz_structure_atlas.md`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to
