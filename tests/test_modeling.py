@@ -1,7 +1,12 @@
+import json
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 from tcrmimicry.modeling import (
+    BOLTZ_CROSS_DOCK_BATCH_COLUMNS,
+    BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
     STRUCTURE_MODEL_PLAN_COLUMNS,
@@ -15,6 +20,8 @@ from tcrmimicry.modeling import (
     TCR_GERMLINE_TARGET_COLUMNS,
     alphafold3_model_input,
     boltz_structure_payload,
+    build_boltz_cross_dock_batch,
+    build_boltz_run_summary,
     build_boltz_structure_batch,
     build_structure_model_inputs,
     build_structure_model_plan,
@@ -618,6 +625,97 @@ def test_build_boltz_structure_batch_selects_first_batch_rows() -> None:
     ]
 
 
+def test_build_boltz_cross_dock_batch_swaps_tcrs_and_pmhcs() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    native_batch = build_boltz_structure_batch(
+        pd.DataFrame(
+            [
+                _top_ready_model_input("candidate_paired_viral", selection_rank=1),
+                _top_ready_model_input("candidate_paired_ls", selection_rank=1),
+            ]
+        ),
+        model_inputs,
+    )
+
+    cross_dock = build_boltz_cross_dock_batch(native_batch, model_inputs)
+
+    assert list(cross_dock.columns) == list(BOLTZ_CROSS_DOCK_BATCH_COLUMNS)
+    assert cross_dock["target_context"].tolist() == [
+        "ls_tcr_on_viral_pmhc",
+        "viral_tcr_on_ls_pmhc",
+    ]
+    assert cross_dock["model_input_id"].tolist() == [
+        "candidate_paired_ls_tcr_on_viral_pmhc",
+        "candidate_paired_viral_tcr_on_ls_pmhc",
+    ]
+    assert cross_dock["source_tcr_model_input_id"].tolist() == [
+        "candidate_paired_ls",
+        "candidate_paired_viral",
+    ]
+    assert cross_dock["target_pmhc_model_input_id"].tolist() == [
+        "candidate_paired_viral",
+        "candidate_paired_ls",
+    ]
+
+    ls_on_viral = cross_dock.iloc[0]
+    assert ls_on_viral["target_label"] == "RNF43-3 TCR on YFV pMHC"
+    assert ls_on_viral["peptide"] == "LLWNGPMAV"
+    assert ls_on_viral["cdr3a"] == "CATDANMYSGGGADGLTF"
+    assert ls_on_viral["cdr3b"] == "CASSVAAGSSYEQYF"
+    assert ls_on_viral["boltz_json"] == (
+        "boltz_cross_dock/candidate_paired_ls_tcr_on_viral_pmhc.json"
+    )
+
+
+def test_build_boltz_run_summary_reads_downloaded_metrics(tmp_path: Path) -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    batch = build_boltz_structure_batch(
+        pd.DataFrame(
+            [
+                _top_ready_model_input("candidate_paired_viral", selection_rank=1),
+                _top_ready_model_input("candidate_paired_ls", selection_rank=1),
+            ]
+        ),
+        model_inputs,
+    )
+    _write_boltz_run(
+        tmp_path,
+        "first_boltz_af3_smoke__candidate_paired_ls",
+    )
+
+    summary = build_boltz_run_summary(batch, tmp_path)
+
+    assert list(summary.columns) == list(BOLTZ_RUN_SUMMARY_COLUMNS)
+    assert summary["model_input_id"].tolist() == [
+        "candidate_paired_ls",
+        "candidate_paired_viral",
+    ]
+
+    completed = summary.iloc[0]
+    assert completed["download_status"] == "downloaded"
+    assert completed["boltz_status"] == "succeeded"
+    assert completed["job_id"] == "sab_pred_test"
+    assert completed["model"] == "boltz-2.1"
+    assert completed["structure_confidence"] == 0.95
+    assert completed["iptm"] == 0.94
+    assert completed["predicted_cif"].endswith("sab_pred_test_predicted.cif")
+    assert completed["pae_npz"].endswith("sample_0_pae.npz")
+
+    missing = summary.iloc[1]
+    assert missing["download_status"] == "missing_run_dir"
+    assert missing["job_id"] == ""
+    assert pd.isna(missing["structure_confidence"])
+
+
+def test_build_boltz_run_summary_returns_empty_schema_without_rows(
+    tmp_path: Path,
+) -> None:
+    summary = build_boltz_run_summary(pd.DataFrame(), tmp_path)
+
+    assert summary.empty
+    assert list(summary.columns) == list(BOLTZ_RUN_SUMMARY_COLUMNS)
+
+
 def test_build_structure_model_inputs_returns_empty_schema_without_rows() -> None:
     model_inputs = build_structure_model_inputs(
         pd.DataFrame(),
@@ -634,6 +732,13 @@ def test_build_boltz_structure_batch_returns_empty_schema_without_rows() -> None
 
     assert batch.empty
     assert list(batch.columns) == list(BOLTZ_STRUCTURE_BATCH_COLUMNS)
+
+
+def test_build_boltz_cross_dock_batch_returns_empty_schema_without_rows() -> None:
+    batch = build_boltz_cross_dock_batch(pd.DataFrame(), pd.DataFrame())
+
+    assert batch.empty
+    assert list(batch.columns) == list(BOLTZ_CROSS_DOCK_BATCH_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:
@@ -827,3 +932,52 @@ def _top_ready_model_input(
         "selection_rank": selection_rank,
         "batch_name": batch_name,
     }
+
+
+def _write_boltz_run(root: Path, run_name: str) -> None:
+    run_dir = root / run_name
+    prediction_dir = run_dir / "outputs" / "files" / "prediction"
+    prediction_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(
+        json.dumps(
+            {
+                "id": "sab_pred_test",
+                "status": "succeeded",
+                "model": "boltz-2.1",
+                "version": "v2026-03-01",
+                "workspace_id": "ws_test",
+                "created_at": "2026-11-26T10:00:00Z",
+                "started_at": "2026-11-26T10:01:00Z",
+                "completed_at": "2026-11-26T10:02:00Z",
+                "expires_at": "2026-12-03T10:02:00Z",
+                "error": None,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (prediction_dir / "metrics.json").write_text(
+        json.dumps(
+            {
+                "best_sample": {
+                    "metrics": {
+                        "structure_confidence": 0.95,
+                        "ptm": 0.96,
+                        "iptm": 0.94,
+                        "protein_iptm": 0.93,
+                        "complex_plddt": 0.92,
+                        "complex_iplddt": 0.91,
+                        "complex_pde": 0.33,
+                        "complex_ipde": 0.44,
+                    }
+                }
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (prediction_dir / "sab_pred_test_predicted.cif").write_text(
+        "data_model\n",
+        encoding="utf-8",
+    )
+    (prediction_dir / "sample_0_pae.npz").write_bytes(b"NPZ")

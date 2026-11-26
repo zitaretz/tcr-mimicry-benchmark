@@ -142,6 +142,36 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_first_batch.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_cross_dock_batch",
+        description="Build swapped LS-vs-viral TCR-pMHC Boltz payloads",
+        script="scripts/build_ls_viral_boltz_cross_dock_batch.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_boltz_run_summary",
+        description="Summarize downloaded Boltz first-batch runs",
+        script="scripts/build_ls_viral_boltz_run_summary.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_boltz_cross_dock_run_summary",
+        description="Summarize downloaded Boltz cross-dock runs",
+        script="scripts/build_ls_viral_boltz_cross_dock_run_summary.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_boltz_pair_overlay",
+        description="Compare downloaded LS-vs-viral Boltz structures",
+        script="scripts/build_ls_viral_boltz_pair_overlay.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_boltz_contacts",
+        description="List LS-vs-viral Boltz CDR3-to-peptide contacts",
+        script="scripts/build_ls_viral_boltz_contacts.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_boltz_native_cross_dock_contacts",
+        description="Compare native and cross-docked Boltz contacts",
+        script="scripts/build_ls_viral_boltz_native_cross_dock_contacts.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",

@@ -6,20 +6,17 @@ import os
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Union
+from typing import TYPE_CHECKING, Union
 
 os.environ.setdefault(
     "MPLCONFIGDIR",
     str(Path(tempfile.gettempdir()) / "tcr_mimicry_matplotlib"),
 )
 
-import matplotlib
 import pandas as pd
-from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
-from matplotlib.patches import Patch
 
-matplotlib.use("Agg")
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
 FIGURE_OUTPUTS = {
     "positive_clones": "positive_clones.png",
@@ -183,7 +180,11 @@ def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
     figure_height = max(4.2, 0.55 * len(labels) + 1.7)
     xmax = max(6, int(plot_df["triage_score"].max()) + 2)
 
+    _use_matplotlib_agg()
+
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
 
     figure, axis = plt.subplots(figsize=(8.2, figure_height), layout="constrained")
     axis.barh(range(len(scores)), scores, color=colors, height=0.62)
@@ -408,6 +409,9 @@ def plot_known_crossreactive_pair_scores(
         annotate=lambda value: f"{value:.3f}",
         xmax=1.05,
     )
+
+    from matplotlib.patches import Patch
+
     figure.axes[0].legend(
         handles=[
             Patch(facecolor="#238b45", label="Positive"),
@@ -513,6 +517,8 @@ def _barh(
     annotate: Callable[[float], str],
     xmax: float,
 ) -> Figure:
+    _use_matplotlib_agg()
+
     import matplotlib.pyplot as plt
 
     figure_height = max(2.8, 0.52 * len(labels) + 1.35)
@@ -540,3 +546,9 @@ def _barh(
         )
 
     return figure
+
+
+def _use_matplotlib_agg() -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
