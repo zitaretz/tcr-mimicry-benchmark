@@ -372,6 +372,23 @@ def test_build_top_ready_model_report_returns_all_tables() -> None:
     assert set(report) == {"ready_pairs", "top_ready_model_inputs"}
 
 
+def test_build_top_ready_model_report_selects_four_pairs_by_default() -> None:
+    report = build_top_ready_model_report(_many_ready_model_inputs())
+
+    assert report["top_ready_model_inputs"]["candidate_id"].unique().tolist() == [
+        "candidate:5",
+        "candidate:4",
+        "candidate:3",
+        "candidate:2",
+    ]
+    assert report["top_ready_model_inputs"]["selection_rank"].unique().tolist() == [
+        1,
+        2,
+        3,
+        4,
+    ]
+
+
 def test_build_ready_model_pairs_ranks_paired_ls_viral_jobs() -> None:
     pairs = build_ready_model_pairs(_ready_model_inputs(), max_pairs=1)
 
@@ -820,6 +837,24 @@ def _ready_model_inputs() -> pd.DataFrame:
                 alphafold3_json="alphafold3/medium_ls.json",
                 multichain_fasta="fasta/medium_ls.fasta",
             ),
+        ]
+    )
+
+
+def _many_ready_model_inputs() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _model_input(
+                f"{candidate_id}:{target_context}",
+                candidate_id=candidate_id,
+                target_context=target_context,
+                triage_score=triage_score,
+                alphafold3_json=f"alphafold3/{candidate_id}_{target_context}.json",
+                multichain_fasta=f"fasta/{candidate_id}_{target_context}.fasta",
+            )
+            for triage_score in range(1, 6)
+            for target_context in ("ls", "viral")
+            for candidate_id in [f"candidate:{triage_score}"]
         ]
     )
 

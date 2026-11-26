@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument(
         "--max-pairs",
         type=int,
-        default=2,
+        default=4,
         help="Number of mirrored LS/viral candidate pairs to select.",
     )
     parser.add_argument(

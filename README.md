@@ -330,7 +330,7 @@ These write `results/tables/ls_viral_ready_model_inputs.tsv`,
 ## LS-vs-viral top ready models
 
 Pair candidates where both the LS and viral TCR-pMHC jobs are ready, then
-select the first small mirrored batch for structure prediction smoke testing:
+select the first four mirrored pairs for structure prediction:
 
 ```bash
 python scripts/build_ls_viral_top_ready_models.py
@@ -342,7 +342,7 @@ This writes `results/tables/ls_viral_ready_model_pairs.tsv` and
 ## LS-vs-viral Boltz first batch
 
 Convert the selected AF3/FASTA model inputs into Boltz structure-and-binding
-JSON payloads for the first mirrored LS-vs-viral smoke batch:
+JSON payloads for the first mirrored LS-vs-viral structure batch:
 
 ```bash
 python scripts/build_ls_viral_boltz_first_batch.py
