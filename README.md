@@ -351,6 +351,81 @@ python scripts/build_ls_viral_boltz_first_batch.py
 This writes `results/tables/ls_viral_first_structure_batch.tsv` and ready
 Boltz JSON files under `results/model_inputs/ls_viral_tcr_pmhc/boltz/`.
 
+## LS-vs-viral Boltz cross-dock batch
+
+Build swapped Boltz payloads that place each selected TCR on the opposite
+peptide/HLA:
+
+```bash
+python scripts/build_ls_viral_boltz_cross_dock_batch.py
+```
+
+This writes `results/tables/ls_viral_boltz_cross_dock_batch.tsv` and ready
+Boltz JSON files under
+`results/model_inputs/ls_viral_tcr_pmhc/boltz_cross_dock/`.
+
+## LS-vs-viral Boltz run summary
+
+Summarize completed Boltz downloads back onto the first-batch manifest:
+
+```bash
+python scripts/build_ls_viral_boltz_run_summary.py
+```
+
+This writes `results/tables/ls_viral_boltz_run_summary.tsv` with Boltz job
+status, confidence metrics, and local CIF/PAE paths for each selected model.
+
+## LS-vs-viral Boltz pair overlay
+
+After a mirrored LS/viral Boltz pair has been downloaded, align the viral
+structure back onto the LS structure by HLA/B2M C-alpha atoms and plot the
+first completed pair:
+
+```bash
+python scripts/build_ls_viral_boltz_pair_overlay.py
+```
+
+This writes `results/tables/ls_viral_boltz_pair_geometry.tsv` with first-pass
+peptide and CDR3 geometry metrics plus `results/figures/ls_viral_boltz_first_pair_overlay.png`.
+
+## LS-vs-viral Boltz CDR3 contacts
+
+After a mirrored LS/viral Boltz pair has been downloaded, list CDR3-to-peptide
+atom contacts and compare the LS and viral contact footprints:
+
+```bash
+python scripts/build_ls_viral_boltz_contacts.py
+```
+
+This writes `results/tables/ls_viral_boltz_cdr3_peptide_contacts.tsv` with
+atom-level CDR3 alpha/beta peptide contacts plus
+`results/tables/ls_viral_boltz_contact_overlap.tsv` with LS-vs-viral contact
+overlap summaries and `results/figures/ls_viral_boltz_first_contact_footprint.png`.
+
+## LS-vs-viral native plus cross-dock contacts
+
+After mirrored native and cross-docked LS/viral Boltz jobs have been
+downloaded, compare all four structures in one HLA/B2M-aligned frame:
+
+```bash
+python scripts/build_ls_viral_boltz_cross_dock_run_summary.py
+python scripts/build_ls_viral_boltz_native_cross_dock_contacts.py
+```
+
+These write `results/tables/ls_viral_boltz_cross_dock_run_summary.tsv`,
+`results/tables/ls_viral_boltz_native_cross_dock_contacts.tsv`,
+`results/tables/ls_viral_boltz_native_cross_dock_geometry.tsv`, and
+`results/figures/ls_viral_boltz_native_cross_dock_contacts.png`.
+
+Render a compact RNF43-3/YFV interpretation report that links the native
+overlay, native contact footprint, and four-way cross-dock contact grid:
+
+```bash
+python scripts/build_ls_viral_boltz_case_report.py
+```
+
+This writes `results/reports/ls_viral_boltz_rnf43_yfv_report.md`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

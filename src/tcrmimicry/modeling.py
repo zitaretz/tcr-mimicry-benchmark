@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
+from pathlib import Path
 
 import pandas as pd
 
@@ -113,9 +115,98 @@ BOLTZ_STRUCTURE_BATCH_COLUMNS = (
     "multichain_fasta",
 )
 
+BOLTZ_CROSS_DOCK_BATCH_COLUMNS = (
+    "selection_rank",
+    "batch_name",
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "source_tcr_context",
+    "target_pmhc_context",
+    "source_tcr_model_input_id",
+    "target_pmhc_model_input_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "source_tcr_label",
+    "target_label",
+    "peptide",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "tcr_alpha_variable_sequence",
+    "tcr_beta_variable_sequence",
+    "hla_sequence",
+    "b2m_sequence",
+    "boltz_run_name",
+    "boltz_json",
+)
+
+BOLTZ_RUN_SUMMARY_COLUMNS = (
+    "selection_rank",
+    "batch_name",
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "boltz_run_name",
+    "download_status",
+    "boltz_status",
+    "job_id",
+    "model",
+    "version",
+    "workspace_id",
+    "created_at",
+    "started_at",
+    "completed_at",
+    "expires_at",
+    "error",
+    "structure_confidence",
+    "ptm",
+    "iptm",
+    "protein_iptm",
+    "complex_plddt",
+    "complex_iplddt",
+    "complex_pde",
+    "complex_ipde",
+    "run_dir",
+    "run_json",
+    "metrics_json",
+    "predicted_cif",
+    "pae_npz",
+)
+
+BOLTZ_METRIC_COLUMNS = (
+    "structure_confidence",
+    "ptm",
+    "iptm",
+    "protein_iptm",
+    "complex_plddt",
+    "complex_iplddt",
+    "complex_pde",
+    "complex_ipde",
+)
+
 MODEL_CONTEXT_ORDER = {
     "ls": 0,
     "viral": 1,
+    "ls_tcr_on_viral_pmhc": 2,
+    "viral_tcr_on_ls_pmhc": 3,
 }
 
 STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
@@ -589,6 +680,89 @@ def build_boltz_structure_batch(
     )
 
 
+def build_boltz_cross_dock_batch(
+    native_batch: pd.DataFrame,
+    structure_model_inputs: pd.DataFrame,
+    batch_name: str = "first_boltz_cross_dock",
+) -> pd.DataFrame:
+    """Build swapped TCR-on-opposite-pMHC Boltz rows from native LS/viral pairs."""
+    if native_batch.empty or structure_model_inputs.empty:
+        return pd.DataFrame(columns=BOLTZ_CROSS_DOCK_BATCH_COLUMNS)
+
+    model_inputs_by_id = {
+        _text(row["model_input_id"]): row
+        for row in structure_model_inputs.to_dict("records")
+    }
+    rows = []
+    for _, group in native_batch.groupby("candidate_id", sort=False):
+        native_by_context = {
+            _text(row["target_context"]): row
+            for row in group.to_dict("records")
+            if _text(row["target_context"]) in {"ls", "viral"}
+        }
+        if set(native_by_context) != {"ls", "viral"}:
+            continue
+
+        ls_run = native_by_context["ls"]
+        viral_run = native_by_context["viral"]
+        ls_model = model_inputs_by_id[_text(ls_run["model_input_id"])]
+        viral_model = model_inputs_by_id[_text(viral_run["model_input_id"])]
+        rows.extend(
+            [
+                _boltz_cross_dock_row(
+                    native_run=ls_run,
+                    source_tcr=ls_model,
+                    target_pmhc=viral_model,
+                    source_tcr_context="ls",
+                    target_pmhc_context="viral",
+                    batch_name=batch_name,
+                ),
+                _boltz_cross_dock_row(
+                    native_run=viral_run,
+                    source_tcr=viral_model,
+                    target_pmhc=ls_model,
+                    source_tcr_context="viral",
+                    target_pmhc_context="ls",
+                    batch_name=batch_name,
+                ),
+            ]
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=BOLTZ_CROSS_DOCK_BATCH_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=BOLTZ_CROSS_DOCK_BATCH_COLUMNS)
+        .assign(_context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER))
+        .sort_values(["selection_rank", "_context_order"])
+        .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_boltz_run_summary(
+    batch: pd.DataFrame,
+    experiments_dir: Path,
+) -> pd.DataFrame:
+    """Summarize downloaded Boltz runs for a structure batch."""
+    if batch.empty:
+        return pd.DataFrame(columns=BOLTZ_RUN_SUMMARY_COLUMNS)
+
+    return (
+        pd.DataFrame(
+            [
+                _boltz_run_summary_row(row, Path(experiments_dir))
+                for row in batch.to_dict("records")
+            ],
+            columns=BOLTZ_RUN_SUMMARY_COLUMNS,
+        )
+        .assign(_context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER))
+        .sort_values(["selection_rank", "_context_order"])
+        .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
 def alphafold3_model_input(row: pd.Series | dict[str, object]) -> dict[str, object]:
     """Build an AlphaFold 3 JSON payload from a ready model input row."""
     return {
@@ -620,6 +794,121 @@ def boltz_structure_payload(row: pd.Series | dict[str, object]) -> dict[str, obj
             for chain_id, sequence, _ in _model_input_chain_sequences(row)
         ],
     }
+
+
+def _boltz_run_summary_row(
+    row: dict[str, object],
+    experiments_dir: Path,
+) -> dict[str, object]:
+    run_dir = experiments_dir / _text(row["boltz_run_name"])
+    run_json_path = run_dir / "run.json"
+    prediction_dir = run_dir / "outputs" / "files" / "prediction"
+    metrics_json_path = prediction_dir / "metrics.json"
+    predicted_cif = _first_file(prediction_dir, "*_predicted.cif")
+    pae_npz = _first_file(prediction_dir, "*_pae.npz")
+    run = _read_json(run_json_path)
+    metrics = _read_json(metrics_json_path).get("best_sample", {}).get("metrics", {})
+
+    return {
+        "selection_rank": int(row["selection_rank"]),
+        "batch_name": row["batch_name"],
+        "model_input_id": row["model_input_id"],
+        "model_id": row["model_id"],
+        "candidate_id": row["candidate_id"],
+        "target_context": row["target_context"],
+        "candidate_tier": row["candidate_tier"],
+        "triage_score": int(row["triage_score"]),
+        "ls_clone_id": row["ls_clone_id"],
+        "ls_epitope": row["ls_epitope"],
+        "viral_antigen_species": row["viral_antigen_species"],
+        "target_label": row["target_label"],
+        "peptide": row["peptide"],
+        "hla": row["hla"],
+        "boltz_run_name": row["boltz_run_name"],
+        "download_status": _boltz_download_status(
+            run_dir=run_dir,
+            run_json_path=run_json_path,
+            metrics_json_path=metrics_json_path,
+            predicted_cif=predicted_cif,
+            pae_npz=pae_npz,
+        ),
+        "boltz_status": _text(run.get("status", "")),
+        "job_id": _text(run.get("id", "")),
+        "model": _text(run.get("model", "")),
+        "version": _text(run.get("version", "")),
+        "workspace_id": _text(run.get("workspace_id", "")),
+        "created_at": _text(run.get("created_at", "")),
+        "started_at": _text(run.get("started_at", "")),
+        "completed_at": _text(run.get("completed_at", "")),
+        "expires_at": _text(run.get("expires_at", "")),
+        "error": _boltz_error(run.get("error")),
+        **{column: metrics.get(column) for column in BOLTZ_METRIC_COLUMNS},
+        "run_dir": run_dir.as_posix(),
+        "run_json": _existing_path(run_json_path),
+        "metrics_json": _existing_path(metrics_json_path),
+        "predicted_cif": "" if predicted_cif is None else predicted_cif.as_posix(),
+        "pae_npz": "" if pae_npz is None else pae_npz.as_posix(),
+    }
+
+
+def _boltz_cross_dock_row(
+    native_run: dict[str, object],
+    source_tcr: dict[str, object],
+    target_pmhc: dict[str, object],
+    source_tcr_context: str,
+    target_pmhc_context: str,
+    batch_name: str,
+) -> dict[str, object]:
+    target_context = f"{source_tcr_context}_tcr_on_{target_pmhc_context}_pmhc"
+    model_input_id = f"{_text(native_run['candidate_id']).replace(':', '_')}_{target_context}"
+    source_label = _cross_dock_context_label(source_tcr_context, native_run)
+    target_label = _cross_dock_context_label(target_pmhc_context, native_run)
+
+    return {
+        "selection_rank": int(native_run["selection_rank"]),
+        "batch_name": batch_name,
+        "model_input_id": model_input_id,
+        "model_id": f"{native_run['candidate_id']}:{target_context}",
+        "candidate_id": native_run["candidate_id"],
+        "target_context": target_context,
+        "source_tcr_context": source_tcr_context,
+        "target_pmhc_context": target_pmhc_context,
+        "source_tcr_model_input_id": source_tcr["model_input_id"],
+        "target_pmhc_model_input_id": target_pmhc["model_input_id"],
+        "candidate_tier": native_run["candidate_tier"],
+        "triage_score": int(native_run["triage_score"]),
+        "ls_clone_id": native_run["ls_clone_id"],
+        "ls_epitope": native_run["ls_epitope"],
+        "viral_antigen_species": native_run["viral_antigen_species"],
+        "source_tcr_label": source_label,
+        "target_label": f"{source_label} TCR on {target_label} pMHC",
+        "peptide": target_pmhc["peptide"],
+        "hla": target_pmhc["hla"],
+        "cdr3a": source_tcr["cdr3a"],
+        "trav": source_tcr["trav"],
+        "traj": source_tcr["traj"],
+        "cdr3b": source_tcr["cdr3b"],
+        "trbv": source_tcr["trbv"],
+        "trbj": source_tcr["trbj"],
+        "tcr_alpha_variable_sequence": source_tcr["tcr_alpha_variable_sequence"],
+        "tcr_beta_variable_sequence": source_tcr["tcr_beta_variable_sequence"],
+        "hla_sequence": target_pmhc["hla_sequence"],
+        "b2m_sequence": target_pmhc["b2m_sequence"],
+        "boltz_run_name": f"{batch_name}__{model_input_id}",
+        "boltz_json": f"boltz_cross_dock/{model_input_id}.json",
+    }
+
+
+def _cross_dock_context_label(
+    context: str,
+    row: dict[str, object],
+) -> object:
+    if context == "ls":
+        return row["ls_epitope"]
+    if context == "viral":
+        return row["viral_antigen_species"]
+
+    raise ValueError(f"Unknown cross-dock context: {context}")
 
 
 def multichain_fasta_model_input(row: pd.Series | dict[str, object]) -> str:
@@ -1423,6 +1712,69 @@ def _model_input_chain_sequences(
 def _model_input_id(model_id: object) -> str:
     normalized = re.sub(r"[^A-Za-z0-9]+", "_", _text(model_id)).strip("_").lower()
     return normalized or "model_input"
+
+
+def _boltz_download_status(
+    run_dir: Path,
+    run_json_path: Path,
+    metrics_json_path: Path,
+    predicted_cif: Path | None,
+    pae_npz: Path | None,
+) -> str:
+    if not run_dir.exists():
+        return "missing_run_dir"
+
+    missing = []
+    if not run_json_path.exists():
+        missing.append("run_json")
+    if not metrics_json_path.exists():
+        missing.append("metrics_json")
+    if predicted_cif is None:
+        missing.append("predicted_cif")
+    if pae_npz is None:
+        missing.append("pae_npz")
+
+    if missing:
+        return "missing_" + "_".join(missing)
+
+    return "downloaded"
+
+
+def _boltz_error(error: object) -> str:
+    if error is None:
+        return ""
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        code = _text(error.get("code", ""))
+        message = _text(error.get("message", ""))
+        return ": ".join(part for part in (code, message) if part)
+
+    return str(error)
+
+
+def _read_json(path: Path) -> dict[str, object]:
+    if not path.exists():
+        return {}
+
+    with path.open(encoding="utf-8") as handle:
+        data = json.load(handle)
+
+    if not isinstance(data, dict):
+        raise TypeError(f"Expected a JSON object in {path}")
+
+    return data
+
+
+def _first_file(directory: Path, pattern: str) -> Path | None:
+    try:
+        return next(path for path in sorted(directory.glob(pattern)) if path.is_file())
+    except StopIteration:
+        return None
+
+
+def _existing_path(path: Path) -> str:
+    return path.as_posix() if path.exists() else ""
 
 
 def _wrap_sequence(sequence: str, width: int = 80) -> str:

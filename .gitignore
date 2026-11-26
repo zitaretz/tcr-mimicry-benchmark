@@ -17,6 +17,8 @@ data/processed/*
 !data/processed/.gitkeep
 
 # Generated outputs can be rebuilt from scripts/notebooks.
+results/boltz_experiments/*
+!results/boltz_experiments/.gitkeep
 results/figures/*
 !results/figures/.gitkeep
 results/model_inputs/*

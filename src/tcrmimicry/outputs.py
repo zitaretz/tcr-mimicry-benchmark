@@ -173,6 +173,27 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_cross_dock_batch",
+        Path("results/tables/ls_viral_boltz_cross_dock_batch.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_run_summary",
+        Path("results/tables/ls_viral_boltz_run_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_cross_dock_run_summary",
+        Path("results/tables/ls_viral_boltz_cross_dock_run_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_rnf43_yfv_report",
+        Path("results/reports/ls_viral_boltz_rnf43_yfv_report.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",
