@@ -23,6 +23,7 @@ from tcrmimicry.report import (
     build_neighbor_report,
     build_ready_model_pairs,
     build_top_ready_model_report,
+    render_boltz_case_markdown,
     render_candidate_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
@@ -182,6 +183,36 @@ def test_render_candidate_markdown_returns_empty_message_without_candidates() ->
 def test_render_candidate_markdown_rejects_nonpositive_row_count() -> None:
     with pytest.raises(ValueError, match="max_rows"):
         render_candidate_markdown(_candidate_shortlist(), max_rows=0)
+
+
+def test_render_boltz_case_markdown_summarizes_native_and_cross_docks() -> None:
+    markdown = render_boltz_case_markdown(
+        native_cross_dock_geometry=_boltz_geometry(),
+        pair_geometry=_boltz_pair_geometry(),
+        contact_overlap=_boltz_contact_overlap(),
+    )
+
+    assert markdown.startswith("# RNF43-3 / YFV Boltz structure report")
+    assert "- Completed native contexts: 2" in markdown
+    assert "- Completed cross-dock contexts: 2" in markdown
+    assert "- Native peptide C-alpha RMSD after HLA/B2M alignment: 0.890 A" in markdown
+    assert "- Native CDR3-beta peptide-position Jaccard: 0.200" in markdown
+    assert (
+        "| RNF43-3 TCR on YFV pMHC | LLWNGPMAV | 0.962 | 0.962 | 16 | 14 | 3;4;5;6 |"
+        in markdown
+    )
+    assert "![Native and cross-docked CDR3-peptide contacts]" in markdown
+    assert "do not prove TCR cross-reactivity" in markdown
+
+
+def test_render_boltz_case_markdown_returns_empty_message_without_geometry() -> None:
+    markdown = render_boltz_case_markdown(
+        native_cross_dock_geometry=pd.DataFrame(),
+        pair_geometry=pd.DataFrame(),
+        contact_overlap=pd.DataFrame(),
+    )
+
+    assert "No completed native/cross-dock Boltz case is available" in markdown
 
 
 def test_summarize_missing_modeling_inputs_counts_split_inputs() -> None:
@@ -456,6 +487,97 @@ def _viral_species(
         "unique_viral_peptides": 1,
         "median_peptide_edit_similarity": 0.1,
     }
+
+
+def _boltz_geometry() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _boltz_context("ls", "ls", "ls", "native RNF43-3", 13, 8, "5;8"),
+            _boltz_context(
+                "ls_tcr_on_viral_pmhc",
+                "ls",
+                "viral",
+                "RNF43-3 TCR on YFV pMHC",
+                16,
+                14,
+                "3;4;5;6",
+                peptide="LLWNGPMAV",
+                confidence=0.9616,
+                iptm=0.9615,
+            ),
+            _boltz_context(
+                "viral_tcr_on_ls_pmhc",
+                "viral",
+                "ls",
+                "YFV TCR on RNF43-3 pMHC",
+                2,
+                29,
+                "4;5;6;7;8",
+            ),
+            _boltz_context(
+                "viral",
+                "viral",
+                "viral",
+                "native YFV",
+                6,
+                26,
+                "4;5;6;7",
+                peptide="LLWNGPMAV",
+            ),
+        ]
+    )
+
+
+def _boltz_context(
+    structure_context: str,
+    source_tcr_context: str,
+    target_pmhc_context: str,
+    label: str,
+    cdr3a_contacts: int,
+    cdr3b_contacts: int,
+    cdr3b_positions: str,
+    peptide: str = "TQLARFFPI",
+    confidence: float = 0.95,
+    iptm: float = 0.94,
+) -> dict[str, object]:
+    return {
+        "candidate_id": "candidate",
+        "structure_context": structure_context,
+        "source_tcr_context": source_tcr_context,
+        "target_pmhc_context": target_pmhc_context,
+        "ls_epitope": "RNF43-3",
+        "viral_antigen_species": "YFV",
+        "structure_label": label,
+        "peptide": peptide,
+        "hla": "HLA-A*02:01",
+        "structure_confidence": confidence,
+        "iptm": iptm,
+        "cdr3a_contact_count": cdr3a_contacts,
+        "cdr3b_contact_count": cdr3b_contacts,
+        "cdr3b_peptide_positions": cdr3b_positions,
+    }
+
+
+def _boltz_pair_geometry() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "peptide_ca_rmsd": 0.8904,
+                "cdr3b_centroid_distance": 2.7748,
+            }
+        ]
+    )
+
+
+def _boltz_contact_overlap() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "shared_cdr3b_peptide_positions": "5",
+                "cdr3b_peptide_position_jaccard": 0.2,
+            }
+        ]
+    )
 
 
 def _candidate_shortlist() -> pd.DataFrame:

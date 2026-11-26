@@ -417,6 +417,15 @@ These write `results/tables/ls_viral_boltz_cross_dock_run_summary.tsv`,
 `results/tables/ls_viral_boltz_native_cross_dock_geometry.tsv`, and
 `results/figures/ls_viral_boltz_native_cross_dock_contacts.png`.
 
+Render a compact RNF43-3/YFV interpretation report that links the native
+overlay, native contact footprint, and four-way cross-dock contact grid:
+
+```bash
+python scripts/build_ls_viral_boltz_case_report.py
+```
+
+This writes `results/reports/ls_viral_boltz_rnf43_yfv_report.md`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

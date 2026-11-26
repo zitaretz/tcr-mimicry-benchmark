@@ -116,6 +116,21 @@ CANDIDATE_MISSING_INPUT_COLUMNS = (
     "candidate_count",
 )
 
+BOLTZ_CASE_FIGURES = (
+    (
+        "Native RNF43-3/YFV overlay",
+        "../figures/ls_viral_boltz_first_pair_overlay.png",
+    ),
+    (
+        "Native CDR3-peptide contact footprint",
+        "../figures/ls_viral_boltz_first_contact_footprint.png",
+    ),
+    (
+        "Native and cross-docked CDR3-peptide contacts",
+        "../figures/ls_viral_boltz_native_cross_dock_contacts.png",
+    ),
+)
+
 MODEL_INPUT_SUMMARY_COLUMNS = (
     "target_context",
     "model_input_status",
@@ -324,6 +339,77 @@ def summarize_missing_modeling_inputs(candidate_report: pd.DataFrame) -> pd.Data
         .sort_values(["candidate_count", "missing_input"], ascending=[False, True])
         .reset_index(drop=True)
     )
+
+
+def render_boltz_case_markdown(
+    native_cross_dock_geometry: pd.DataFrame,
+    pair_geometry: pd.DataFrame,
+    contact_overlap: pd.DataFrame,
+    figure_paths: tuple[tuple[str, str], ...] = BOLTZ_CASE_FIGURES,
+) -> str:
+    """Render a readable Markdown summary for a completed Boltz structure case."""
+    lines = [
+        "# RNF43-3 / YFV Boltz structure report",
+        "",
+    ]
+    if native_cross_dock_geometry.empty:
+        lines.append("No completed native/cross-dock Boltz case is available yet.")
+        return "\n".join(lines) + "\n"
+
+    case = native_cross_dock_geometry.iloc[0].to_dict()
+    native_contexts = native_cross_dock_geometry.loc[
+        native_cross_dock_geometry["source_tcr_context"].eq(
+            native_cross_dock_geometry["target_pmhc_context"]
+        )
+    ]
+    cross_dock_contexts = native_cross_dock_geometry.loc[
+        ~native_cross_dock_geometry["source_tcr_context"].eq(
+            native_cross_dock_geometry["target_pmhc_context"]
+        )
+    ]
+    pair_row = {} if pair_geometry.empty else pair_geometry.iloc[0].to_dict()
+    overlap_row = {} if contact_overlap.empty else contact_overlap.iloc[0].to_dict()
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Candidate: {_markdown_cell(case['candidate_id'])}",
+            f"- Target: {_markdown_cell(case['ls_epitope'])} vs {_markdown_cell(case['viral_antigen_species'])}",
+            f"- HLA: {_markdown_cell(case['hla'])}",
+            f"- Completed native contexts: {len(native_contexts)}",
+            f"- Completed cross-dock contexts: {len(cross_dock_contexts)}",
+            *_boltz_pair_bullets(pair_row, overlap_row),
+            "",
+            "## Structure contexts",
+            "",
+            "| Structure | Peptide | Confidence | ipTM | CDR3-alpha contacts | CDR3-beta contacts | CDR3-beta peptide positions |",
+            "| --- | --- | ---: | ---: | ---: | ---: | --- |",
+        ]
+    )
+
+    for row in native_cross_dock_geometry.to_dict("records"):
+        lines.append(_boltz_context_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "## Interpretation",
+            "",
+            "- The native RNF43-3 and native YFV models are aligned on HLA/B2M so the peptide and CDR3-beta positions can be compared in the same scaffold frame.",
+            "- The two cross-docks swap only the pMHC target: RNF43-3 TCR on YFV pMHC and YFV TCR on RNF43-3 pMHC.",
+            "- Contacts in the swapped structures show that both predicted TCR poses still place CDR3-beta over central peptide positions.",
+            "- These predictions are a structural triage signal; they do not prove TCR cross-reactivity without binding or activation data.",
+            "",
+            "## Figures",
+            "",
+        ]
+    )
+    for label, path in figure_paths:
+        lines.append(f"![{label}]({path})")
+        lines.append("")
+
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
@@ -758,6 +844,55 @@ def _candidate_markdown_row(row: dict[str, object]) -> str:
     return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
 
 
+def _boltz_context_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        row["structure_label"],
+        row["peptide"],
+        _format_float(row["structure_confidence"]),
+        _format_float(row["iptm"]),
+        str(int(row["cdr3a_contact_count"])),
+        str(int(row["cdr3b_contact_count"])),
+        row["cdr3b_peptide_positions"],
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _boltz_pair_bullets(
+    pair_row: dict[str, object],
+    overlap_row: dict[str, object],
+) -> list[str]:
+    bullets = []
+    if pair_row:
+        bullets.extend(
+            [
+                (
+                    "- Native peptide C-alpha RMSD after HLA/B2M alignment: "
+                    f"{_format_float(pair_row['peptide_ca_rmsd'])} A"
+                ),
+                (
+                    "- Native CDR3-beta centroid distance after HLA/B2M "
+                    f"alignment: {_format_float(pair_row['cdr3b_centroid_distance'])} A"
+                ),
+            ]
+        )
+
+    if overlap_row:
+        bullets.extend(
+            [
+                (
+                    "- Native CDR3-beta shared peptide positions: "
+                    f"{_markdown_cell(overlap_row['shared_cdr3b_peptide_positions'])}"
+                ),
+                (
+                    "- Native CDR3-beta peptide-position Jaccard: "
+                    f"{_format_float(overlap_row['cdr3b_peptide_position_jaccard'])}"
+                ),
+            ]
+        )
+
+    return bullets
+
+
 def _sort_model_inputs(model_inputs: pd.DataFrame) -> pd.DataFrame:
     return (
         model_inputs.assign(
@@ -802,6 +937,13 @@ def _modeling_label(row: dict[str, object]) -> str:
 
 def _markdown_cell(value: object) -> str:
     return _text(value).replace("\\", "\\\\").replace("|", "\\|").replace("*", "\\*")
+
+
+def _format_float(value: object, digits: int = 3) -> str:
+    if pd.isna(value):
+        return ""
+
+    return f"{float(value):.{digits}f}"
 
 
 def _count_bool(df: pd.DataFrame, column: str) -> int:
