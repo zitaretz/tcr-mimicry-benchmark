@@ -172,6 +172,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_native_cross_dock_contacts.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_case_report",
+        description="Render the RNF43/YFV Boltz structure report",
+        script="scripts/build_ls_viral_boltz_case_report.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",
