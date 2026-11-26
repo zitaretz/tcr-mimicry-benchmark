@@ -188,6 +188,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_cross_dock_contact_summary",
+        Path("results/tables/ls_viral_boltz_cross_dock_contact_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_boltz_rnf43_yfv_report",
         Path("results/reports/ls_viral_boltz_rnf43_yfv_report.md"),
         "text",
