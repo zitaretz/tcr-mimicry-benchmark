@@ -429,6 +429,69 @@ def render_boltz_case_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_boltz_atlas_markdown(
+    native_cross_dock_geometry: pd.DataFrame,
+    pair_geometry: pd.DataFrame,
+    contact_overlap: pd.DataFrame,
+    cross_dock_summary: pd.DataFrame,
+) -> str:
+    """Render a compact multi-candidate Boltz structure atlas."""
+    lines = [
+        "# LS-vs-viral Boltz structure atlas",
+        "",
+    ]
+    if native_cross_dock_geometry.empty:
+        lines.append("No completed native/cross-dock Boltz cases are available yet.")
+        return "\n".join(lines) + "\n"
+
+    native_contexts = native_cross_dock_geometry.loc[
+        native_cross_dock_geometry["source_tcr_context"].eq(
+            native_cross_dock_geometry["target_pmhc_context"]
+        )
+    ]
+    cross_dock_contexts = native_cross_dock_geometry.loc[
+        ~native_cross_dock_geometry["source_tcr_context"].eq(
+            native_cross_dock_geometry["target_pmhc_context"]
+        )
+    ]
+    overlap_by_candidate = {
+        str(row["candidate_id"]): row
+        for row in contact_overlap.to_dict("records")
+    }
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Completed candidate pairs: {native_cross_dock_geometry['candidate_id'].nunique()}",
+            f"- Completed native contexts: {len(native_contexts)}",
+            f"- Completed cross-dock contexts: {len(cross_dock_contexts)}",
+            "",
+            "## Native LS-vs-viral geometry",
+            "",
+            "| Rank | Target | HLA | Peptide RMSD | CDR3-beta move | Shared CDR3-beta peptide positions | Position Jaccard |",
+            "| ---: | --- | --- | ---: | ---: | --- | ---: |",
+        ]
+    )
+    for row in pair_geometry.to_dict("records"):
+        overlap_row = overlap_by_candidate.get(str(row["candidate_id"]), {})
+        lines.append(_boltz_atlas_native_markdown_row(row, overlap_row))
+
+    lines.extend(
+        [
+            "",
+            "## Cross-dock contact preservation",
+            "",
+            "| Rank | Cross-dock | ipTM | CDR3-beta move vs native | Target peptide RMSD vs native | CDR3-beta contacts | Shared CDR3-beta peptide positions | Position Jaccard |",
+            "| ---: | --- | ---: | ---: | ---: | ---: | --- | ---: |",
+        ]
+    )
+    for row in cross_dock_summary.to_dict("records"):
+        lines.append(_boltz_atlas_cross_dock_markdown_row(row))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -877,6 +940,39 @@ def _boltz_context_markdown_row(row: dict[str, object]) -> str:
 def _boltz_cross_dock_markdown_row(row: dict[str, object]) -> str:
     values = [
         row["structure_label"],
+        f"{_format_float(row['cdr3b_centroid_distance_to_native_source'])} A",
+        f"{_format_float(row['peptide_ca_rmsd_to_native_target'])} A",
+        (
+            f"{int(row['cdr3b_contact_count'])}/"
+            f"{int(row['native_source_cdr3b_contact_count'])}"
+        ),
+        row["shared_cdr3b_peptide_positions"],
+        _format_float(row["cdr3b_peptide_position_jaccard_to_native_source"]),
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _boltz_atlas_native_markdown_row(
+    row: dict[str, object],
+    overlap_row: dict[str, object],
+) -> str:
+    values = [
+        str(int(row["selection_rank"])),
+        f"{row['ls_epitope']} vs {row['viral_antigen_species']}",
+        row["hla"],
+        f"{_format_float(row['peptide_ca_rmsd'])} A",
+        f"{_format_float(row['cdr3b_centroid_distance'])} A",
+        overlap_row.get("shared_cdr3b_peptide_positions", ""),
+        _format_float(overlap_row.get("cdr3b_peptide_position_jaccard")),
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _boltz_atlas_cross_dock_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        str(int(row["selection_rank"])),
+        row["structure_label"],
+        _format_float(row["iptm"]),
         f"{_format_float(row['cdr3b_centroid_distance_to_native_source'])} A",
         f"{_format_float(row['peptide_ca_rmsd_to_native_target'])} A",
         (

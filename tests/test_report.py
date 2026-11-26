@@ -23,6 +23,7 @@ from tcrmimicry.report import (
     build_neighbor_report,
     build_ready_model_pairs,
     build_top_ready_model_report,
+    render_boltz_atlas_markdown,
     render_boltz_case_markdown,
     render_candidate_markdown,
     select_blocked_model_inputs,
@@ -215,6 +216,21 @@ def test_render_boltz_case_markdown_returns_empty_message_without_geometry() -> 
     )
 
     assert "No completed native/cross-dock Boltz case is available" in markdown
+
+
+def test_render_boltz_atlas_markdown_summarizes_multiple_cases() -> None:
+    markdown = render_boltz_atlas_markdown(
+        native_cross_dock_geometry=_boltz_geometry(),
+        pair_geometry=_boltz_pair_geometry(),
+        contact_overlap=_boltz_contact_overlap(),
+        cross_dock_summary=_boltz_cross_dock_summary(),
+    )
+
+    assert markdown.startswith("# LS-vs-viral Boltz structure atlas")
+    assert "- Completed candidate pairs: 1" in markdown
+    assert "- Completed cross-dock contexts: 2" in markdown
+    assert "| 1 | RNF43-3 vs YFV | HLA-A\\*02:01 | 0.890 A | 2.775 A | 5 | 0.200 |" in markdown
+    assert "| 1 | RNF43-3 TCR on YFV pMHC | 0.962 | 1.444 A | 0.242 A | 14/8 | 5 | 0.200 |" in markdown
 
 
 def test_summarize_missing_modeling_inputs_counts_split_inputs() -> None:
@@ -564,6 +580,11 @@ def _boltz_pair_geometry() -> pd.DataFrame:
     return pd.DataFrame(
         [
             {
+                "selection_rank": 1,
+                "candidate_id": "candidate",
+                "ls_epitope": "RNF43-3",
+                "viral_antigen_species": "YFV",
+                "hla": "HLA-A*02:01",
                 "peptide_ca_rmsd": 0.8904,
                 "cdr3b_centroid_distance": 2.7748,
             }
@@ -575,6 +596,7 @@ def _boltz_contact_overlap() -> pd.DataFrame:
     return pd.DataFrame(
         [
             {
+                "candidate_id": "candidate",
                 "shared_cdr3b_peptide_positions": "5",
                 "cdr3b_peptide_position_jaccard": 0.2,
             }
@@ -586,7 +608,9 @@ def _boltz_cross_dock_summary() -> pd.DataFrame:
     return pd.DataFrame(
         [
             {
+                "selection_rank": 1,
                 "structure_label": "RNF43-3 TCR on YFV pMHC",
+                "iptm": 0.9615,
                 "cdr3b_centroid_distance_to_native_source": 1.4445,
                 "peptide_ca_rmsd_to_native_target": 0.2424,
                 "cdr3b_contact_count": 14,

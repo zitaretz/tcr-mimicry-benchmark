@@ -199,6 +199,12 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_viral_boltz_structure_atlas",
+        Path("results/reports/ls_viral_boltz_structure_atlas.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",

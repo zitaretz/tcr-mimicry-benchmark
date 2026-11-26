@@ -38,6 +38,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_boltz_contacts",
         "build_ls_viral_boltz_native_cross_dock_contacts",
         "build_ls_viral_boltz_case_report",
+        "build_ls_viral_boltz_atlas_report",
         "build_ls_viral_structure_model_input_figures",
         "build_ls_viral_tcr_germline_targets",
         "build_ls_viral_candidate_report",
