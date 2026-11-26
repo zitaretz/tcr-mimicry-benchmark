@@ -414,7 +414,8 @@ python scripts/build_ls_viral_boltz_native_cross_dock_contacts.py
 
 These write `results/tables/ls_viral_boltz_cross_dock_run_summary.tsv`,
 `results/tables/ls_viral_boltz_native_cross_dock_contacts.tsv`,
-`results/tables/ls_viral_boltz_native_cross_dock_geometry.tsv`, and
+`results/tables/ls_viral_boltz_native_cross_dock_geometry.tsv`,
+`results/tables/ls_viral_boltz_cross_dock_contact_summary.tsv`, and
 `results/figures/ls_viral_boltz_native_cross_dock_contacts.png`.
 
 Render a compact RNF43-3/YFV interpretation report that links the native

@@ -345,6 +345,7 @@ def render_boltz_case_markdown(
     native_cross_dock_geometry: pd.DataFrame,
     pair_geometry: pd.DataFrame,
     contact_overlap: pd.DataFrame,
+    cross_dock_summary: pd.DataFrame | None = None,
     figure_paths: tuple[tuple[str, str], ...] = BOLTZ_CASE_FIGURES,
 ) -> str:
     """Render a readable Markdown summary for a completed Boltz structure case."""
@@ -356,6 +357,9 @@ def render_boltz_case_markdown(
         lines.append("No completed native/cross-dock Boltz case is available yet.")
         return "\n".join(lines) + "\n"
 
+    cross_dock_summary = (
+        pd.DataFrame() if cross_dock_summary is None else cross_dock_summary
+    )
     case = native_cross_dock_geometry.iloc[0].to_dict()
     native_contexts = native_cross_dock_geometry.loc[
         native_cross_dock_geometry["source_tcr_context"].eq(
@@ -390,6 +394,19 @@ def render_boltz_case_markdown(
 
     for row in native_cross_dock_geometry.to_dict("records"):
         lines.append(_boltz_context_markdown_row(row))
+
+    if not cross_dock_summary.empty:
+        lines.extend(
+            [
+                "",
+                "## Cross-dock contact preservation",
+                "",
+                "| Cross-dock | CDR3-beta move vs native | Target peptide RMSD vs native | CDR3-beta contacts | Shared CDR3-beta peptide positions | CDR3-beta position Jaccard |",
+                "| --- | ---: | ---: | ---: | --- | ---: |",
+            ]
+        )
+        for row in cross_dock_summary.to_dict("records"):
+            lines.append(_boltz_cross_dock_markdown_row(row))
 
     lines.extend(
         [
@@ -853,6 +870,21 @@ def _boltz_context_markdown_row(row: dict[str, object]) -> str:
         str(int(row["cdr3a_contact_count"])),
         str(int(row["cdr3b_contact_count"])),
         row["cdr3b_peptide_positions"],
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _boltz_cross_dock_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        row["structure_label"],
+        f"{_format_float(row['cdr3b_centroid_distance_to_native_source'])} A",
+        f"{_format_float(row['peptide_ca_rmsd_to_native_target'])} A",
+        (
+            f"{int(row['cdr3b_contact_count'])}/"
+            f"{int(row['native_source_cdr3b_contact_count'])}"
+        ),
+        row["shared_cdr3b_peptide_positions"],
+        _format_float(row["cdr3b_peptide_position_jaccard_to_native_source"]),
     ]
     return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
 

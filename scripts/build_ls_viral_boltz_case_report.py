@@ -30,6 +30,12 @@ def main() -> None:
         help="Native LS-vs-viral contact-overlap TSV.",
     )
     parser.add_argument(
+        "--cross-dock-summary",
+        type=Path,
+        default=Path("results/tables/ls_viral_boltz_cross_dock_contact_summary.tsv"),
+        help="Cross-dock contact-preservation summary TSV.",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=Path("results/reports/ls_viral_boltz_rnf43_yfv_report.md"),
@@ -41,6 +47,7 @@ def main() -> None:
         native_cross_dock_geometry=read_table(args.native_cross_dock_geometry),
         pair_geometry=read_table(args.pair_geometry),
         contact_overlap=read_table(args.contact_overlap),
+        cross_dock_summary=read_table(args.cross_dock_summary),
     )
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

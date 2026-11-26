@@ -9,6 +9,7 @@ import pandas as pd
 
 from tcrmimicry.io import read_table
 from tcrmimicry.structures import (
+    build_native_cross_dock_contact_summary,
     build_native_cross_dock_geometry,
     build_structure_contacts,
     plot_native_cross_dock_contact_grid,
@@ -55,6 +56,12 @@ def main() -> None:
         help="Output native plus cross-dock geometry/contact summary.",
     )
     parser.add_argument(
+        "--out-summary",
+        type=Path,
+        default=Path("results/tables/ls_viral_boltz_cross_dock_contact_summary.tsv"),
+        help="Output cross-dock contact-preservation summary.",
+    )
+    parser.add_argument(
         "--out-figure",
         type=Path,
         default=Path(
@@ -96,12 +103,16 @@ def main() -> None:
         cross_dock_model_inputs,
         contacts,
     )
+    summary = build_native_cross_dock_contact_summary(geometry)
 
     args.out_contacts.parent.mkdir(parents=True, exist_ok=True)
     contacts.to_csv(args.out_contacts, sep="\t", index=False)
 
     args.out_geometry.parent.mkdir(parents=True, exist_ok=True)
     geometry.to_csv(args.out_geometry, sep="\t", index=False)
+
+    args.out_summary.parent.mkdir(parents=True, exist_ok=True)
+    summary.to_csv(args.out_summary, sep="\t", index=False)
 
     if geometry.empty:
         return

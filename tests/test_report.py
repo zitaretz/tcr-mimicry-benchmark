@@ -190,6 +190,7 @@ def test_render_boltz_case_markdown_summarizes_native_and_cross_docks() -> None:
         native_cross_dock_geometry=_boltz_geometry(),
         pair_geometry=_boltz_pair_geometry(),
         contact_overlap=_boltz_contact_overlap(),
+        cross_dock_summary=_boltz_cross_dock_summary(),
     )
 
     assert markdown.startswith("# RNF43-3 / YFV Boltz structure report")
@@ -201,6 +202,7 @@ def test_render_boltz_case_markdown_summarizes_native_and_cross_docks() -> None:
         "| RNF43-3 TCR on YFV pMHC | LLWNGPMAV | 0.962 | 0.962 | 16 | 14 | 3;4;5;6 |"
         in markdown
     )
+    assert "| RNF43-3 TCR on YFV pMHC | 1.444 A | 0.242 A | 14/8 | 5 | 0.200 |" in markdown
     assert "![Native and cross-docked CDR3-peptide contacts]" in markdown
     assert "do not prove TCR cross-reactivity" in markdown
 
@@ -575,6 +577,22 @@ def _boltz_contact_overlap() -> pd.DataFrame:
             {
                 "shared_cdr3b_peptide_positions": "5",
                 "cdr3b_peptide_position_jaccard": 0.2,
+            }
+        ]
+    )
+
+
+def _boltz_cross_dock_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "structure_label": "RNF43-3 TCR on YFV pMHC",
+                "cdr3b_centroid_distance_to_native_source": 1.4445,
+                "peptide_ca_rmsd_to_native_target": 0.2424,
+                "cdr3b_contact_count": 14,
+                "native_source_cdr3b_contact_count": 8,
+                "shared_cdr3b_peptide_positions": "5",
+                "cdr3b_peptide_position_jaccard_to_native_source": 0.2,
             }
         ]
     )

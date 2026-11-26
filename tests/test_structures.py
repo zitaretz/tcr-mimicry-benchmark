@@ -8,8 +8,10 @@ import pytest
 from tcrmimicry.structures import (
     STRUCTURE_CONTACT_COLUMNS,
     STRUCTURE_CONTACT_OVERLAP_COLUMNS,
+    STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS,
     STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS,
     STRUCTURE_PAIR_GEOMETRY_COLUMNS,
+    build_native_cross_dock_contact_summary,
     build_native_cross_dock_geometry,
     build_structure_contact_overlap,
     build_structure_contacts,
@@ -228,6 +230,22 @@ def test_build_native_cross_dock_geometry_compares_all_four_contexts(
     assert swapped["cdr3b_position_pairs"] == "cdr3_1:pep_1;cdr3_1:pep_2;cdr3_2:pep_1;cdr3_2:pep_2"
     assert swapped["scaffold_ca_rmsd_to_native_ls"] < 1e-12
 
+    summary = build_native_cross_dock_contact_summary(geometry)
+    assert list(summary.columns) == list(STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
+    assert summary["structure_context"].tolist() == [
+        "ls_tcr_on_viral_pmhc",
+        "viral_tcr_on_ls_pmhc",
+    ]
+
+    swapped_summary = summary.loc[
+        summary["structure_context"].eq("ls_tcr_on_viral_pmhc")
+    ].iloc[0]
+    assert swapped_summary["native_source_structure_label"] == "native RNF43-3"
+    assert swapped_summary["native_target_structure_label"] == "native YFV"
+    assert swapped_summary["cdr3b_contact_delta"] == 0
+    assert swapped_summary["shared_cdr3b_peptide_positions"] == "1;2"
+    assert swapped_summary["cdr3b_peptide_position_jaccard_to_native_source"] == 1.0
+
 
 def test_build_native_cross_dock_geometry_returns_empty_schema_without_runs() -> None:
     geometry = build_native_cross_dock_geometry(
@@ -240,6 +258,10 @@ def test_build_native_cross_dock_geometry_returns_empty_schema_without_runs() ->
 
     assert geometry.empty
     assert list(geometry.columns) == list(STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS)
+
+    summary = build_native_cross_dock_contact_summary(geometry)
+    assert summary.empty
+    assert list(summary.columns) == list(STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
 
 
 def test_plot_native_cross_dock_contact_grid_writes_png(tmp_path: Path) -> None:

@@ -162,6 +162,40 @@ STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS = (
     "cdr3b_position_pairs",
     "predicted_cif",
 )
+STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS = (
+    "selection_rank",
+    "candidate_id",
+    "structure_context",
+    "source_tcr_context",
+    "target_pmhc_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "hla",
+    "structure_label",
+    "native_source_structure_label",
+    "native_target_structure_label",
+    "model_input_id",
+    "peptide",
+    "structure_confidence",
+    "iptm",
+    "cdr3b_ca_rmsd_to_native_source",
+    "cdr3b_centroid_distance_to_native_source",
+    "peptide_ca_rmsd_to_native_target",
+    "cdr3b_contact_count",
+    "native_source_cdr3b_contact_count",
+    "cdr3b_contact_delta",
+    "cdr3b_peptide_positions",
+    "native_source_cdr3b_peptide_positions",
+    "shared_cdr3b_peptide_positions",
+    "cross_only_cdr3b_peptide_positions",
+    "native_source_only_cdr3b_peptide_positions",
+    "cdr3b_peptide_position_jaccard_to_native_source",
+    "shared_cdr3b_position_pairs",
+    "cdr3b_position_pair_jaccard_to_native_source",
+)
 TCR_CDR3_CHAINS = (
     ("cdr3a", "D"),
     ("cdr3b", "E"),
@@ -459,6 +493,55 @@ def build_native_cross_dock_geometry(
 
     return (
         pd.DataFrame(rows, columns=STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS)
+        .assign(
+            _context_order=lambda df: df["structure_context"].map(
+                NATIVE_CROSS_DOCK_CONTEXT_ORDER
+            )
+        )
+        .sort_values(["selection_rank", "candidate_id", "_context_order"])
+        .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_native_cross_dock_contact_summary(geometry: pd.DataFrame) -> pd.DataFrame:
+    """Summarize how swapped models preserve their native CDR3-beta contacts."""
+    if geometry.empty:
+        return pd.DataFrame(columns=STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
+
+    rows = []
+    for _, group in geometry.groupby("candidate_id", sort=False):
+        native_by_context = {
+            str(row["source_tcr_context"]): row
+            for row in group.to_dict("records")
+            if row["source_tcr_context"] == row["target_pmhc_context"]
+        }
+        for cross_dock in group.to_dict("records"):
+            if cross_dock["source_tcr_context"] == cross_dock["target_pmhc_context"]:
+                continue
+
+            native_source = native_by_context.get(
+                str(cross_dock["source_tcr_context"])
+            )
+            native_target = native_by_context.get(
+                str(cross_dock["target_pmhc_context"])
+            )
+            if native_source is None or native_target is None:
+                continue
+
+            rows.append(
+                _cross_dock_contact_summary_row(
+                    cross_dock,
+                    native_source=native_source,
+                    native_target=native_target,
+                )
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
         .assign(
             _context_order=lambda df: df["structure_context"].map(
                 NATIVE_CROSS_DOCK_CONTEXT_ORDER
@@ -924,6 +1007,76 @@ def _structure_context_label(
     return str(run["target_label"])
 
 
+def _cross_dock_contact_summary_row(
+    row: dict[str, object],
+    native_source: dict[str, object],
+    native_target: dict[str, object],
+) -> dict[str, object]:
+    source_context = str(row["source_tcr_context"])
+    target_context = str(row["target_pmhc_context"])
+    cross_positions = _parse_positions(row["cdr3b_peptide_positions"])
+    native_positions = _parse_positions(native_source["cdr3b_peptide_positions"])
+    cross_pairs = _parse_position_pairs(row["cdr3b_position_pairs"])
+    native_pairs = _parse_position_pairs(native_source["cdr3b_position_pairs"])
+    shared_positions = cross_positions & native_positions
+
+    return {
+        "selection_rank": int(row["selection_rank"]),
+        "candidate_id": row["candidate_id"],
+        "structure_context": row["structure_context"],
+        "source_tcr_context": source_context,
+        "target_pmhc_context": target_context,
+        "candidate_tier": row["candidate_tier"],
+        "triage_score": int(row["triage_score"]),
+        "ls_clone_id": row["ls_clone_id"],
+        "ls_epitope": row["ls_epitope"],
+        "viral_antigen_species": row["viral_antigen_species"],
+        "hla": row["hla"],
+        "structure_label": row["structure_label"],
+        "native_source_structure_label": native_source["structure_label"],
+        "native_target_structure_label": native_target["structure_label"],
+        "model_input_id": row["model_input_id"],
+        "peptide": row["peptide"],
+        "structure_confidence": float(row["structure_confidence"]),
+        "iptm": float(row["iptm"]),
+        "cdr3b_ca_rmsd_to_native_source": float(
+            row[f"cdr3b_ca_rmsd_to_native_{source_context}"]
+        ),
+        "cdr3b_centroid_distance_to_native_source": float(
+            row[f"cdr3b_centroid_distance_to_native_{source_context}"]
+        ),
+        "peptide_ca_rmsd_to_native_target": float(
+            row[f"peptide_ca_rmsd_to_native_{target_context}"]
+        ),
+        "cdr3b_contact_count": int(row["cdr3b_contact_count"]),
+        "native_source_cdr3b_contact_count": int(
+            native_source["cdr3b_contact_count"]
+        ),
+        "cdr3b_contact_delta": int(row["cdr3b_contact_count"])
+        - int(native_source["cdr3b_contact_count"]),
+        "cdr3b_peptide_positions": _format_positions(cross_positions),
+        "native_source_cdr3b_peptide_positions": _format_positions(native_positions),
+        "shared_cdr3b_peptide_positions": _format_positions(shared_positions),
+        "cross_only_cdr3b_peptide_positions": _format_positions(
+            cross_positions - native_positions
+        ),
+        "native_source_only_cdr3b_peptide_positions": _format_positions(
+            native_positions - cross_positions
+        ),
+        "cdr3b_peptide_position_jaccard_to_native_source": _jaccard(
+            cross_positions,
+            native_positions,
+        ),
+        "shared_cdr3b_position_pairs": _format_position_pairs(
+            cross_pairs & native_pairs
+        ),
+        "cdr3b_position_pair_jaccard_to_native_source": _jaccard(
+            cross_pairs,
+            native_pairs,
+        ),
+    }
+
+
 def _parse_atom_site_rows(
     lines: list[str],
     columns: list[str],
@@ -1080,6 +1233,27 @@ def _jaccard(left: set[object], right: set[object]) -> float:
         return np.nan
 
     return len(left & right) / len(union)
+
+
+def _parse_positions(value: object) -> set[int]:
+    return {int(position) for position in str(value).split(";") if position}
+
+
+def _parse_position_pairs(value: object) -> set[tuple[int, int]]:
+    pairs = set()
+    for pair in str(value).split(";"):
+        if not pair:
+            continue
+
+        cdr3_position, peptide_position = pair.split(":", maxsplit=1)
+        pairs.add(
+            (
+                int(cdr3_position.removeprefix("cdr3_")),
+                int(peptide_position.removeprefix("pep_")),
+            )
+        )
+
+    return pairs
 
 
 def _use_matplotlib_agg() -> None:
