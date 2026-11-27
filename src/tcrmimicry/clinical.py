@@ -138,6 +138,29 @@ STRUCTURE_CLINICAL_CONTEXT_COLUMNS = (
     *CLINICAL_FIELDS,
 )
 
+STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS = (
+    "candidate_rank",
+    "structure_selection_rank",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "viral_epitope",
+    "exact_cdr3b_reuse",
+    "native_pair_completed",
+    "cross_dock_completed_count",
+    "boltz_decoy_signal",
+    "decoy_group_count",
+    "completed_decoy_count",
+    "observed_decoy_group_count",
+    "observed_beat_all_decoy_count",
+    "min_observed_iptm_minus_decoy_median",
+    "min_observed_iptm_minus_decoy_max",
+    *CLINICAL_FIELDS,
+)
+
 
 def build_clinical_overlap_report(
     candidate_shortlist: pd.DataFrame,
@@ -197,6 +220,30 @@ def build_structure_clinical_context(
         context[column] = context[column].fillna("")
 
     return context.loc[:, STRUCTURE_CLINICAL_CONTEXT_COLUMNS]
+
+
+def build_structure_decoy_clinical_context(
+    structure_clinical_context: pd.DataFrame,
+    boltz_decoy_null: pd.DataFrame,
+) -> pd.DataFrame:
+    """Join wrong-pMHC decoy-null summaries to candidate clinical context."""
+    if structure_clinical_context.empty or boltz_decoy_null.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    decoy_summary = _summarize_boltz_decoy_null(boltz_decoy_null)
+    context = structure_clinical_context.merge(
+        decoy_summary,
+        on="candidate_id",
+        how="inner",
+    )
+    if context.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    return (
+        context.loc[:, STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS]
+        .sort_values("candidate_rank")
+        .reset_index(drop=True)
+    )
 
 
 def build_structure_clinical_metrics(
@@ -350,6 +397,88 @@ def _candidate_summary_by_clone(candidate_shortlist: pd.DataFrame) -> pd.DataFra
         summary[target] = best[source]
 
     return summary.reset_index()
+
+
+def _summarize_boltz_decoy_null(boltz_decoy_null: pd.DataFrame) -> pd.DataFrame:
+    decoys = boltz_decoy_null.copy()
+    decoys["observed_cross_dock_completed"] = decoys[
+        "observed_cross_dock_completed"
+    ].map(_bool)
+    decoys["observed_beat_all_decoys"] = (
+        decoys["observed_cross_dock_completed"]
+        & pd.to_numeric(decoys["iptm_decoys_ge_observed"], errors="coerce").eq(0)
+    )
+    observed = decoys.loc[decoys["observed_cross_dock_completed"]].copy()
+
+    grouped = (
+        decoys.groupby("candidate_id", sort=False)
+        .agg(
+            decoy_group_count=("decoy_kind", "count"),
+            completed_decoy_count=("completed_decoy_count", "sum"),
+            observed_decoy_group_count=("observed_cross_dock_completed", "sum"),
+            observed_beat_all_decoy_count=("observed_beat_all_decoys", "sum"),
+        )
+        .reset_index()
+    )
+
+    if observed.empty:
+        grouped["min_observed_iptm_minus_decoy_median"] = ""
+        grouped["min_observed_iptm_minus_decoy_max"] = ""
+    else:
+        observed["observed_iptm"] = pd.to_numeric(
+            observed["observed_iptm"],
+            errors="coerce",
+        )
+        observed["decoy_iptm_max"] = pd.to_numeric(
+            observed["decoy_iptm_max"],
+            errors="coerce",
+        )
+        observed["observed_iptm_minus_decoy_median"] = pd.to_numeric(
+            observed["observed_iptm_minus_decoy_median"],
+            errors="coerce",
+        )
+        observed["observed_iptm_minus_decoy_max"] = (
+            observed["observed_iptm"] - observed["decoy_iptm_max"]
+        )
+        margin = (
+            observed.groupby("candidate_id", sort=False)
+            .agg(
+                min_observed_iptm_minus_decoy_median=(
+                    "observed_iptm_minus_decoy_median",
+                    "min",
+                ),
+                min_observed_iptm_minus_decoy_max=(
+                    "observed_iptm_minus_decoy_max",
+                    "min",
+                ),
+            )
+            .reset_index()
+        )
+        grouped = grouped.merge(margin, on="candidate_id", how="left")
+
+    for column in (
+        "decoy_group_count",
+        "completed_decoy_count",
+        "observed_decoy_group_count",
+        "observed_beat_all_decoy_count",
+    ):
+        grouped[column] = grouped[column].fillna(0).astype(int)
+
+    grouped["boltz_decoy_signal"] = [
+        _boltz_decoy_signal(row)
+        for row in grouped.to_dict("records")
+    ]
+    return grouped
+
+
+def _boltz_decoy_signal(row: dict[str, object]) -> str:
+    observed = int(row["observed_decoy_group_count"])
+    if observed == 0:
+        return "decoys_only"
+    if int(row["observed_beat_all_decoy_count"]) == observed:
+        return "all_observed_beat_decoys"
+
+    return "some_observed_decoy_ge"
 
 
 def _ranked_candidates(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
