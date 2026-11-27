@@ -149,6 +149,49 @@ BOLTZ_CROSS_DOCK_BATCH_COLUMNS = (
     "boltz_json",
 )
 
+BOLTZ_DECOY_BATCH_COLUMNS = (
+    "selection_rank",
+    "decoy_rank",
+    "batch_name",
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "decoy_kind",
+    "source_candidate_id",
+    "target_pmhc_candidate_id",
+    "target_context",
+    "source_tcr_context",
+    "target_pmhc_context",
+    "source_tcr_model_input_id",
+    "target_pmhc_model_input_id",
+    "candidate_tier",
+    "triage_score",
+    "source_candidate_tier",
+    "source_triage_score",
+    "target_candidate_tier",
+    "target_triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "source_tcr_label",
+    "target_pmhc_label",
+    "target_label",
+    "peptide",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "tcr_alpha_variable_sequence",
+    "tcr_beta_variable_sequence",
+    "hla_sequence",
+    "b2m_sequence",
+    "boltz_run_name",
+    "boltz_json",
+)
+
 BOLTZ_RUN_SUMMARY_COLUMNS = (
     "selection_rank",
     "batch_name",
@@ -207,6 +250,8 @@ MODEL_CONTEXT_ORDER = {
     "viral": 1,
     "ls_tcr_on_viral_pmhc": 2,
     "viral_tcr_on_ls_pmhc": 3,
+    "ls_tcr_on_decoy_viral_pmhc": 4,
+    "viral_tcr_on_decoy_ls_pmhc": 5,
 }
 
 STRUCTURE_SEQUENCE_REQUIREMENT_COLUMNS = (
@@ -740,6 +785,73 @@ def build_boltz_cross_dock_batch(
     )
 
 
+def build_boltz_decoy_batch(
+    ready_model_pairs: pd.DataFrame,
+    structure_model_inputs: pd.DataFrame,
+    max_decoys_per_source: int = 2,
+    max_peptide_length_delta: int = 1,
+    batch_name: str = "matched_boltz_decoy",
+) -> pd.DataFrame:
+    """Build same-HLA wrong-pMHC Boltz rows for ready LS/viral TCR pairs."""
+    if max_decoys_per_source <= 0:
+        raise ValueError("max_decoys_per_source must be positive.")
+    if max_peptide_length_delta < 0:
+        raise ValueError("max_peptide_length_delta must be non-negative.")
+    if ready_model_pairs.empty or structure_model_inputs.empty:
+        return pd.DataFrame(columns=BOLTZ_DECOY_BATCH_COLUMNS)
+
+    models_by_id = {
+        _text(row["model_input_id"]): row
+        for row in structure_model_inputs.to_dict("records")
+        if _text(row.get("model_input_status")) == "ready"
+    }
+    target_pmhcs = _unique_ready_pmhcs(structure_model_inputs)
+    rows = []
+    for pair in ready_model_pairs.to_dict("records"):
+        for source_context, target_context in (("ls", "viral"), ("viral", "ls")):
+            source_key = _text(pair[f"{source_context}_model_input_id"])
+            target_key = _text(pair[f"{target_context}_model_input_id"])
+            source_tcr = models_by_id.get(source_key)
+            true_target = models_by_id.get(target_key)
+            if source_tcr is None or true_target is None:
+                continue
+
+            decoy_targets = _select_decoy_pmhcs(
+                target_pmhcs,
+                source_pair=pair,
+                true_target=true_target,
+                target_context=target_context,
+                max_decoys=max_decoys_per_source,
+                max_peptide_length_delta=max_peptide_length_delta,
+            )
+            rows.extend(
+                _boltz_decoy_row(
+                    source_pair=pair,
+                    source_tcr=source_tcr,
+                    target_pmhc=target_pmhc,
+                    source_tcr_context=source_context,
+                    target_pmhc_context=target_context,
+                    decoy_rank=decoy_rank,
+                    batch_name=batch_name,
+                )
+                for decoy_rank, target_pmhc in enumerate(
+                    decoy_targets.to_dict("records"),
+                    start=1,
+                )
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=BOLTZ_DECOY_BATCH_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=BOLTZ_DECOY_BATCH_COLUMNS)
+        .assign(_context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER))
+        .sort_values(["selection_rank", "_context_order", "decoy_rank"])
+        .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
 def build_boltz_run_summary(
     batch: pd.DataFrame,
     experiments_dir: Path,
@@ -909,6 +1021,137 @@ def _cross_dock_context_label(
         return row["viral_antigen_species"]
 
     raise ValueError(f"Unknown cross-dock context: {context}")
+
+
+def _unique_ready_pmhcs(structure_model_inputs: pd.DataFrame) -> pd.DataFrame:
+    if structure_model_inputs.empty:
+        return pd.DataFrame(columns=STRUCTURE_MODEL_INPUT_COLUMNS)
+
+    return (
+        structure_model_inputs.loc[
+            structure_model_inputs["model_input_status"].eq("ready")
+            & structure_model_inputs["target_context"].isin(["ls", "viral"])
+        ]
+        .sort_values(
+            ["triage_score", "candidate_id"],
+            ascending=[False, True],
+        )
+        .drop_duplicates(["target_context", "hla", "peptide", "target_label"])
+        .reset_index(drop=True)
+    )
+
+
+def _select_decoy_pmhcs(
+    target_pmhcs: pd.DataFrame,
+    source_pair: dict[str, object],
+    true_target: dict[str, object],
+    target_context: str,
+    max_decoys: int,
+    max_peptide_length_delta: int,
+) -> pd.DataFrame:
+    true_peptide = _text(true_target["peptide"])
+    candidates = target_pmhcs.loc[
+        target_pmhcs["target_context"].eq(target_context)
+        & target_pmhcs["hla"].eq(true_target["hla"])
+        & ~target_pmhcs["candidate_id"].eq(source_pair["candidate_id"])
+        & ~target_pmhcs["peptide"].eq(true_peptide)
+    ].copy()
+    if candidates.empty:
+        return candidates
+
+    candidates["peptide_length_delta"] = candidates["peptide"].map(
+        lambda peptide: abs(len(_text(peptide)) - len(true_peptide))
+    )
+    return (
+        candidates.loc[
+            candidates["peptide_length_delta"].le(max_peptide_length_delta)
+        ]
+        .assign(triage_score=lambda df: pd.to_numeric(df["triage_score"]))
+        .sort_values(
+            ["peptide_length_delta", "triage_score", "candidate_id"],
+            ascending=[True, False, True],
+        )
+        .head(max_decoys)
+        .reset_index(drop=True)
+    )
+
+
+def _boltz_decoy_row(
+    source_pair: dict[str, object],
+    source_tcr: dict[str, object],
+    target_pmhc: dict[str, object],
+    source_tcr_context: str,
+    target_pmhc_context: str,
+    decoy_rank: int,
+    batch_name: str,
+) -> dict[str, object]:
+    decoy_kind = f"{source_tcr_context}_tcr_on_decoy_{target_pmhc_context}_pmhc"
+    decoy_id = _decoy_candidate_id(
+        source_tcr["model_input_id"],
+        target_pmhc["model_input_id"],
+        decoy_kind,
+    )
+    model_input_id = _model_input_id(f"{decoy_id}:{decoy_kind}")
+
+    source_label = _text(source_tcr["target_label"])
+    target_pmhc_label = _text(target_pmhc["target_label"])
+    return {
+        "selection_rank": int(source_pair["selection_rank"]),
+        "decoy_rank": decoy_rank,
+        "batch_name": batch_name,
+        "model_input_id": model_input_id,
+        "model_id": f"{decoy_id}:{decoy_kind}",
+        "candidate_id": decoy_id,
+        "decoy_kind": decoy_kind,
+        "source_candidate_id": source_pair["candidate_id"],
+        "target_pmhc_candidate_id": target_pmhc["candidate_id"],
+        "target_context": decoy_kind,
+        "source_tcr_context": source_tcr_context,
+        "target_pmhc_context": target_pmhc_context,
+        "source_tcr_model_input_id": source_tcr["model_input_id"],
+        "target_pmhc_model_input_id": target_pmhc["model_input_id"],
+        "candidate_tier": source_pair["candidate_tier"],
+        "triage_score": int(source_pair["triage_score"]),
+        "source_candidate_tier": source_pair["candidate_tier"],
+        "source_triage_score": int(source_pair["triage_score"]),
+        "target_candidate_tier": target_pmhc["candidate_tier"],
+        "target_triage_score": int(target_pmhc["triage_score"]),
+        "ls_clone_id": source_pair["ls_clone_id"],
+        "ls_epitope": source_pair["ls_epitope"],
+        "viral_antigen_species": source_pair["viral_antigen_species"],
+        "source_tcr_label": source_label,
+        "target_pmhc_label": target_pmhc_label,
+        "target_label": f"{source_label} TCR on decoy {target_pmhc_label} pMHC",
+        "peptide": target_pmhc["peptide"],
+        "hla": target_pmhc["hla"],
+        "cdr3a": source_tcr["cdr3a"],
+        "trav": source_tcr["trav"],
+        "traj": source_tcr["traj"],
+        "cdr3b": source_tcr["cdr3b"],
+        "trbv": source_tcr["trbv"],
+        "trbj": source_tcr["trbj"],
+        "tcr_alpha_variable_sequence": source_tcr["tcr_alpha_variable_sequence"],
+        "tcr_beta_variable_sequence": source_tcr["tcr_beta_variable_sequence"],
+        "hla_sequence": target_pmhc["hla_sequence"],
+        "b2m_sequence": target_pmhc["b2m_sequence"],
+        "boltz_run_name": f"{batch_name}__{model_input_id}",
+        "boltz_json": f"boltz_decoys/{model_input_id}.json",
+    }
+
+
+def _decoy_candidate_id(
+    source_model_input_id: object,
+    target_model_input_id: object,
+    decoy_kind: str,
+) -> str:
+    key = "|".join(
+        [
+            _text(source_model_input_id),
+            _text(target_model_input_id),
+            decoy_kind,
+        ]
+    )
+    return f"ls_viral_decoy:{hashlib.sha1(key.encode()).hexdigest()[:12]}"
 
 
 def multichain_fasta_model_input(row: pd.Series | dict[str, object]) -> str:

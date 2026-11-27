@@ -35,6 +35,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_top_ready_models",
         "build_ls_viral_boltz_first_batch",
         "build_ls_viral_boltz_cross_dock_batch",
+        "build_ls_viral_boltz_decoy_batch",
         "build_ls_viral_boltz_run_summary",
         "build_ls_viral_boltz_cross_dock_run_summary",
         "build_ls_viral_boltz_pair_overlay",
