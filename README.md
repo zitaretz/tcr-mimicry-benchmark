@@ -238,6 +238,18 @@ python scripts/build_ls_viral_candidate_shortlist.py
 This writes `results/tables/ls_viral_candidate_shortlist.tsv` with one row per
 LS clone, viral epitope, and viral HLA candidate.
 
+## LS-vs-viral clinical overlap
+
+Join the viral-mimicry shortlist back to clinical and tissue-overlap fields from
+the validated recurrent Lynch syndrome TCR table:
+
+```bash
+python scripts/build_ls_viral_clinical_overlap.py
+```
+
+This writes per-candidate, per-clone, and group-level clinical overlap TSVs
+under `results/tables/`.
+
 ## LS-vs-viral structure readiness
 
 Check what each candidate still needs before a TCR-pMHC structure prediction:
