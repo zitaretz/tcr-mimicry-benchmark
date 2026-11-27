@@ -45,6 +45,8 @@ MODEL_INPUT_FIGURE_OUTPUTS = {
     "model_input_status": "model_input_status.png",
 }
 
+STRUCTURE_DECOY_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clinical_context.png"
+
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
     "high": "#2c7fb8",
@@ -586,6 +588,184 @@ def plot_known_crossreactive_pair_scores(
     return figure
 
 
+def plot_structure_decoy_clinical_context(context: pd.DataFrame) -> Figure:
+    """Plot Boltz decoy-null calls beside LS clone clinical annotations."""
+    if context.empty:
+        raise ValueError("Cannot plot an empty Boltz decoy clinical table.")
+
+    plot_df = context.sort_values("candidate_rank", ascending=False)
+    count_columns = (
+        ("survivor_blood_count", "Survivor\nblood"),
+        ("previvor_blood_count", "Previvor\nblood"),
+        ("tumor_adca_count", "Tumor\nADCA"),
+        ("premalignant_ta_count", "Premalignant\nTA"),
+    )
+    bool_columns = (
+        ("mmrd_crc_associated", "MMRd\nCRC"),
+        ("is_public", "Public"),
+    )
+    labels = [
+        _structure_clinical_label(row)
+        for row in plot_df.to_dict("records")
+    ]
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure_height = max(4.6, 0.46 * len(plot_df) + 1.7)
+    figure, axis = plt.subplots(figsize=(9.6, figure_height), layout="constrained")
+    y_positions = range(len(plot_df))
+
+    for y_position, row in zip(y_positions, plot_df.to_dict("records")):
+        axis.scatter(
+            0,
+            y_position,
+            s=235,
+            marker="s",
+            color=_structure_decoy_signal_color(row["boltz_decoy_signal"]),
+            edgecolor="white",
+            linewidth=0.8,
+            zorder=3,
+        )
+        observed = int(row["observed_decoy_group_count"])
+        score = (
+            f"{int(row['observed_beat_all_decoy_count'])}/{observed}"
+            if observed
+            else "-"
+        )
+        axis.text(
+            0,
+            y_position,
+            score,
+            ha="center",
+            va="center",
+            color="white" if observed else "#525252",
+            fontsize=7.5,
+            fontweight="bold",
+            zorder=4,
+        )
+
+        for x_position, (column, _) in enumerate(count_columns, start=1):
+            count = int(row[column])
+            if count == 0:
+                axis.scatter(
+                    x_position,
+                    y_position,
+                    s=18,
+                    color="#d9d9d9",
+                    zorder=2,
+                )
+                continue
+
+            axis.scatter(
+                x_position,
+                y_position,
+                s=85 + count * 28,
+                color="#2c7fb8",
+                alpha=0.88,
+                edgecolor="white",
+                linewidth=0.7,
+                zorder=3,
+            )
+            axis.text(
+                x_position,
+                y_position,
+                str(count),
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=8,
+                fontweight="bold",
+                zorder=4,
+            )
+
+        for offset, (column, _) in enumerate(bool_columns, start=1 + len(count_columns)):
+            if _truthy(row[column]):
+                axis.scatter(
+                    offset,
+                    y_position,
+                    s=95,
+                    marker="D",
+                    color="#756bb1",
+                    edgecolor="white",
+                    linewidth=0.7,
+                    zorder=3,
+                )
+            else:
+                axis.scatter(offset, y_position, s=18, color="#d9d9d9", zorder=2)
+
+    axis.set_yticks(list(y_positions), labels=labels)
+    axis.set_xticks(
+        range(1 + len(count_columns) + len(bool_columns)),
+        labels=["Boltz\nnull", *[label for _, label in count_columns], *[label for _, label in bool_columns]],
+    )
+    axis.tick_params(axis="x", length=0)
+    axis.tick_params(axis="y", length=0)
+    axis.set_xlim(-0.6, len(count_columns) + len(bool_columns) + 0.6)
+    axis.set_title(
+        "Boltz decoy specificity with LS clinical context",
+        pad=12,
+        weight="bold",
+    )
+
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    axis.grid(axis="x", alpha=0.15, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        handles=[
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#238b45",
+                markeredgecolor="white",
+                label="observed beats decoys",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#cb181d",
+                markeredgecolor="white",
+                label="decoy >= observed",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#bdbdbd",
+                markeredgecolor="white",
+                label="decoys only",
+            ),
+        ],
+        loc="upper left",
+        bbox_to_anchor=(0, -0.07),
+        frameon=False,
+        ncol=3,
+        fontsize=8,
+    )
+
+    return figure
+
+
+def save_structure_decoy_clinical_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Boltz decoy clinical-context figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def _save_figures(
     figures: dict[str, Figure],
     outputs: dict[str, str],
@@ -617,6 +797,21 @@ def _clinical_clone_label(row: object) -> str:
 
 def _truthy(value: object) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes"}
+
+
+def _structure_clinical_label(row: dict[str, object]) -> str:
+    return (
+        f"{int(row['candidate_rank'])}. {row['ls_epitope']} / "
+        f"{row['viral_antigen_species']} {row['viral_epitope']}"
+    )
+
+
+def _structure_decoy_signal_color(signal: object) -> str:
+    return {
+        "all_observed_beat_decoys": "#238b45",
+        "some_observed_decoy_ge": "#cb181d",
+        "decoys_only": "#bdbdbd",
+    }.get(str(signal), "#bdbdbd")
 
 
 def plot_positive_clones(positive_clones: pd.DataFrame) -> Figure:

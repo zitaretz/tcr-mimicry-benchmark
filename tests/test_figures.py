@@ -15,12 +15,14 @@ from tcrmimicry.figures import (
     build_model_input_figures,
     build_neighbor_figures,
     build_report_figures,
+    plot_structure_decoy_clinical_context,
     save_candidate_figures,
     save_clinical_figures,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
     save_report_figures,
+    save_structure_decoy_clinical_figure,
 )
 
 
@@ -182,6 +184,19 @@ def test_save_model_input_figures_writes_pngs(tmp_path: Path) -> None:
     _close_figures(figures)
 
 
+def test_plot_structure_decoy_clinical_context_writes_png(tmp_path: Path) -> None:
+    figure = plot_structure_decoy_clinical_context(_structure_decoy_context())
+
+    out = save_structure_decoy_clinical_figure(
+        figure,
+        tmp_path / "decoy_clinical.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -226,6 +241,29 @@ def _baseline_leaderboard() -> pd.DataFrame:
             "precision_at_positives": [1, 0.5, 0],
             "positive_median": [1, 0.57, 0.09],
             "negative_median": [0.47, 0.34, 0.11],
+        }
+    )
+
+
+def _structure_decoy_context() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "candidate_rank": [1, 2],
+            "ls_epitope": ["RNF43-3", "TGFBR2-4"],
+            "viral_antigen_species": ["YFV", "EBV"],
+            "viral_epitope": ["LLWNGPMAV", "RPPIFIRRL"],
+            "boltz_decoy_signal": [
+                "all_observed_beat_decoys",
+                "some_observed_decoy_ge",
+            ],
+            "observed_decoy_group_count": [2, 1],
+            "observed_beat_all_decoy_count": [2, 0],
+            "survivor_blood_count": [3, 1],
+            "previvor_blood_count": [1, 0],
+            "tumor_adca_count": [1, 0],
+            "premalignant_ta_count": [0, 1],
+            "mmrd_crc_associated": [True, False],
+            "is_public": [False, True],
         }
     )
 

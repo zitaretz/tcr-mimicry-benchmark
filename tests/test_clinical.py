@@ -1,14 +1,17 @@
 import pandas as pd
+import pytest
 
 from tcrmimicry.clinical import (
     CANDIDATE_CLINICAL_OVERLAP_COLUMNS,
     CLINICAL_CLONE_SUMMARY_COLUMNS,
     CLINICAL_GROUP_SUMMARY_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
+    STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
     build_structure_clinical_context,
+    build_structure_decoy_clinical_context,
     summarize_clinical_groups,
 )
 
@@ -128,6 +131,54 @@ def test_build_structure_clinical_context_returns_empty_schema_without_rows() ->
     assert list(context.columns) == list(STRUCTURE_CLINICAL_CONTEXT_COLUMNS)
 
 
+def test_build_structure_decoy_clinical_context_summarizes_specificity() -> None:
+    structure_context = build_structure_clinical_context(
+        candidate_clinical_overlap=build_candidate_clinical_overlap(
+            _candidate_shortlist(),
+            _validated_tcrs(),
+        ),
+        pair_geometry=_pair_geometry(),
+        contact_overlap=_contact_overlap(),
+        cross_dock_contact_summary=_cross_dock_contact_summary(),
+    )
+
+    context = build_structure_decoy_clinical_context(
+        structure_clinical_context=structure_context,
+        boltz_decoy_null=_boltz_decoy_null(),
+    )
+
+    assert list(context.columns) == list(STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+    assert context["candidate_id"].tolist() == [
+        "ls_viral_candidate:exact",
+        "ls_viral_candidate:near",
+    ]
+
+    exact = context.iloc[0]
+    assert exact["boltz_decoy_signal"] == "some_observed_decoy_ge"
+    assert exact["decoy_group_count"] == 2
+    assert exact["completed_decoy_count"] == 3
+    assert exact["observed_decoy_group_count"] == 2
+    assert exact["observed_beat_all_decoy_count"] == 1
+    assert exact["min_observed_iptm_minus_decoy_median"] == -0.02
+    assert exact["min_observed_iptm_minus_decoy_max"] == pytest.approx(-0.01)
+    assert exact["tumor_adca_count"] == 1
+
+    near = context.iloc[1]
+    assert near["boltz_decoy_signal"] == "decoys_only"
+    assert near["observed_decoy_group_count"] == 0
+    assert pd.isna(near["min_observed_iptm_minus_decoy_max"])
+
+
+def test_build_structure_decoy_clinical_context_returns_empty_schema() -> None:
+    context = build_structure_decoy_clinical_context(
+        structure_clinical_context=pd.DataFrame(),
+        boltz_decoy_null=pd.DataFrame(),
+    )
+
+    assert context.empty
+    assert list(context.columns) == list(STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -245,6 +296,43 @@ def _cross_dock(
         "cdr3b_centroid_distance_to_native_source": cdr3b_distance,
         "cdr3b_peptide_position_jaccard_to_native_source": jaccard,
     }
+
+
+def _boltz_decoy_null() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "candidate_id": "ls_viral_candidate:exact",
+                "decoy_kind": "ls_tcr_on_decoy_viral_pmhc",
+                "observed_cross_dock_completed": True,
+                "completed_decoy_count": 2,
+                "iptm_decoys_ge_observed": 0,
+                "observed_iptm": 0.96,
+                "decoy_iptm_max": 0.95,
+                "observed_iptm_minus_decoy_median": 0.03,
+            },
+            {
+                "candidate_id": "ls_viral_candidate:exact",
+                "decoy_kind": "viral_tcr_on_decoy_ls_pmhc",
+                "observed_cross_dock_completed": True,
+                "completed_decoy_count": 1,
+                "iptm_decoys_ge_observed": 1,
+                "observed_iptm": 0.94,
+                "decoy_iptm_max": 0.95,
+                "observed_iptm_minus_decoy_median": -0.02,
+            },
+            {
+                "candidate_id": "ls_viral_candidate:near",
+                "decoy_kind": "viral_tcr_on_decoy_ls_pmhc",
+                "observed_cross_dock_completed": False,
+                "completed_decoy_count": 1,
+                "iptm_decoys_ge_observed": 0,
+                "observed_iptm": "",
+                "decoy_iptm_max": 0.91,
+                "observed_iptm_minus_decoy_median": "",
+            },
+        ]
+    )
 
 
 def _validated_tcrs() -> pd.DataFrame:

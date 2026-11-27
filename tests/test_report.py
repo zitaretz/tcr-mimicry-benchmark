@@ -28,6 +28,7 @@ from tcrmimicry.report import (
     render_boltz_decoy_null_markdown,
     render_candidate_markdown,
     render_clinical_overlap_markdown,
+    render_structure_decoy_clinical_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
     select_top_neighbors,
@@ -282,6 +283,61 @@ def test_render_boltz_decoy_null_markdown_returns_empty_message() -> None:
     markdown = render_boltz_decoy_null_markdown(pd.DataFrame())
 
     assert "No Boltz decoy-null rows are available yet." in markdown
+
+
+def test_render_structure_decoy_clinical_markdown_summarizes_context() -> None:
+    markdown = render_structure_decoy_clinical_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "candidate_rank": 1,
+                    "ls_epitope": "RNF43-3",
+                    "viral_antigen_species": "YFV",
+                    "viral_epitope": "LLWNGPMAV",
+                    "boltz_decoy_signal": "all_observed_beat_decoys",
+                    "observed_decoy_group_count": 2,
+                    "observed_beat_all_decoy_count": 2,
+                    "completed_decoy_count": 3,
+                    "survivor_blood_count": 0,
+                    "previvor_blood_count": 1,
+                    "tumor_adca_count": 1,
+                    "premalignant_ta_count": 0,
+                    "mmrd_crc_associated": True,
+                    "is_public": False,
+                },
+                {
+                    "candidate_rank": 2,
+                    "ls_epitope": "TGFBR2-4",
+                    "viral_antigen_species": "EBV",
+                    "viral_epitope": "RPPIFIRRL",
+                    "boltz_decoy_signal": "decoys_only",
+                    "observed_decoy_group_count": 0,
+                    "observed_beat_all_decoy_count": 0,
+                    "completed_decoy_count": 1,
+                    "survivor_blood_count": 1,
+                    "previvor_blood_count": 0,
+                    "tumor_adca_count": 0,
+                    "premalignant_ta_count": 1,
+                    "mmrd_crc_associated": False,
+                    "is_public": True,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Boltz decoy specificity with LS clinical context")
+    assert "- Candidates with matched wrong-pMHC decoys: 2" in markdown
+    assert "- Candidates with observed LS/viral cross-docks: 1" in markdown
+    assert "- Candidates whose observed cross-docks all beat decoys: 1" in markdown
+    assert "- MMRd CRC-associated candidates in this view: 1" in markdown
+    assert "![Boltz decoy clinical context]" in markdown
+    assert "| 1 | RNF43-3 / YFV LLWNGPMAV | 2/2 | 3 | S 0; P 1; ADCA 1; TA 0 | yes | no |" in markdown
+
+
+def test_render_structure_decoy_clinical_markdown_returns_empty_message() -> None:
+    markdown = render_structure_decoy_clinical_markdown(pd.DataFrame())
+
+    assert "No Boltz decoy clinical-context rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

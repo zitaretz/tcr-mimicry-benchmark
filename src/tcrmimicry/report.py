@@ -535,6 +535,44 @@ def render_boltz_decoy_null_markdown(decoy_null: pd.DataFrame) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_structure_decoy_clinical_markdown(context: pd.DataFrame) -> str:
+    """Render Boltz wrong-pMHC decoy calls with LS clinical annotations."""
+    lines = [
+        "# Boltz decoy specificity with LS clinical context",
+        "",
+    ]
+    if context.empty:
+        lines.append("No Boltz decoy clinical-context rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    observed = context.loc[context["observed_decoy_group_count"].gt(0)]
+    beat_all = observed.loc[
+        observed["boltz_decoy_signal"].eq("all_observed_beat_decoys")
+    ]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Candidates with matched wrong-pMHC decoys: {len(context)}",
+            f"- Candidates with observed LS/viral cross-docks: {len(observed)}",
+            f"- Candidates whose observed cross-docks all beat decoys: {len(beat_all)}",
+            f"- MMRd CRC-associated candidates in this view: {_count_bool(context, 'mmrd_crc_associated')}",
+            "",
+            "![Boltz decoy clinical context](../figures/ls_viral_boltz_decoy_clinical_context.png)",
+            "",
+            "## Candidate context",
+            "",
+            "| Rank | Candidate | Beat/observed | Decoys | Clinical counts | MMRd CRC | Public |",
+            "| ---: | --- | ---: | ---: | --- | --- | --- |",
+        ]
+    )
+    for row in context.to_dict("records"):
+        lines.append(_structure_decoy_clinical_markdown_row(row))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_clinical_overlap_markdown(
     candidate_clinical_overlap: pd.DataFrame,
     clinical_clone_summary: pd.DataFrame,
@@ -1220,6 +1258,31 @@ def _boltz_decoy_null_markdown_row(row: dict[str, object]) -> str:
         f"| {_format_float(row['decoy_iptm_max'])} "
         f"| {int(row['iptm_decoys_ge_observed'])}/{int(row['completed_decoy_count'])} "
         f"| {_format_float(row['empirical_iptm_p_ge'])} |"
+    )
+
+
+def _structure_decoy_clinical_markdown_row(row: dict[str, object]) -> str:
+    candidate = (
+        f"{row['ls_epitope']} / {row['viral_antigen_species']} "
+        f"{row['viral_epitope']}"
+    )
+    observed = int(row["observed_decoy_group_count"])
+    beat_all = int(row["observed_beat_all_decoy_count"])
+    beat = f"{beat_all}/{observed}" if observed else "decoys only"
+    clinical = (
+        f"S {int(row['survivor_blood_count'])}; "
+        f"P {int(row['previvor_blood_count'])}; "
+        f"ADCA {int(row['tumor_adca_count'])}; "
+        f"TA {int(row['premalignant_ta_count'])}"
+    )
+    return (
+        f"| {int(row['candidate_rank'])} "
+        f"| {_markdown_cell(candidate)} "
+        f"| {beat} "
+        f"| {int(row['completed_decoy_count'])} "
+        f"| {_markdown_cell(clinical)} "
+        f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
+        f"| {'yes' if _bool(row['is_public']) else 'no'} |"
     )
 
 
