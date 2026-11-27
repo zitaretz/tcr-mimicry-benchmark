@@ -286,6 +286,23 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_viral_boltz_decoy_clone_clinical_context",
+        Path("results/tables/ls_viral_boltz_decoy_clone_clinical_context.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_decoy_clone_clinical_context_figure",
+        Path("results/figures/ls_viral_boltz_decoy_clone_clinical_context.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_decoy_clone_clinical_context_report",
+        Path("results/reports/ls_viral_boltz_decoy_clone_clinical_context.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",

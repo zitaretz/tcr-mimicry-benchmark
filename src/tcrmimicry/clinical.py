@@ -161,6 +161,56 @@ STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS = (
     *CLINICAL_FIELDS,
 )
 
+STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS = (
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_hla",
+    "survivor_blood_count",
+    "previvor_blood_count",
+    "tumor_adca_count",
+    "premalignant_ta_count",
+    "mmrd_crc_associated",
+    "is_public",
+    "is_dual_reactive",
+    "expansion_category",
+    "has_viral_candidate",
+    "candidate_count",
+    "best_candidate_rank",
+    "best_candidate_tier",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+    "has_exact_cdr3b_reuse",
+    "has_structure_ready_candidate",
+    "boltz_decoy_signal",
+    "best_decoy_candidate_rank",
+    "best_decoy_viral_antigen_species",
+    "best_decoy_viral_epitope",
+    "decoy_candidate_count",
+    "observed_decoy_candidate_count",
+    "beat_all_decoy_candidate_count",
+    "decoys_only_candidate_count",
+    "observed_decoy_group_count",
+    "observed_beat_all_decoy_count",
+    "completed_decoy_count",
+)
+
+DECOY_CLONE_COUNT_COLUMNS = (
+    "decoy_candidate_count",
+    "observed_decoy_candidate_count",
+    "beat_all_decoy_candidate_count",
+    "decoys_only_candidate_count",
+    "observed_decoy_group_count",
+    "observed_beat_all_decoy_count",
+    "completed_decoy_count",
+)
+
+DECOY_SIGNAL_ORDER = {
+    "all_observed_beat_decoys": 0,
+    "some_observed_decoy_ge": 1,
+    "decoys_only": 2,
+    "not_tested": 3,
+}
+
 
 def build_clinical_overlap_report(
     candidate_shortlist: pd.DataFrame,
@@ -242,6 +292,64 @@ def build_structure_decoy_clinical_context(
     return (
         context.loc[:, STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS]
         .sort_values("candidate_rank")
+        .reset_index(drop=True)
+    )
+
+
+def build_structure_decoy_clone_clinical_context(
+    clinical_clone_summary: pd.DataFrame,
+    structure_decoy_clinical_context: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Boltz wrong-pMHC evidence once per LS clone."""
+    if clinical_clone_summary.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS)
+
+    decoy_summary = _summarize_structure_decoys_by_clone(
+        structure_decoy_clinical_context,
+    )
+    context = clinical_clone_summary.merge(
+        decoy_summary,
+        on="ls_clone_id",
+        how="left",
+    )
+
+    for column in DECOY_CLONE_COUNT_COLUMNS:
+        context[column] = context[column].fillna(0).astype(int)
+
+    for column in (
+        "boltz_decoy_signal",
+        "best_decoy_candidate_rank",
+        "best_decoy_viral_antigen_species",
+        "best_decoy_viral_epitope",
+    ):
+        context[column] = context[column].fillna("")
+
+    context["boltz_decoy_signal"] = context["boltz_decoy_signal"].replace(
+        "",
+        "not_tested",
+    )
+    context["_decoy_signal_order"] = (
+        context["boltz_decoy_signal"].map(DECOY_SIGNAL_ORDER).fillna(99)
+    )
+    context["_best_decoy_rank"] = pd.to_numeric(
+        context["best_decoy_candidate_rank"],
+        errors="coerce",
+    ).fillna(999)
+    context["_best_candidate_rank"] = pd.to_numeric(
+        context["best_candidate_rank"],
+        errors="coerce",
+    ).fillna(999)
+
+    return (
+        context.sort_values(
+            [
+                "_decoy_signal_order",
+                "_best_decoy_rank",
+                "_best_candidate_rank",
+                "ls_clone_id",
+            ]
+        )
+        .loc[:, STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS]
         .reset_index(drop=True)
     )
 
@@ -469,6 +577,86 @@ def _summarize_boltz_decoy_null(boltz_decoy_null: pd.DataFrame) -> pd.DataFrame:
         for row in grouped.to_dict("records")
     ]
     return grouped
+
+
+def _summarize_structure_decoys_by_clone(
+    structure_decoy_clinical_context: pd.DataFrame,
+) -> pd.DataFrame:
+    if structure_decoy_clinical_context.empty:
+        return pd.DataFrame(
+            columns=(
+                "ls_clone_id",
+                "boltz_decoy_signal",
+                "best_decoy_candidate_rank",
+                "best_decoy_viral_antigen_species",
+                "best_decoy_viral_epitope",
+                *DECOY_CLONE_COUNT_COLUMNS,
+            )
+        )
+
+    decoys = structure_decoy_clinical_context.copy()
+    for column in (
+        "observed_decoy_group_count",
+        "observed_beat_all_decoy_count",
+        "completed_decoy_count",
+    ):
+        decoys[column] = pd.to_numeric(decoys[column], errors="coerce").fillna(0)
+
+    decoys = decoys.assign(
+        _has_observed=lambda df: df["observed_decoy_group_count"].gt(0),
+        _beats_all=lambda df: df["boltz_decoy_signal"].eq(
+            "all_observed_beat_decoys"
+        ),
+        _decoys_only=lambda df: df["boltz_decoy_signal"].eq("decoys_only"),
+        _decoy_signal_order=lambda df: (
+            df["boltz_decoy_signal"].map(DECOY_SIGNAL_ORDER).fillna(99)
+        ),
+    )
+
+    best = (
+        decoys.sort_values(["_decoy_signal_order", "candidate_rank"])
+        .groupby("ls_clone_id", sort=False)
+        .head(1)
+        .rename(
+            columns={
+                "candidate_rank": "best_decoy_candidate_rank",
+                "viral_antigen_species": "best_decoy_viral_antigen_species",
+                "viral_epitope": "best_decoy_viral_epitope",
+            }
+        )
+        .set_index("ls_clone_id")
+    )
+
+    grouped = decoys.groupby("ls_clone_id", sort=False).agg(
+        decoy_candidate_count=("candidate_id", "nunique"),
+        observed_decoy_candidate_count=("_has_observed", "sum"),
+        beat_all_decoy_candidate_count=("_beats_all", "sum"),
+        decoys_only_candidate_count=("_decoys_only", "sum"),
+        observed_decoy_group_count=("observed_decoy_group_count", "sum"),
+        observed_beat_all_decoy_count=("observed_beat_all_decoy_count", "sum"),
+        completed_decoy_count=("completed_decoy_count", "sum"),
+    )
+    grouped["boltz_decoy_signal"] = [
+        _clone_decoy_signal(row) for row in grouped.to_dict("records")
+    ]
+
+    for column in (
+        "best_decoy_candidate_rank",
+        "best_decoy_viral_antigen_species",
+        "best_decoy_viral_epitope",
+    ):
+        grouped[column] = best[column]
+
+    return grouped.reset_index()
+
+
+def _clone_decoy_signal(row: dict[str, object]) -> str:
+    if int(row["beat_all_decoy_candidate_count"]) > 0:
+        return "all_observed_beat_decoys"
+    if int(row["observed_decoy_candidate_count"]) > 0:
+        return "some_observed_decoy_ge"
+
+    return "decoys_only"
 
 
 def _boltz_decoy_signal(row: dict[str, object]) -> str:

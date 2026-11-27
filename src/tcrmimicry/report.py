@@ -573,6 +573,58 @@ def render_structure_decoy_clinical_markdown(context: pd.DataFrame) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_structure_decoy_clone_clinical_markdown(context: pd.DataFrame) -> str:
+    """Render clone-level Boltz wrong-pMHC calls with LS clinical annotations."""
+    lines = [
+        "# Clone-level Boltz decoy specificity with LS clinical context",
+        "",
+    ]
+    if context.empty:
+        lines.append("No clone-level Boltz decoy clinical rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    observed = context.loc[
+        pd.to_numeric(
+            context["observed_decoy_candidate_count"],
+            errors="coerce",
+        ).gt(0)
+    ]
+    beat_all = context.loc[
+        context["boltz_decoy_signal"].eq("all_observed_beat_decoys")
+    ]
+    blood_count = int(
+        pd.to_numeric(context["survivor_blood_count"], errors="coerce").sum()
+        + pd.to_numeric(context["previvor_blood_count"], errors="coerce").sum()
+    )
+    tissue_count = int(
+        pd.to_numeric(context["tumor_adca_count"], errors="coerce").sum()
+        + pd.to_numeric(context["premalignant_ta_count"], errors="coerce").sum()
+    )
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- LS clones in this view: {context['ls_clone_id'].nunique()}",
+            f"- Clones with Boltz-observed LS/viral cross-docks: {len(observed)}",
+            f"- Clones with at least one observed candidate beating every matched decoy: {len(beat_all)}",
+            f"- Survivor/previvor blood observations across these clones: {blood_count}",
+            f"- Tumor/TA observations across these clones: {tissue_count}",
+            "",
+            "![Clone-level Boltz decoy clinical context](../figures/ls_viral_boltz_decoy_clone_clinical_context.png)",
+            "",
+            "## Clone context",
+            "",
+            "| LS clone | Best tested viral target | Boltz signal | Clinical counts | Candidate counts | MMRd CRC | Public |",
+            "| --- | --- | --- | --- | ---: | --- | --- |",
+        ]
+    )
+    for row in context.to_dict("records"):
+        lines.append(_structure_decoy_clone_clinical_markdown_row(row))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_clinical_overlap_markdown(
     candidate_clinical_overlap: pd.DataFrame,
     clinical_clone_summary: pd.DataFrame,
@@ -1284,6 +1336,46 @@ def _structure_decoy_clinical_markdown_row(row: dict[str, object]) -> str:
         f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
         f"| {'yes' if _bool(row['is_public']) else 'no'} |"
     )
+
+
+def _structure_decoy_clone_clinical_markdown_row(row: dict[str, object]) -> str:
+    if _text(row["best_decoy_viral_antigen_species"]):
+        viral = (
+            f"{row['best_decoy_viral_antigen_species']} "
+            f"{row['best_decoy_viral_epitope']}"
+        )
+    else:
+        viral = "not Boltz-tested"
+
+    clinical = (
+        f"S {int(row['survivor_blood_count'])}; "
+        f"P {int(row['previvor_blood_count'])}; "
+        f"ADCA {int(row['tumor_adca_count'])}; "
+        f"TA {int(row['premalignant_ta_count'])}"
+    )
+    candidates = (
+        f"{int(row['decoy_candidate_count'])}/"
+        f"{int(row['candidate_count'])}"
+    )
+    clone = _markdown_cell(str(row["ls_clone_id"]).rsplit(":", 1)[-1])
+    return (
+        f"| {clone} "
+        f"| {_markdown_cell(viral)} "
+        f"| {_markdown_cell(_decoy_signal_label(row['boltz_decoy_signal']))} "
+        f"| {_markdown_cell(clinical)} "
+        f"| {candidates} "
+        f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
+        f"| {'yes' if _bool(row['is_public']) else 'no'} |"
+    )
+
+
+def _decoy_signal_label(signal: object) -> str:
+    return {
+        "all_observed_beat_decoys": "any observed beats decoys",
+        "some_observed_decoy_ge": "decoy >= observed",
+        "decoys_only": "decoys only",
+        "not_tested": "not tested",
+    }.get(str(signal), _text(signal))
 
 
 def _count_bool(df: pd.DataFrame, column: str) -> int:

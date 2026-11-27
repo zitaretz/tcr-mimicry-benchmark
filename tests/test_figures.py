@@ -16,6 +16,7 @@ from tcrmimicry.figures import (
     build_neighbor_figures,
     build_report_figures,
     plot_structure_decoy_clinical_context,
+    plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
     save_clinical_figures,
     save_literature_case_figures,
@@ -23,6 +24,7 @@ from tcrmimicry.figures import (
     save_neighbor_figures,
     save_report_figures,
     save_structure_decoy_clinical_figure,
+    save_structure_decoy_clone_clinical_figure,
 )
 
 
@@ -197,6 +199,23 @@ def test_plot_structure_decoy_clinical_context_writes_png(tmp_path: Path) -> Non
     figure.clf()
 
 
+def test_plot_structure_decoy_clone_clinical_context_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_structure_decoy_clone_clinical_context(
+        _structure_decoy_clone_context()
+    )
+
+    out = save_structure_decoy_clone_clinical_figure(
+        figure,
+        tmp_path / "decoy_clone_clinical.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -264,6 +283,40 @@ def _structure_decoy_context() -> pd.DataFrame:
             "premalignant_ta_count": [0, 1],
             "mmrd_crc_associated": [True, False],
             "is_public": [False, True],
+        }
+    )
+
+
+def _structure_decoy_clone_context() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "ls_clone_id": [
+                "duzagac_2026:RNF43-3_C5",
+                "duzagac_2026:TGFBR2-4_C2",
+                "duzagac_2026:MSH3_C1",
+            ],
+            "ls_epitope": ["RNF43-3", "TGFBR2-4", "MSH3"],
+            "best_candidate_rank": [1, 4, 20],
+            "best_viral_antigen_species": ["YFV", "EBV", "CMV"],
+            "best_viral_epitope": ["LLWNGPMAV", "RPPIFIRRL", "NLVPMVATV"],
+            "boltz_decoy_signal": [
+                "all_observed_beat_decoys",
+                "decoys_only",
+                "not_tested",
+            ],
+            "best_decoy_candidate_rank": [1, 4, ""],
+            "best_decoy_viral_antigen_species": ["YFV", "EBV", ""],
+            "best_decoy_viral_epitope": ["LLWNGPMAV", "RPPIFIRRL", ""],
+            "decoy_candidate_count": [1, 1, 0],
+            "observed_decoy_candidate_count": [1, 0, 0],
+            "beat_all_decoy_candidate_count": [1, 0, 0],
+            "survivor_blood_count": [0, 2, 0],
+            "previvor_blood_count": [0, 0, 3],
+            "tumor_adca_count": [0, 0, 0],
+            "premalignant_ta_count": [0, 0, 0],
+            "has_exact_cdr3b_reuse": [True, False, False],
+            "mmrd_crc_associated": [True, False, False],
+            "is_public": [False, True, True],
         }
     )
 
