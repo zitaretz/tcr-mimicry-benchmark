@@ -401,6 +401,17 @@ This writes `results/tables/ls_viral_boltz_decoy_batch.tsv` and ready
 decoy Boltz JSON files under
 `results/model_inputs/ls_viral_tcr_pmhc/boltz_decoys/`.
 
+## LS-vs-viral Boltz decoy submit batch
+
+Prioritize the matched wrong-pMHC decoys for a first Boltz null run:
+
+```bash
+python scripts/build_ls_viral_boltz_decoy_submit_batch.py
+```
+
+This writes `results/tables/ls_viral_boltz_decoy_submit_batch.tsv`, with
+one `submit_rank` ordering the decoy JSON payloads to run first.
+
 ## LS-vs-viral Boltz run summary
 
 Summarize completed Boltz downloads back onto the first-batch manifest:

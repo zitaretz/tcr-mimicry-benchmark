@@ -210,6 +210,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_decoy_submit_batch",
+        Path("results/tables/ls_viral_boltz_decoy_submit_batch.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_boltz_run_summary",
         Path("results/tables/ls_viral_boltz_run_summary.tsv"),
         "tsv",
