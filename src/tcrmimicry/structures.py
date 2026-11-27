@@ -196,6 +196,46 @@ STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS = (
     "shared_cdr3b_position_pairs",
     "cdr3b_position_pair_jaccard_to_native_source",
 )
+STRUCTURE_DECOY_NULL_COLUMNS = (
+    "selection_rank",
+    "candidate_id",
+    "decoy_kind",
+    "observed_structure_context",
+    "source_tcr_context",
+    "target_pmhc_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "source_tcr_label",
+    "hla",
+    "observed_model_input_id",
+    "observed_cross_dock_completed",
+    "observed_cdr3b_peptide_position_jaccard_to_native_source",
+    "observed_structure_confidence",
+    "decoy_structure_confidence_min",
+    "decoy_structure_confidence_median",
+    "decoy_structure_confidence_max",
+    "observed_structure_confidence_minus_decoy_median",
+    "structure_confidence_decoys_ge_observed",
+    "empirical_structure_confidence_p_ge",
+    "observed_structure_confidence_decoy_percentile",
+    "observed_iptm",
+    "decoy_iptm_min",
+    "decoy_iptm_median",
+    "decoy_iptm_max",
+    "observed_iptm_minus_decoy_median",
+    "iptm_decoys_ge_observed",
+    "empirical_iptm_p_ge",
+    "observed_iptm_decoy_percentile",
+    "decoy_count",
+    "completed_decoy_count",
+    "decoy_target_candidate_count",
+    "decoy_target_pmhc_candidate_ids",
+    "decoy_target_pmhc_labels",
+    "decoy_peptides",
+)
 TCR_CDR3_CHAINS = (
     ("cdr3a", "D"),
     ("cdr3b", "E"),
@@ -211,6 +251,14 @@ NATIVE_CROSS_DOCK_GRID = {
     ("ls", "viral"): (0, 1),
     ("viral", "ls"): (1, 0),
     ("viral", "viral"): (1, 1),
+}
+DECOY_KIND_OBSERVED_CONTEXT = {
+    "ls_tcr_on_decoy_viral_pmhc": "ls_tcr_on_viral_pmhc",
+    "viral_tcr_on_decoy_ls_pmhc": "viral_tcr_on_ls_pmhc",
+}
+DECOY_KIND_ORDER = {
+    "ls_tcr_on_decoy_viral_pmhc": 0,
+    "viral_tcr_on_decoy_ls_pmhc": 1,
 }
 
 
@@ -549,6 +597,43 @@ def build_native_cross_dock_contact_summary(geometry: pd.DataFrame) -> pd.DataFr
         )
         .sort_values(["selection_rank", "candidate_id", "_context_order"])
         .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_boltz_decoy_null(
+    cross_dock_contact_summary: pd.DataFrame,
+    decoy_run_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare observed LS/viral cross-docks against matched wrong-pMHC decoys."""
+    if decoy_run_summary.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_NULL_COLUMNS)
+
+    observed_by_key = {
+        (str(row["candidate_id"]), str(row["structure_context"])): row
+        for row in cross_dock_contact_summary.to_dict("records")
+    }
+    rows = [
+        _boltz_decoy_null_row(
+            group,
+            observed=observed_by_key.get(
+                (
+                    str(group.iloc[0]["source_candidate_id"]),
+                    DECOY_KIND_OBSERVED_CONTEXT.get(str(group.iloc[0]["decoy_kind"])),
+                )
+            ),
+        )
+        for _, group in decoy_run_summary.groupby(
+            ["source_candidate_id", "decoy_kind"],
+            sort=False,
+        )
+    ]
+
+    return (
+        pd.DataFrame(rows, columns=STRUCTURE_DECOY_NULL_COLUMNS)
+        .assign(_decoy_order=lambda df: df["decoy_kind"].map(DECOY_KIND_ORDER))
+        .sort_values(["selection_rank", "_decoy_order", "candidate_id"])
+        .drop(columns="_decoy_order")
         .reset_index(drop=True)
     )
 
@@ -1381,6 +1466,119 @@ def _completed_structure_run(row: dict[str, object]) -> bool:
         and row.get("boltz_status") == "succeeded"
         and bool(row.get("predicted_cif"))
     )
+
+
+def _boltz_decoy_null_row(
+    decoys: pd.DataFrame,
+    observed: dict[str, object] | None,
+) -> dict[str, object]:
+    first = decoys.iloc[0].to_dict()
+    completed_decoys = decoys.loc[
+        [
+            _completed_structure_run(row)
+            for row in decoys.to_dict("records")
+        ]
+    ]
+    completed_count = len(completed_decoys)
+
+    row = {
+        "selection_rank": int(first["selection_rank"]),
+        "candidate_id": first["source_candidate_id"],
+        "decoy_kind": first["decoy_kind"],
+        "observed_structure_context": DECOY_KIND_OBSERVED_CONTEXT.get(
+            str(first["decoy_kind"]),
+            "",
+        ),
+        "source_tcr_context": first["source_tcr_context"],
+        "target_pmhc_context": first["target_pmhc_context"],
+        "candidate_tier": first["source_candidate_tier"],
+        "triage_score": int(first["source_triage_score"]),
+        "ls_clone_id": first["ls_clone_id"],
+        "ls_epitope": first["ls_epitope"],
+        "viral_antigen_species": first["viral_antigen_species"],
+        "source_tcr_label": first["source_tcr_label"],
+        "hla": first["hla"],
+        "observed_model_input_id": (
+            observed["model_input_id"] if observed is not None else ""
+        ),
+        "observed_cross_dock_completed": observed is not None,
+        "observed_cdr3b_peptide_position_jaccard_to_native_source": (
+            observed["cdr3b_peptide_position_jaccard_to_native_source"]
+            if observed is not None
+            else np.nan
+        ),
+        "decoy_count": len(decoys),
+        "completed_decoy_count": completed_count,
+        "decoy_target_candidate_count": decoys["target_pmhc_candidate_id"].nunique(),
+        "decoy_target_pmhc_candidate_ids": _join_unique(
+            decoys["target_pmhc_candidate_id"],
+        ),
+        "decoy_target_pmhc_labels": _join_unique(decoys["target_pmhc_label"]),
+        "decoy_peptides": _join_unique(completed_decoys["peptide"]),
+    }
+    row.update(
+        _decoy_score_fields(
+            "structure_confidence",
+            observed=observed,
+            completed_decoys=completed_decoys,
+        )
+    )
+    row.update(
+        _decoy_score_fields(
+            "iptm",
+            observed=observed,
+            completed_decoys=completed_decoys,
+        )
+    )
+    return row
+
+
+def _decoy_score_fields(
+    metric: str,
+    observed: dict[str, object] | None,
+    completed_decoys: pd.DataFrame,
+) -> dict[str, object]:
+    values = pd.to_numeric(completed_decoys[metric], errors="coerce").dropna()
+    observed_value = np.nan
+    if observed is not None:
+        observed_value = float(pd.to_numeric(observed.get(metric), errors="coerce"))
+
+    metric_min = float(values.min()) if len(values) else np.nan
+    metric_median = float(values.median()) if len(values) else np.nan
+    metric_max = float(values.max()) if len(values) else np.nan
+    ge_observed = 0
+    empirical_p_ge = np.nan
+    percentile = np.nan
+    if len(values) and not np.isnan(observed_value):
+        ge_observed = int(values.ge(observed_value).sum())
+        empirical_p_ge = (ge_observed + 1) / (len(values) + 1)
+        percentile = float(values.le(observed_value).mean())
+
+    return {
+        f"observed_{metric}": observed_value,
+        f"decoy_{metric}_min": metric_min,
+        f"decoy_{metric}_median": metric_median,
+        f"decoy_{metric}_max": metric_max,
+        f"observed_{metric}_minus_decoy_median": observed_value - metric_median,
+        f"{metric}_decoys_ge_observed": ge_observed,
+        f"empirical_{metric}_p_ge": empirical_p_ge,
+        f"observed_{metric}_decoy_percentile": percentile,
+    }
+
+
+def _join_unique(values: pd.Series) -> str:
+    seen = []
+    for value in values:
+        if pd.isna(value):
+            continue
+
+        label = str(value)
+        if not label or label in seen:
+            continue
+
+        seen.append(label)
+
+    return ";".join(seen)
 
 
 def _plot_3d_overlay(axis, ls_atoms, viral_atoms, row: dict[str, object]) -> None:

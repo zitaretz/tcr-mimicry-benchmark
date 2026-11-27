@@ -9,8 +9,10 @@ from tcrmimicry.structures import (
     STRUCTURE_CONTACT_COLUMNS,
     STRUCTURE_CONTACT_OVERLAP_COLUMNS,
     STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS,
+    STRUCTURE_DECOY_NULL_COLUMNS,
     STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS,
     STRUCTURE_PAIR_GEOMETRY_COLUMNS,
+    build_boltz_decoy_null,
     build_native_cross_dock_contact_summary,
     build_native_cross_dock_geometry,
     build_structure_contact_overlap,
@@ -264,6 +266,77 @@ def test_build_native_cross_dock_geometry_returns_empty_schema_without_runs() ->
     assert list(summary.columns) == list(STRUCTURE_CROSS_DOCK_CONTACT_SUMMARY_COLUMNS)
 
 
+def test_build_boltz_decoy_null_compares_scores_against_wrong_pmhcs() -> None:
+    decoys = pd.DataFrame(
+        [
+            _decoy_run(
+                "ls_tcr_on_decoy_viral_pmhc",
+                target_candidate_id="candidate:other-a",
+                target_pmhc_label="SARS-CoV-2",
+                peptide="LLY",
+                structure_confidence=0.80,
+                iptm=0.70,
+            ),
+            _decoy_run(
+                "ls_tcr_on_decoy_viral_pmhc",
+                target_candidate_id="candidate:other-b",
+                target_pmhc_label="CMV",
+                peptide="TPR",
+                structure_confidence=0.95,
+                iptm=0.90,
+            ),
+            _decoy_run(
+                "ls_tcr_on_decoy_viral_pmhc",
+                target_candidate_id="candidate:missing",
+                target_pmhc_label="InfluenzaA",
+                peptide="GIL",
+                structure_confidence=0.99,
+                iptm=0.99,
+                download_status="missing_run_dir",
+            ),
+            _decoy_run(
+                "viral_tcr_on_decoy_ls_pmhc",
+                target_candidate_id="candidate:other-c",
+                target_pmhc_label="MSH3",
+                peptide="FLL",
+                structure_confidence=0.81,
+                iptm=0.82,
+            ),
+        ]
+    )
+
+    null = build_boltz_decoy_null(_cross_dock_summary(), decoys)
+
+    assert list(null.columns) == list(STRUCTURE_DECOY_NULL_COLUMNS)
+    assert null["decoy_kind"].tolist() == [
+        "ls_tcr_on_decoy_viral_pmhc",
+        "viral_tcr_on_decoy_ls_pmhc",
+    ]
+
+    ls_row = null.iloc[0]
+    assert ls_row["candidate_id"] == "candidate"
+    assert ls_row["observed_structure_context"] == "ls_tcr_on_viral_pmhc"
+    assert ls_row["observed_model_input_id"] == "candidate_ls_on_viral"
+    assert ls_row["observed_iptm"] == 0.8
+    assert ls_row["decoy_iptm_median"] == 0.8
+    assert ls_row["observed_iptm_minus_decoy_median"] == 0
+    assert ls_row["iptm_decoys_ge_observed"] == 1
+    assert ls_row["empirical_iptm_p_ge"] == pytest.approx(2 / 3)
+    assert ls_row["observed_iptm_decoy_percentile"] == 0.5
+    assert ls_row["decoy_count"] == 3
+    assert ls_row["completed_decoy_count"] == 2
+    assert ls_row["decoy_target_candidate_count"] == 3
+    assert ls_row["decoy_target_pmhc_labels"] == "SARS-CoV-2;CMV;InfluenzaA"
+    assert ls_row["decoy_peptides"] == "LLY;TPR"
+
+
+def test_build_boltz_decoy_null_returns_empty_schema_without_decoys() -> None:
+    null = build_boltz_decoy_null(_cross_dock_summary(), pd.DataFrame())
+
+    assert null.empty
+    assert list(null.columns) == list(STRUCTURE_DECOY_NULL_COLUMNS)
+
+
 def test_plot_native_cross_dock_contact_grid_writes_png(tmp_path: Path) -> None:
     native_ls = tmp_path / "native_ls.cif"
     native_viral = tmp_path / "native_viral.cif"
@@ -329,6 +402,68 @@ def _cross_dock_run_summary(ls_on_viral: Path, viral_on_ls: Path) -> pd.DataFram
             ),
         ]
     )
+
+
+def _cross_dock_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "candidate_id": "candidate",
+                "structure_context": "ls_tcr_on_viral_pmhc",
+                "model_input_id": "candidate_ls_on_viral",
+                "structure_confidence": 0.85,
+                "iptm": 0.8,
+                "cdr3b_peptide_position_jaccard_to_native_source": 0.6,
+            },
+            {
+                "candidate_id": "candidate",
+                "structure_context": "viral_tcr_on_ls_pmhc",
+                "model_input_id": "candidate_viral_on_ls",
+                "structure_confidence": 0.86,
+                "iptm": 0.83,
+                "cdr3b_peptide_position_jaccard_to_native_source": 0.7,
+            },
+        ]
+    )
+
+
+def _decoy_run(
+    decoy_kind: str,
+    target_candidate_id: str,
+    target_pmhc_label: str,
+    peptide: str,
+    structure_confidence: float,
+    iptm: float,
+    download_status: str = "downloaded",
+) -> dict[str, object]:
+    target_context = (
+        "viral" if decoy_kind == "ls_tcr_on_decoy_viral_pmhc" else "ls"
+    )
+    return {
+        "selection_rank": 1,
+        "decoy_kind": decoy_kind,
+        "source_candidate_id": "candidate",
+        "target_pmhc_candidate_id": target_candidate_id,
+        "source_tcr_context": (
+            "ls" if decoy_kind == "ls_tcr_on_decoy_viral_pmhc" else "viral"
+        ),
+        "target_pmhc_context": target_context,
+        "source_candidate_tier": "exact_vj_reuse",
+        "source_triage_score": 12,
+        "ls_clone_id": "clone",
+        "ls_epitope": "RNF43-3",
+        "viral_antigen_species": "YFV",
+        "source_tcr_label": "RNF43-3",
+        "target_pmhc_label": target_pmhc_label,
+        "peptide": peptide,
+        "hla": "HLA-A*02:01",
+        "model_input_id": f"candidate_{decoy_kind}_{target_candidate_id}",
+        "download_status": download_status,
+        "boltz_status": "succeeded",
+        "predicted_cif": "prediction.cif" if download_status == "downloaded" else "",
+        "structure_confidence": structure_confidence,
+        "iptm": iptm,
+    }
 
 
 def _run(

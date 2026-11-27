@@ -423,6 +423,18 @@ python scripts/build_ls_viral_boltz_decoy_run_summary.py
 This writes `results/tables/ls_viral_boltz_decoy_run_summary.tsv`, retaining
 the decoy source and target metadata next to each Boltz score.
 
+## LS-vs-viral Boltz decoy null
+
+Compare observed LS/viral cross-docks with matched wrong-pMHC Boltz decoys:
+
+```bash
+python scripts/build_ls_viral_boltz_decoy_null.py
+```
+
+This writes `results/tables/ls_viral_boltz_decoy_null.tsv` with the observed
+cross-dock score, matched decoy score range, and empirical decoy tail count per
+source TCR.
+
 ## LS-vs-viral Boltz run summary
 
 Summarize completed Boltz downloads back onto the first-batch manifest:
