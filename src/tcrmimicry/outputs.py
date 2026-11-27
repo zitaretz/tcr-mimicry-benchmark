@@ -235,6 +235,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_decoy_null",
+        Path("results/tables/ls_viral_boltz_decoy_null.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_boltz_rnf43_yfv_report",
         Path("results/reports/ls_viral_boltz_rnf43_yfv_report.md"),
         "text",
