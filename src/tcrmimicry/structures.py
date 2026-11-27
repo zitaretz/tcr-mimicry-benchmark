@@ -729,6 +729,124 @@ def save_structure_contact_footprint(
     return out
 
 
+def plot_boltz_decoy_null(decoy_null: pd.DataFrame) -> Figure:
+    """Plot observed cross-dock ipTM against matched wrong-pMHC decoys."""
+    _use_matplotlib_agg()
+
+    if decoy_null.empty:
+        raise ValueError("Cannot plot an empty Boltz decoy-null table")
+
+    plot_df = decoy_null.sort_values(
+        ["selection_rank", "decoy_kind"],
+        ascending=[False, False],
+    ).reset_index(drop=True)
+    labels = [_decoy_null_label(row) for row in plot_df.to_dict("records")]
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure_height = max(5.5, 0.38 * len(plot_df) + 1.8)
+    figure, axis = plt.subplots(figsize=(8.6, figure_height), layout="constrained")
+    y_positions = np.arange(len(plot_df))
+
+    axis.hlines(
+        y_positions,
+        plot_df["decoy_iptm_min"].astype(float),
+        plot_df["decoy_iptm_max"].astype(float),
+        color="#a6a6a6",
+        linewidth=2.4,
+        alpha=0.9,
+        label="wrong-pMHC decoy range",
+    )
+    axis.scatter(
+        plot_df["decoy_iptm_median"].astype(float),
+        y_positions,
+        s=36,
+        color="#737373",
+        zorder=3,
+        label="wrong-pMHC median",
+    )
+
+    observed = plot_df.loc[plot_df["observed_cross_dock_completed"].map(_bool)]
+    if not observed.empty:
+        observed_y = observed.index.to_numpy()
+        axis.scatter(
+            observed["observed_iptm"].astype(float),
+            observed_y,
+            s=58,
+            marker="D",
+            color=[
+                _decoy_null_observed_color(row)
+                for row in observed.to_dict("records")
+            ],
+            edgecolor="white",
+            linewidth=0.7,
+            zorder=4,
+            label="observed LS/viral cross-dock",
+        )
+
+    axis.set_yticks(y_positions, labels=labels)
+    axis.set_xlabel("Boltz ipTM")
+    axis.set_title(
+        "Observed cross-docks versus matched wrong-pMHC decoys",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="x", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    min_x = float(plot_df["decoy_iptm_min"].min())
+    observed_max = pd.to_numeric(
+        plot_df["observed_iptm"],
+        errors="coerce",
+    ).max()
+    max_x = float(max(plot_df["decoy_iptm_max"].max(), observed_max))
+    axis.set_xlim(max(0, min_x - 0.03), min(1.0, max_x + 0.03))
+
+    axis.legend(
+        handles=[
+            Line2D([0], [0], color="#a6a6a6", linewidth=2.4, label="decoy min-max"),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor="#737373",
+                markeredgecolor="#737373",
+                label="decoy median",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                linestyle="",
+                markerfacecolor="#238b45",
+                markeredgecolor="white",
+                label="observed beats decoys",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                linestyle="",
+                markerfacecolor="#cb181d",
+                markeredgecolor="white",
+                label="decoy >= observed",
+            ),
+        ],
+        loc="upper left",
+        bbox_to_anchor=(0, -0.08),
+        frameon=False,
+        ncol=2,
+        fontsize=8,
+    )
+
+    return figure
+
+
 def plot_native_cross_dock_contact_grid(
     geometry: pd.DataFrame,
     contacts: pd.DataFrame,
@@ -804,6 +922,17 @@ def save_native_cross_dock_contact_grid(
     dpi: int = 180,
 ) -> Path:
     """Save a native/cross-dock CDR3-to-peptide contact grid."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight")
+    return out
+
+
+def save_boltz_decoy_null_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save a Boltz decoy-null score figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight")
     return out
@@ -1466,6 +1595,34 @@ def _completed_structure_run(row: dict[str, object]) -> bool:
         and row.get("boltz_status") == "succeeded"
         and bool(row.get("predicted_cif"))
     )
+
+
+def _decoy_null_label(row: dict[str, object]) -> str:
+    source = str(row["source_tcr_label"])
+    target = (
+        "viral pMHC"
+        if row["target_pmhc_context"] == "viral"
+        else f"{row['ls_epitope']} pMHC"
+    )
+    return f"{int(row['selection_rank'])}. {source} TCR -> {target}"
+
+
+def _decoy_null_observed_color(row: dict[str, object]) -> str:
+    if not _bool(row.get("observed_cross_dock_completed")):
+        return "#bdbdbd"
+    if int(row.get("iptm_decoys_ge_observed", 0)) == 0:
+        return "#238b45"
+
+    return "#cb181d"
+
+
+def _bool(value: object) -> bool:
+    if pd.isna(value):
+        return False
+    if isinstance(value, bool):
+        return value
+
+    return str(value).strip().lower() in {"1", "true", "yes"}
 
 
 def _boltz_decoy_null_row(

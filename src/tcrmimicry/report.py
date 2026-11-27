@@ -492,6 +492,49 @@ def render_boltz_atlas_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_boltz_decoy_null_markdown(decoy_null: pd.DataFrame) -> str:
+    """Render a compact observed-vs-decoy Boltz null report."""
+    lines = [
+        "# LS-vs-viral Boltz decoy null",
+        "",
+    ]
+    if decoy_null.empty:
+        lines.append("No Boltz decoy-null rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    completed = decoy_null.loc[decoy_null["observed_cross_dock_completed"].map(_bool)]
+    beat_all = completed.loc[completed["iptm_decoys_ge_observed"].eq(0)]
+    decoy_count = int(decoy_null["completed_decoy_count"].sum())
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Completed wrong-pMHC decoys: {decoy_count}",
+            f"- Source-TCR decoy groups: {len(decoy_null)}",
+            f"- Groups with an observed LS/viral cross-dock: {len(completed)}",
+            f"- Observed cross-docks beating every matched decoy by ipTM: {len(beat_all)}",
+            "",
+            "![Boltz decoy null](../figures/ls_viral_boltz_decoy_null.png)",
+            "",
+            "## Observed cross-docks",
+            "",
+            "| Rank | Cross-dock | Observed ipTM | Decoy median | Decoy max | Decoys >= observed | Empirical p>= |",
+            "| ---: | --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+    for row in completed.to_dict("records"):
+        lines.append(_boltz_decoy_null_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "The empirical p>= value is an add-one tail count over this small matched wrong-pMHC set, so the first-batch decoys are a calibration check rather than a powered statistical test.",
+        ]
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_clinical_overlap_markdown(
     candidate_clinical_overlap: pd.DataFrame,
     clinical_clone_summary: pd.DataFrame,
@@ -1162,6 +1205,22 @@ def _format_float(value: object, digits: int = 3) -> str:
         return ""
 
     return f"{float(value):.{digits}f}"
+
+
+def _boltz_decoy_null_markdown_row(row: dict[str, object]) -> str:
+    cross_dock = (
+        f"{row['source_tcr_label']} TCR on "
+        f"{'viral' if row['target_pmhc_context'] == 'viral' else row['ls_epitope']} pMHC"
+    )
+    return (
+        f"| {int(row['selection_rank'])} "
+        f"| {_markdown_cell(cross_dock)} "
+        f"| {_format_float(row['observed_iptm'])} "
+        f"| {_format_float(row['decoy_iptm_median'])} "
+        f"| {_format_float(row['decoy_iptm_max'])} "
+        f"| {int(row['iptm_decoys_ge_observed'])}/{int(row['completed_decoy_count'])} "
+        f"| {_format_float(row['empirical_iptm_p_ge'])} |"
+    )
 
 
 def _count_bool(df: pd.DataFrame, column: str) -> int:
