@@ -29,6 +29,7 @@ from tcrmimicry.report import (
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     render_structure_decoy_clinical_markdown,
+    render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
     select_top_neighbors,
@@ -338,6 +339,68 @@ def test_render_structure_decoy_clinical_markdown_returns_empty_message() -> Non
     markdown = render_structure_decoy_clinical_markdown(pd.DataFrame())
 
     assert "No Boltz decoy clinical-context rows are available yet." in markdown
+
+
+def test_render_structure_decoy_clone_clinical_markdown_summarizes_context() -> None:
+    markdown = render_structure_decoy_clone_clinical_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+                    "best_decoy_viral_antigen_species": "YFV",
+                    "best_decoy_viral_epitope": "LLWNGPMAV",
+                    "boltz_decoy_signal": "all_observed_beat_decoys",
+                    "candidate_count": 1,
+                    "decoy_candidate_count": 1,
+                    "observed_decoy_candidate_count": 1,
+                    "survivor_blood_count": 0,
+                    "previvor_blood_count": 1,
+                    "tumor_adca_count": 1,
+                    "premalignant_ta_count": 0,
+                    "mmrd_crc_associated": True,
+                    "is_public": False,
+                },
+                {
+                    "ls_clone_id": "duzagac_2026:MSH3_C1",
+                    "best_decoy_viral_antigen_species": "",
+                    "best_decoy_viral_epitope": "",
+                    "boltz_decoy_signal": "not_tested",
+                    "candidate_count": 1,
+                    "decoy_candidate_count": 0,
+                    "observed_decoy_candidate_count": 0,
+                    "survivor_blood_count": 1,
+                    "previvor_blood_count": 0,
+                    "tumor_adca_count": 0,
+                    "premalignant_ta_count": 1,
+                    "mmrd_crc_associated": False,
+                    "is_public": True,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith(
+        "# Clone-level Boltz decoy specificity with LS clinical context"
+    )
+    assert "- LS clones in this view: 2" in markdown
+    assert "- Clones with Boltz-observed LS/viral cross-docks: 1" in markdown
+    assert (
+        "- Clones with at least one observed candidate beating every matched decoy: 1"
+        in markdown
+    )
+    assert "- Survivor/previvor blood observations across these clones: 2" in markdown
+    assert "- Tumor/TA observations across these clones: 2" in markdown
+    assert "![Clone-level Boltz decoy clinical context]" in markdown
+    assert (
+        "| RNF43-3_C5 | YFV LLWNGPMAV | any observed beats decoys | "
+        "S 0; P 1; ADCA 1; TA 0 | 1/1 | yes | no |"
+    ) in markdown
+
+
+def test_render_structure_decoy_clone_clinical_markdown_returns_empty_message() -> None:
+    markdown = render_structure_decoy_clone_clinical_markdown(pd.DataFrame())
+
+    assert "No clone-level Boltz decoy clinical rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

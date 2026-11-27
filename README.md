@@ -535,6 +535,16 @@ This writes `results/tables/ls_viral_boltz_decoy_clinical_context.tsv`,
 `results/figures/ls_viral_boltz_decoy_clinical_context.png`, and
 `results/reports/ls_viral_boltz_decoy_clinical_context.md`.
 
+Collapse those Boltz decoy-null calls to one row per LS clone:
+
+```bash
+python scripts/build_ls_viral_boltz_decoy_clone_clinical_report.py
+```
+
+This writes `results/tables/ls_viral_boltz_decoy_clone_clinical_context.tsv`,
+`results/figures/ls_viral_boltz_decoy_clone_clinical_context.png`, and
+`results/reports/ls_viral_boltz_decoy_clone_clinical_context.md`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

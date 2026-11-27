@@ -46,6 +46,9 @@ MODEL_INPUT_FIGURE_OUTPUTS = {
 }
 
 STRUCTURE_DECOY_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clinical_context.png"
+STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = (
+    "ls_viral_boltz_decoy_clone_clinical_context.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -53,6 +56,13 @@ TIER_COLORS = {
     "medium": "#756bb1",
     "low": "#969696",
     "deprioritize_public_cmv": "#e6550d",
+}
+
+DECOY_SIGNAL_ORDER = {
+    "all_observed_beat_decoys": 0,
+    "some_observed_decoy_ge": 1,
+    "decoys_only": 2,
+    "not_tested": 3,
 }
 
 Color = Union[str, list[str]]
@@ -755,12 +765,228 @@ def plot_structure_decoy_clinical_context(context: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_structure_decoy_clone_clinical_context(context: pd.DataFrame) -> Figure:
+    """Plot Boltz decoy-null calls once per LS clone."""
+    if context.empty:
+        raise ValueError("Cannot plot an empty Boltz decoy clone clinical table.")
+
+    plot_df = context.copy()
+    plot_df["_decoy_signal_order"] = (
+        plot_df["boltz_decoy_signal"].map(DECOY_SIGNAL_ORDER).fillna(99)
+    )
+    plot_df["_best_decoy_rank"] = pd.to_numeric(
+        plot_df["best_decoy_candidate_rank"],
+        errors="coerce",
+    ).fillna(999)
+    plot_df["_best_candidate_rank"] = pd.to_numeric(
+        plot_df["best_candidate_rank"],
+        errors="coerce",
+    ).fillna(999)
+    plot_df = plot_df.sort_values(
+        [
+            "_decoy_signal_order",
+            "_best_decoy_rank",
+            "_best_candidate_rank",
+            "ls_clone_id",
+        ]
+    )
+
+    count_columns = (
+        ("survivor_blood_count", "Survivor\nblood"),
+        ("previvor_blood_count", "Previvor\nblood"),
+        ("tumor_adca_count", "Tumor\nADCA"),
+        ("premalignant_ta_count", "Premalignant\nTA"),
+    )
+    bool_columns = (
+        ("has_exact_cdr3b_reuse", "Exact\nviral"),
+        ("mmrd_crc_associated", "MMRd\nCRC"),
+        ("is_public", "Public"),
+    )
+    labels = [
+        _structure_decoy_clone_label(row)
+        for row in plot_df.to_dict("records")
+    ]
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure_height = max(4.8, 0.52 * len(plot_df) + 1.9)
+    figure, axis = plt.subplots(figsize=(10.2, figure_height), layout="constrained")
+    y_positions = range(len(plot_df))
+
+    for y_position, row in zip(y_positions, plot_df.to_dict("records")):
+        signal = row["boltz_decoy_signal"]
+        decoy_candidates = int(row["decoy_candidate_count"])
+        observed = int(row["observed_decoy_candidate_count"])
+        score = (
+            f"{int(row['beat_all_decoy_candidate_count'])}/{observed}"
+            if observed
+            else "-" if decoy_candidates else ""
+        )
+        axis.scatter(
+            0,
+            y_position,
+            s=245,
+            marker="s",
+            color=_structure_decoy_signal_color(signal),
+            edgecolor="white" if decoy_candidates else "#bdbdbd",
+            linewidth=0.8,
+            zorder=3,
+        )
+        axis.text(
+            0,
+            y_position,
+            score,
+            ha="center",
+            va="center",
+            color="white" if observed else "#525252",
+            fontsize=7.5,
+            fontweight="bold",
+            zorder=4,
+        )
+
+        for x_position, (column, _) in enumerate(count_columns, start=1):
+            count = int(row[column])
+            if count == 0:
+                axis.scatter(
+                    x_position,
+                    y_position,
+                    s=18,
+                    color="#d9d9d9",
+                    zorder=2,
+                )
+                continue
+
+            axis.scatter(
+                x_position,
+                y_position,
+                s=85 + count * 28,
+                color="#2c7fb8",
+                alpha=0.88,
+                edgecolor="white",
+                linewidth=0.7,
+                zorder=3,
+            )
+            axis.text(
+                x_position,
+                y_position,
+                str(count),
+                ha="center",
+                va="center",
+                color="white",
+                fontsize=8,
+                fontweight="bold",
+                zorder=4,
+            )
+
+        bool_start = 1 + len(count_columns)
+        for offset, (column, _) in enumerate(bool_columns, start=bool_start):
+            if _truthy(row[column]):
+                axis.scatter(
+                    offset,
+                    y_position,
+                    s=95,
+                    marker="D",
+                    color="#756bb1",
+                    edgecolor="white",
+                    linewidth=0.7,
+                    zorder=3,
+                )
+            else:
+                axis.scatter(offset, y_position, s=18, color="#d9d9d9", zorder=2)
+
+    axis.set_yticks(list(y_positions), labels=labels)
+    axis.set_xticks(
+        range(1 + len(count_columns) + len(bool_columns)),
+        labels=[
+            "Boltz\nnull",
+            *[label for _, label in count_columns],
+            *[label for _, label in bool_columns],
+        ],
+    )
+    axis.invert_yaxis()
+    axis.tick_params(axis="x", length=0)
+    axis.tick_params(axis="y", length=0)
+    axis.set_xlim(-0.6, len(count_columns) + len(bool_columns) + 0.6)
+    axis.set_title(
+        "Clone-level Boltz decoy specificity with LS clinical context",
+        pad=12,
+        weight="bold",
+    )
+
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    axis.grid(axis="x", alpha=0.15, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        handles=[
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#238b45",
+                markeredgecolor="white",
+                label="any observed candidate beats decoys",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#cb181d",
+                markeredgecolor="white",
+                label="observed candidate has decoy >= observed",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#bdbdbd",
+                markeredgecolor="white",
+                label="decoys only",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="s",
+                linestyle="",
+                markerfacecolor="#f0f0f0",
+                markeredgecolor="#bdbdbd",
+                label="not tested",
+            ),
+        ],
+        loc="upper left",
+        bbox_to_anchor=(0, -0.07),
+        frameon=False,
+        ncol=2,
+        fontsize=8,
+    )
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
     dpi: int = 180,
 ) -> Path:
     """Save the Boltz decoy clinical-context figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_structure_decoy_clone_clinical_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the clone-level Boltz decoy clinical-context figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
@@ -806,11 +1032,28 @@ def _structure_clinical_label(row: dict[str, object]) -> str:
     )
 
 
+def _structure_decoy_clone_label(row: dict[str, object]) -> str:
+    clone = _clone_label(row["ls_clone_id"])
+    if str(row["best_decoy_viral_antigen_species"]):
+        best = (
+            f"{row['best_decoy_viral_antigen_species']} "
+            f"{row['best_decoy_viral_epitope']}"
+        )
+    else:
+        best = (
+            f"{row['best_viral_antigen_species']} "
+            f"{row['best_viral_epitope']}"
+        )
+
+    return f"{clone}\n{row['ls_epitope']} -> {best}"
+
+
 def _structure_decoy_signal_color(signal: object) -> str:
     return {
         "all_observed_beat_decoys": "#238b45",
         "some_observed_decoy_ge": "#cb181d",
         "decoys_only": "#bdbdbd",
+        "not_tested": "#f0f0f0",
     }.get(str(signal), "#bdbdbd")
 
 

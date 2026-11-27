@@ -7,11 +7,13 @@ from tcrmimicry.clinical import (
     CLINICAL_GROUP_SUMMARY_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
+    STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
+    build_structure_decoy_clone_clinical_context,
     summarize_clinical_groups,
 )
 
@@ -177,6 +179,66 @@ def test_build_structure_decoy_clinical_context_returns_empty_schema() -> None:
 
     assert context.empty
     assert list(context.columns) == list(STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+
+def test_build_structure_decoy_clone_clinical_context_deduplicates_clones() -> None:
+    clone_summary = build_clinical_clone_summary(
+        validated_tcrs=_validated_tcrs(),
+        candidate_shortlist=_candidate_shortlist(),
+    )
+    decoy_context = build_structure_decoy_clinical_context(
+        structure_clinical_context=build_structure_clinical_context(
+            candidate_clinical_overlap=build_candidate_clinical_overlap(
+                _candidate_shortlist(),
+                _validated_tcrs(),
+            ),
+            pair_geometry=_pair_geometry(),
+            contact_overlap=_contact_overlap(),
+            cross_dock_contact_summary=_cross_dock_contact_summary(),
+        ),
+        boltz_decoy_null=_boltz_decoy_null(),
+    )
+
+    context = build_structure_decoy_clone_clinical_context(
+        clinical_clone_summary=clone_summary,
+        structure_decoy_clinical_context=decoy_context,
+    )
+
+    assert list(context.columns) == list(
+        STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS
+    )
+    assert context["ls_clone_id"].tolist() == [
+        "duzagac_2026:RNF43-3_C5",
+        "duzagac_2026:TGFBR2-4_C2",
+        "duzagac_2026:MSH3_C1",
+    ]
+
+    exact = context.iloc[0]
+    assert exact["boltz_decoy_signal"] == "some_observed_decoy_ge"
+    assert exact["best_decoy_viral_antigen_species"] == "YFV"
+    assert exact["decoy_candidate_count"] == 1
+    assert exact["observed_decoy_candidate_count"] == 1
+    assert exact["beat_all_decoy_candidate_count"] == 0
+    assert exact["observed_decoy_group_count"] == 2
+    assert exact["completed_decoy_count"] == 3
+
+    untested = context.iloc[2]
+    assert untested["boltz_decoy_signal"] == "not_tested"
+    assert untested["best_decoy_viral_antigen_species"] == ""
+    assert untested["decoy_candidate_count"] == 0
+    assert untested["survivor_blood_count"] == 2
+
+
+def test_build_structure_decoy_clone_clinical_context_returns_empty_schema() -> None:
+    context = build_structure_decoy_clone_clinical_context(
+        clinical_clone_summary=pd.DataFrame(),
+        structure_decoy_clinical_context=pd.DataFrame(),
+    )
+
+    assert context.empty
+    assert list(context.columns) == list(
+        STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS
+    )
 
 
 def _candidate_shortlist() -> pd.DataFrame:
