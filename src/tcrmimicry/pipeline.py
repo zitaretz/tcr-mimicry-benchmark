@@ -182,6 +182,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_cross_dock_run_summary.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_decoy_run_summary",
+        description="Summarize downloaded Boltz wrong-pMHC decoy runs",
+        script="scripts/build_ls_viral_boltz_decoy_run_summary.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_boltz_pair_overlay",
         description="Compare downloaded LS-vs-viral Boltz structures",
         script="scripts/build_ls_viral_boltz_pair_overlay.py",

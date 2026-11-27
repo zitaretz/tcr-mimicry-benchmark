@@ -7,6 +7,7 @@ import pytest
 from tcrmimicry.modeling import (
     BOLTZ_CROSS_DOCK_BATCH_COLUMNS,
     BOLTZ_DECOY_BATCH_COLUMNS,
+    BOLTZ_DECOY_RUN_SUMMARY_COLUMNS,
     BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS,
     BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
@@ -24,6 +25,7 @@ from tcrmimicry.modeling import (
     boltz_structure_payload,
     build_boltz_cross_dock_batch,
     build_boltz_decoy_batch,
+    build_boltz_decoy_run_summary,
     build_boltz_decoy_submit_batch,
     build_boltz_run_summary,
     build_boltz_structure_batch,
@@ -814,6 +816,44 @@ def test_build_boltz_run_summary_returns_empty_schema_without_rows(
 
     assert summary.empty
     assert list(summary.columns) == list(BOLTZ_RUN_SUMMARY_COLUMNS)
+
+
+def test_build_boltz_decoy_run_summary_keeps_decoy_metadata(
+    tmp_path: Path,
+) -> None:
+    decoys = build_boltz_decoy_submit_batch(
+        build_boltz_decoy_batch(
+            _decoy_ready_pairs(),
+            _decoy_model_inputs(),
+            max_decoys_per_source=2,
+        )
+    )
+    _write_boltz_run(tmp_path, decoys.iloc[0]["boltz_run_name"])
+
+    summary = build_boltz_decoy_run_summary(decoys, tmp_path)
+
+    assert list(summary.columns) == list(BOLTZ_DECOY_RUN_SUMMARY_COLUMNS)
+    assert summary["submit_rank"].tolist() == [1, 2, 3]
+
+    completed = summary.iloc[0]
+    assert completed["decoy_rank"] == 1
+    assert completed["decoy_kind"] == "ls_tcr_on_decoy_viral_pmhc"
+    assert completed["source_candidate_id"] == "candidate:source"
+    assert completed["target_pmhc_candidate_id"] == "candidate:other"
+    assert completed["download_status"] == "downloaded"
+    assert completed["iptm"] == 0.94
+
+    missing = summary.iloc[1]
+    assert missing["download_status"] == "missing_run_dir"
+
+
+def test_build_boltz_decoy_run_summary_returns_empty_schema_without_rows(
+    tmp_path: Path,
+) -> None:
+    summary = build_boltz_decoy_run_summary(pd.DataFrame(), tmp_path)
+
+    assert summary.empty
+    assert list(summary.columns) == list(BOLTZ_DECOY_RUN_SUMMARY_COLUMNS)
 
 
 def test_build_structure_model_inputs_returns_empty_schema_without_rows() -> None:

@@ -239,6 +239,29 @@ BOLTZ_RUN_SUMMARY_COLUMNS = (
     "pae_npz",
 )
 
+BOLTZ_DECOY_RUN_SUMMARY_PREFIX_COLUMNS = (
+    "submit_rank",
+    "decoy_rank",
+    "decoy_kind",
+    "source_candidate_id",
+    "target_pmhc_candidate_id",
+    "source_tcr_context",
+    "target_pmhc_context",
+    "source_tcr_model_input_id",
+    "target_pmhc_model_input_id",
+    "source_candidate_tier",
+    "source_triage_score",
+    "target_candidate_tier",
+    "target_triage_score",
+    "source_tcr_label",
+    "target_pmhc_label",
+)
+
+BOLTZ_DECOY_RUN_SUMMARY_COLUMNS = (
+    *BOLTZ_DECOY_RUN_SUMMARY_PREFIX_COLUMNS,
+    *BOLTZ_RUN_SUMMARY_COLUMNS,
+)
+
 BOLTZ_METRIC_COLUMNS = (
     "structure_confidence",
     "ptm",
@@ -906,6 +929,33 @@ def build_boltz_run_summary(
         .assign(_context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER))
         .sort_values(["selection_rank", "_context_order"])
         .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_boltz_decoy_run_summary(
+    decoy_submit_batch: pd.DataFrame,
+    experiments_dir: Path,
+) -> pd.DataFrame:
+    """Summarize downloaded Boltz runs with matched wrong-pMHC metadata."""
+    if decoy_submit_batch.empty:
+        return pd.DataFrame(columns=BOLTZ_DECOY_RUN_SUMMARY_COLUMNS)
+
+    rows = []
+    for row in decoy_submit_batch.to_dict("records"):
+        rows.append(
+            {
+                **{
+                    column: row[column]
+                    for column in BOLTZ_DECOY_RUN_SUMMARY_PREFIX_COLUMNS
+                },
+                **_boltz_run_summary_row(row, Path(experiments_dir)),
+            }
+        )
+
+    return (
+        pd.DataFrame(rows, columns=BOLTZ_DECOY_RUN_SUMMARY_COLUMNS)
+        .sort_values("submit_rank")
         .reset_index(drop=True)
     )
 
