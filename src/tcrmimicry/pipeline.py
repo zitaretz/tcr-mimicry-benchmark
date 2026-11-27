@@ -92,6 +92,16 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_clinical_overlap.py",
     ),
     PipelineStep(
+        key="build_ls_viral_clinical_report",
+        description="Render the LS-vs-viral clinical overlap report",
+        script="scripts/build_ls_viral_clinical_report.py",
+    ),
+    PipelineStep(
+        key="build_ls_viral_clinical_figures",
+        description="Plot LS-vs-viral clinical overlap tables",
+        script="scripts/build_ls_viral_clinical_figures.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_readiness",
         description="Check LS-vs-viral candidate structure readiness",
         script="scripts/build_ls_viral_structure_readiness.py",
