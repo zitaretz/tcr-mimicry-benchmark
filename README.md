@@ -388,6 +388,19 @@ This writes `results/tables/ls_viral_boltz_cross_dock_batch.tsv` and ready
 Boltz JSON files under
 `results/model_inputs/ls_viral_tcr_pmhc/boltz_cross_dock/`.
 
+## LS-vs-viral Boltz decoy batch
+
+Build same-HLA wrong-pMHC Boltz payloads for the ready LS-vs-viral model
+pairs:
+
+```bash
+python scripts/build_ls_viral_boltz_decoy_batch.py
+```
+
+This writes `results/tables/ls_viral_boltz_decoy_batch.tsv` and ready
+decoy Boltz JSON files under
+`results/model_inputs/ls_viral_tcr_pmhc/boltz_decoys/`.
+
 ## LS-vs-viral Boltz run summary
 
 Summarize completed Boltz downloads back onto the first-batch manifest:

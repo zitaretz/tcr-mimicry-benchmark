@@ -6,6 +6,7 @@ import pytest
 
 from tcrmimicry.modeling import (
     BOLTZ_CROSS_DOCK_BATCH_COLUMNS,
+    BOLTZ_DECOY_BATCH_COLUMNS,
     BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
@@ -21,6 +22,7 @@ from tcrmimicry.modeling import (
     alphafold3_model_input,
     boltz_structure_payload,
     build_boltz_cross_dock_batch,
+    build_boltz_decoy_batch,
     build_boltz_run_summary,
     build_boltz_structure_batch,
     build_structure_model_inputs,
@@ -667,6 +669,55 @@ def test_build_boltz_cross_dock_batch_swaps_tcrs_and_pmhcs() -> None:
     )
 
 
+def test_build_boltz_decoy_batch_selects_same_hla_wrong_peptides() -> None:
+    batch = build_boltz_decoy_batch(
+        _decoy_ready_pairs(),
+        _decoy_model_inputs(),
+        max_decoys_per_source=2,
+    )
+
+    assert list(batch.columns) == list(BOLTZ_DECOY_BATCH_COLUMNS)
+    assert batch["decoy_kind"].tolist() == [
+        "ls_tcr_on_decoy_viral_pmhc",
+        "ls_tcr_on_decoy_viral_pmhc",
+        "viral_tcr_on_decoy_ls_pmhc",
+    ]
+    assert batch["decoy_rank"].tolist() == [1, 2, 1]
+    assert batch["source_tcr_model_input_id"].tolist() == [
+        "source_ls",
+        "source_ls",
+        "source_viral",
+    ]
+    assert batch["target_pmhc_model_input_id"].tolist() == [
+        "other_viral",
+        "third_viral",
+        "other_ls",
+    ]
+    assert batch["peptide"].tolist() == [
+        "BBBBBBBBB",
+        "CCCCCCCCC",
+        "EEEEEEEEE",
+    ]
+    assert batch["hla"].unique().tolist() == ["HLA-A*02:01"]
+    assert batch["boltz_json"].str.startswith("boltz_decoys/").all()
+
+
+def test_build_boltz_decoy_batch_returns_empty_schema_without_rows() -> None:
+    batch = build_boltz_decoy_batch(pd.DataFrame(), pd.DataFrame())
+
+    assert batch.empty
+    assert list(batch.columns) == list(BOLTZ_DECOY_BATCH_COLUMNS)
+
+
+def test_build_boltz_decoy_batch_rejects_invalid_limits() -> None:
+    with pytest.raises(ValueError, match="max_decoys_per_source"):
+        build_boltz_decoy_batch(
+            _decoy_ready_pairs(),
+            _decoy_model_inputs(),
+            max_decoys_per_source=0,
+        )
+
+
 def test_build_boltz_run_summary_reads_downloaded_metrics(tmp_path: Path) -> None:
     model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
     batch = build_boltz_structure_batch(
@@ -796,6 +847,120 @@ def _candidate(
         "viral_trbv": "TRBV9",
         "viral_trbj": "TRBJ2-7",
         "same_hla": same_hla,
+    }
+
+
+def _decoy_ready_pairs() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "selection_rank": 1,
+                "candidate_id": "candidate:source",
+                "candidate_tier": "medium",
+                "triage_score": 12,
+                "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+                "ls_epitope": "RNF43-3",
+                "viral_antigen_species": "YFV",
+                "ls_model_input_id": "source_ls",
+                "viral_model_input_id": "source_viral",
+            }
+        ]
+    )
+
+
+def _decoy_model_inputs() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _decoy_model_input(
+                "source_ls",
+                "candidate:source",
+                target_context="ls",
+                target_label="RNF43-3",
+                peptide="AAAAAAAAA",
+                triage_score=12,
+            ),
+            _decoy_model_input(
+                "source_viral",
+                "candidate:source",
+                target_context="viral",
+                target_label="YFV",
+                peptide="VVVVVVVVV",
+                triage_score=12,
+            ),
+            _decoy_model_input(
+                "other_viral",
+                "candidate:other",
+                target_context="viral",
+                target_label="SARS-CoV-2",
+                peptide="BBBBBBBBB",
+                triage_score=11,
+            ),
+            _decoy_model_input(
+                "third_viral",
+                "candidate:third",
+                target_context="viral",
+                target_label="CMV",
+                peptide="CCCCCCCCC",
+                triage_score=6,
+            ),
+            _decoy_model_input(
+                "true_peptide_viral",
+                "candidate:true-peptide",
+                target_context="viral",
+                target_label="YFV",
+                peptide="VVVVVVVVV",
+                triage_score=99,
+            ),
+            _decoy_model_input(
+                "wrong_hla_viral",
+                "candidate:wrong-hla",
+                target_context="viral",
+                target_label="EBV",
+                peptide="DDDDDDDDD",
+                hla="HLA-B*07:02",
+                triage_score=99,
+            ),
+            _decoy_model_input(
+                "other_ls",
+                "candidate:other-ls",
+                target_context="ls",
+                target_label="MSH3",
+                peptide="EEEEEEEEE",
+                triage_score=5,
+            ),
+        ]
+    )
+
+
+def _decoy_model_input(
+    model_input_id: str,
+    candidate_id: str,
+    target_context: str,
+    target_label: str,
+    peptide: str,
+    triage_score: int,
+    hla: str = "HLA-A*02:01",
+) -> dict[str, object]:
+    return {
+        "model_input_id": model_input_id,
+        "candidate_id": candidate_id,
+        "target_context": target_context,
+        "candidate_tier": "medium",
+        "triage_score": triage_score,
+        "target_label": target_label,
+        "peptide": peptide,
+        "hla": hla,
+        "cdr3a": f"CAV{model_input_id}",
+        "trav": "TRAV17",
+        "traj": "TRAJ45",
+        "cdr3b": f"CAS{model_input_id}",
+        "trbv": "TRBV9",
+        "trbj": "TRBJ2-7",
+        "model_input_status": "ready",
+        "tcr_alpha_variable_sequence": f"AAAA{model_input_id}",
+        "tcr_beta_variable_sequence": f"BBBB{model_input_id}",
+        "hla_sequence": f"HHHH{hla}",
+        "b2m_sequence": "B2MSEQ",
     }
 
 
