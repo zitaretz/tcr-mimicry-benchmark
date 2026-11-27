@@ -15,10 +15,12 @@ from tcrmimicry.figures import (
     build_model_input_figures,
     build_neighbor_figures,
     build_report_figures,
+    plot_clinical_source_enrichment,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
     save_clinical_figures,
+    save_clinical_source_enrichment_figure,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -216,6 +218,19 @@ def test_plot_structure_decoy_clone_clinical_context_writes_png(
     figure.clf()
 
 
+def test_plot_clinical_source_enrichment_writes_png(tmp_path: Path) -> None:
+    figure = plot_clinical_source_enrichment(_clinical_source_enrichment())
+
+    out = save_clinical_source_enrichment_figure(
+        figure,
+        tmp_path / "clinical_source_enrichment.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -317,6 +332,25 @@ def _structure_decoy_clone_context() -> pd.DataFrame:
             "has_exact_cdr3b_reuse": [True, False, False],
             "mmrd_crc_associated": [True, False, False],
             "is_public": [False, True, True],
+        }
+    )
+
+
+def _clinical_source_enrichment() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "group_id": [
+                "all_recurrent_clonotypes",
+                "exact_viral_cdr3b_reuse",
+            ],
+            "group_label": [
+                "All recurrent LS TCRs",
+                "Exact viral CDR3-beta reuse",
+            ],
+            "blood_count_sum": [100, 7],
+            "tissue_count_sum": [10, 1],
+            "blood_fraction": [0.91, 0.88],
+            "recurrent_background_blood_fraction": [0.91, 0.91],
         }
     )
 

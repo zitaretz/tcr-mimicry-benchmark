@@ -545,6 +545,17 @@ This writes `results/tables/ls_viral_boltz_decoy_clone_clinical_context.tsv`,
 `results/figures/ls_viral_boltz_decoy_clone_clinical_context.png`, and
 `results/reports/ls_viral_boltz_decoy_clone_clinical_context.md`.
 
+Compare those clone subsets with the full recurrent LS TCR blood/tissue source
+skew:
+
+```bash
+python scripts/build_ls_viral_clinical_source_enrichment.py
+```
+
+This writes `results/tables/ls_viral_clinical_source_enrichment.tsv`,
+`results/figures/ls_viral_clinical_source_enrichment.png`, and
+`results/reports/ls_viral_clinical_source_enrichment.md`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

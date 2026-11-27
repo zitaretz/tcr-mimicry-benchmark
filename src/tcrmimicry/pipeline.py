@@ -237,6 +237,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_decoy_clone_clinical_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_clinical_source_enrichment",
+        description="Compare clinical source skew with all recurrent LS TCRs",
+        script="scripts/build_ls_viral_clinical_source_enrichment.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",

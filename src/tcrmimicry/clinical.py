@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+from scipy.stats import fisher_exact
 
 CLINICAL_FIELDS = (
     "survivor_blood_count",
@@ -211,6 +212,23 @@ DECOY_SIGNAL_ORDER = {
     "not_tested": 3,
 }
 
+CLINICAL_SOURCE_ENRICHMENT_COLUMNS = (
+    "group_id",
+    "group_label",
+    "clone_count",
+    "survivor_blood_count_sum",
+    "previvor_blood_count_sum",
+    "blood_count_sum",
+    "tumor_adca_count_sum",
+    "premalignant_ta_count_sum",
+    "tissue_count_sum",
+    "total_overlap_count",
+    "blood_fraction",
+    "recurrent_background_blood_fraction",
+    "odds_ratio_vs_recurrent",
+    "fisher_p_vs_recurrent",
+)
+
 
 def build_clinical_overlap_report(
     candidate_shortlist: pd.DataFrame,
@@ -352,6 +370,110 @@ def build_structure_decoy_clone_clinical_context(
         .loc[:, STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS]
         .reset_index(drop=True)
     )
+
+
+def build_clinical_source_enrichment(
+    recurrent_clonotypes: pd.DataFrame,
+    clinical_clone_summary: pd.DataFrame,
+    structure_decoy_clone_context: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare blood-vs-tissue source skew against all recurrent LS TCRs."""
+    if recurrent_clonotypes.empty:
+        return pd.DataFrame(columns=CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
+
+    groups = [
+        (
+            "all_recurrent_clonotypes",
+            "All recurrent LS TCRs",
+            recurrent_clonotypes,
+        )
+    ]
+
+    if not clinical_clone_summary.empty:
+        groups.extend(
+            [
+                (
+                    "validated_table_s7",
+                    "Validated Table S7 TCRs",
+                    clinical_clone_summary,
+                ),
+                (
+                    "exact_viral_cdr3b_reuse",
+                    "Exact viral CDR3-beta reuse",
+                    clinical_clone_summary.loc[
+                        clinical_clone_summary["has_exact_cdr3b_reuse"].map(_bool)
+                    ],
+                ),
+                (
+                    "structure_ready",
+                    "Structure-ready viral candidates",
+                    clinical_clone_summary.loc[
+                        clinical_clone_summary[
+                            "has_structure_ready_candidate"
+                        ].map(_bool)
+                    ],
+                ),
+            ]
+        )
+
+    if not structure_decoy_clone_context.empty:
+        groups.extend(
+            [
+                (
+                    "boltz_decoy_tested",
+                    "Boltz decoy-tested clones",
+                    structure_decoy_clone_context.loc[
+                        pd.to_numeric(
+                            structure_decoy_clone_context["decoy_candidate_count"],
+                            errors="coerce",
+                        ).gt(0)
+                    ],
+                ),
+                (
+                    "boltz_observed_cross_dock",
+                    "Boltz-observed cross-docks",
+                    structure_decoy_clone_context.loc[
+                        pd.to_numeric(
+                            structure_decoy_clone_context[
+                                "observed_decoy_candidate_count"
+                            ],
+                            errors="coerce",
+                        ).gt(0)
+                    ],
+                ),
+                (
+                    "boltz_observed_beats_decoys",
+                    "Boltz observed beats decoys",
+                    structure_decoy_clone_context.loc[
+                        pd.to_numeric(
+                            structure_decoy_clone_context[
+                                "beat_all_decoy_candidate_count"
+                            ],
+                            errors="coerce",
+                        ).gt(0)
+                    ],
+                ),
+            ]
+        )
+
+    background = _clinical_source_counts(recurrent_clonotypes)
+    rows = []
+    for group_id, group_label, group in groups:
+        if group.empty:
+            continue
+
+        counts = _clinical_source_counts(group)
+        rows.append(
+            {
+                "group_id": group_id,
+                "group_label": group_label,
+                "clone_count": _clinical_group_size(group),
+                **counts,
+                **_clinical_source_enrichment_stats(counts, background),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
 
 
 def build_structure_clinical_metrics(
@@ -657,6 +779,74 @@ def _clone_decoy_signal(row: dict[str, object]) -> str:
         return "some_observed_decoy_ge"
 
     return "decoys_only"
+
+
+def _clinical_source_counts(df: pd.DataFrame) -> dict[str, int]:
+    survivor = _sum_int(df, "survivor_blood_count")
+    previvor = _sum_int(df, "previvor_blood_count")
+    tumor = _sum_int(df, "tumor_adca_count")
+    premalignant = _sum_int(df, "premalignant_ta_count")
+    blood = survivor + previvor
+    tissue = tumor + premalignant
+
+    return {
+        "survivor_blood_count_sum": survivor,
+        "previvor_blood_count_sum": previvor,
+        "blood_count_sum": blood,
+        "tumor_adca_count_sum": tumor,
+        "premalignant_ta_count_sum": premalignant,
+        "tissue_count_sum": tissue,
+        "total_overlap_count": blood + tissue,
+    }
+
+
+def _clinical_source_enrichment_stats(
+    counts: dict[str, int],
+    background: dict[str, int],
+) -> dict[str, float]:
+    blood = counts["blood_count_sum"]
+    tissue = counts["tissue_count_sum"]
+    total = counts["total_overlap_count"]
+    background_blood = background["blood_count_sum"]
+    background_tissue = background["tissue_count_sum"]
+    background_total = background["total_overlap_count"]
+
+    odds_ratio = float("nan")
+    p_value = float("nan")
+    if total > 0 and background_total > 0:
+        result = fisher_exact(
+            [
+                [blood, tissue],
+                [background_blood, background_tissue],
+            ],
+            alternative="two-sided",
+        )
+        odds_ratio = float(result.statistic)
+        p_value = float(result.pvalue)
+
+    return {
+        "blood_fraction": blood / total if total else float("nan"),
+        "recurrent_background_blood_fraction": (
+            background_blood / background_total
+            if background_total
+            else float("nan")
+        ),
+        "odds_ratio_vs_recurrent": odds_ratio,
+        "fisher_p_vs_recurrent": p_value,
+    }
+
+
+def _clinical_group_size(df: pd.DataFrame) -> int:
+    if "ls_clone_id" in df.columns:
+        return int(df["ls_clone_id"].nunique())
+    if "clonotype_id" in df.columns:
+        return int(df["clonotype_id"].nunique())
+
+    return len(df)
+
+
+def _sum_int(df: pd.DataFrame, column: str) -> int:
+    return int(pd.to_numeric(df[column], errors="coerce").fillna(0).sum())
 
 
 def _boltz_decoy_signal(row: dict[str, object]) -> str:
