@@ -192,6 +192,11 @@ BOLTZ_DECOY_BATCH_COLUMNS = (
     "boltz_json",
 )
 
+BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS = (
+    "submit_rank",
+    *BOLTZ_DECOY_BATCH_COLUMNS,
+)
+
 BOLTZ_RUN_SUMMARY_COLUMNS = (
     "selection_rank",
     "batch_name",
@@ -850,6 +855,36 @@ def build_boltz_decoy_batch(
         .drop(columns="_context_order")
         .reset_index(drop=True)
     )
+
+
+def build_boltz_decoy_submit_batch(
+    decoy_batch: pd.DataFrame,
+    max_rows: int | None = 25,
+) -> pd.DataFrame:
+    """Prioritize matched wrong-pMHC decoys for the first Boltz null run."""
+    if max_rows is not None and max_rows <= 0:
+        raise ValueError("max_rows must be positive or None.")
+    if decoy_batch.empty:
+        return pd.DataFrame(columns=BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)
+
+    submit_batch = (
+        decoy_batch.assign(
+            _selection_rank=lambda df: pd.to_numeric(df["selection_rank"]),
+            _decoy_rank=lambda df: pd.to_numeric(df["decoy_rank"]),
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+        )
+        .sort_values(
+            ["_decoy_rank", "_selection_rank", "_context_order", "model_input_id"],
+        )
+        .drop(columns=["_selection_rank", "_decoy_rank", "_context_order"])
+        .reset_index(drop=True)
+    )
+    if max_rows is not None:
+        submit_batch = submit_batch.head(max_rows).reset_index(drop=True)
+
+    return submit_batch.assign(
+        submit_rank=range(1, len(submit_batch) + 1),
+    ).loc[:, list(BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)]
 
 
 def build_boltz_run_summary(

@@ -167,6 +167,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_decoy_batch.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_decoy_submit_batch",
+        description="Prioritize matched wrong-pMHC decoys for the first Boltz null run",
+        script="scripts/build_ls_viral_boltz_decoy_submit_batch.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_boltz_run_summary",
         description="Summarize downloaded Boltz first-batch runs",
         script="scripts/build_ls_viral_boltz_run_summary.py",

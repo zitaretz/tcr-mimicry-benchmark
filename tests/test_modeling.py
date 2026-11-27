@@ -7,6 +7,7 @@ import pytest
 from tcrmimicry.modeling import (
     BOLTZ_CROSS_DOCK_BATCH_COLUMNS,
     BOLTZ_DECOY_BATCH_COLUMNS,
+    BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS,
     BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
@@ -23,6 +24,7 @@ from tcrmimicry.modeling import (
     boltz_structure_payload,
     build_boltz_cross_dock_batch,
     build_boltz_decoy_batch,
+    build_boltz_decoy_submit_batch,
     build_boltz_run_summary,
     build_boltz_structure_batch,
     build_structure_model_inputs,
@@ -700,6 +702,53 @@ def test_build_boltz_decoy_batch_selects_same_hla_wrong_peptides() -> None:
     ]
     assert batch["hla"].unique().tolist() == ["HLA-A*02:01"]
     assert batch["boltz_json"].str.startswith("boltz_decoys/").all()
+
+
+def test_build_boltz_decoy_submit_batch_prioritizes_first_decoys() -> None:
+    decoys = build_boltz_decoy_batch(
+        _decoy_ready_pairs(),
+        _decoy_model_inputs(),
+        max_decoys_per_source=2,
+    )
+
+    submit_batch = build_boltz_decoy_submit_batch(decoys)
+
+    assert list(submit_batch.columns) == list(BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)
+    assert submit_batch["submit_rank"].tolist() == [1, 2, 3]
+    assert submit_batch["decoy_rank"].tolist() == [1, 1, 2]
+    assert submit_batch["source_tcr_model_input_id"].tolist() == [
+        "source_ls",
+        "source_viral",
+        "source_ls",
+    ]
+
+
+def test_build_boltz_decoy_submit_batch_limits_rows() -> None:
+    decoys = build_boltz_decoy_batch(
+        _decoy_ready_pairs(),
+        _decoy_model_inputs(),
+        max_decoys_per_source=2,
+    )
+
+    submit_batch = build_boltz_decoy_submit_batch(decoys, max_rows=2)
+
+    assert submit_batch["submit_rank"].tolist() == [1, 2]
+    assert submit_batch["source_tcr_context"].tolist() == ["ls", "viral"]
+
+
+def test_build_boltz_decoy_submit_batch_returns_empty_schema_without_rows() -> None:
+    submit_batch = build_boltz_decoy_submit_batch(pd.DataFrame())
+
+    assert submit_batch.empty
+    assert list(submit_batch.columns) == list(BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)
+
+
+def test_build_boltz_decoy_submit_batch_rejects_invalid_limits() -> None:
+    with pytest.raises(ValueError, match="max_rows"):
+        build_boltz_decoy_submit_batch(
+            build_boltz_decoy_batch(_decoy_ready_pairs(), _decoy_model_inputs()),
+            max_rows=0,
+        )
 
 
 def test_build_boltz_decoy_batch_returns_empty_schema_without_rows() -> None:
