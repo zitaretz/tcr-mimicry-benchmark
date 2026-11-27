@@ -460,6 +460,15 @@ python scripts/build_ls_viral_boltz_atlas_report.py
 
 This writes `results/reports/ls_viral_boltz_structure_atlas.md`.
 
+Join completed Boltz structure metrics back to clinical context for the full
+candidate shortlist:
+
+```bash
+python scripts/build_ls_viral_structure_clinical_context.py
+```
+
+This writes `results/tables/ls_viral_structure_clinical_context.tsv`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

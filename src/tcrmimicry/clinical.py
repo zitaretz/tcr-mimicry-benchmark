@@ -70,6 +70,74 @@ CLINICAL_GROUP_SUMMARY_COLUMNS = (
     "dual_reactive_count",
 )
 
+STRUCTURE_CLINICAL_NATIVE_COLUMNS = (
+    "candidate_id",
+    "structure_selection_rank",
+    "native_pair_completed",
+    "native_peptide_ca_rmsd",
+    "native_cdr3a_centroid_distance",
+    "native_cdr3b_centroid_distance",
+    "native_cdr3b_peptide_position_jaccard",
+    "native_any_cdr3_peptide_position_jaccard",
+)
+
+CROSS_DOCK_CONTEXTS = {
+    "ls_tcr_on_viral_pmhc": "ls_tcr_on_viral",
+    "viral_tcr_on_ls_pmhc": "viral_tcr_on_ls",
+}
+
+CROSS_DOCK_METRICS = (
+    "iptm",
+    "peptide_ca_rmsd_to_native_target",
+    "cdr3b_centroid_distance_to_native_source",
+    "cdr3b_peptide_position_jaccard_to_native_source",
+)
+
+STRUCTURE_CLINICAL_CROSS_DOCK_COLUMNS = (
+    "candidate_id",
+    "cross_dock_completed_count",
+    *(
+        f"{prefix}_{metric}"
+        for prefix in CROSS_DOCK_CONTEXTS.values()
+        for metric in CROSS_DOCK_METRICS
+    ),
+)
+
+STRUCTURE_CLINICAL_CONTEXT_COLUMNS = (
+    "candidate_rank",
+    "structure_selection_rank",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_hla",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_hla",
+    "best_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "same_trbv",
+    "same_trbj",
+    "exact_cdr3b_reuse",
+    "native_pair_completed",
+    "cross_dock_completed_count",
+    "native_peptide_ca_rmsd",
+    "native_cdr3a_centroid_distance",
+    "native_cdr3b_centroid_distance",
+    "native_cdr3b_peptide_position_jaccard",
+    "native_any_cdr3_peptide_position_jaccard",
+    "ls_tcr_on_viral_iptm",
+    "ls_tcr_on_viral_peptide_ca_rmsd_to_native_target",
+    "ls_tcr_on_viral_cdr3b_centroid_distance_to_native_source",
+    "ls_tcr_on_viral_cdr3b_peptide_position_jaccard_to_native_source",
+    "viral_tcr_on_ls_iptm",
+    "viral_tcr_on_ls_peptide_ca_rmsd_to_native_target",
+    "viral_tcr_on_ls_cdr3b_centroid_distance_to_native_source",
+    "viral_tcr_on_ls_cdr3b_peptide_position_jaccard_to_native_source",
+    *CLINICAL_FIELDS,
+)
+
 
 def build_clinical_overlap_report(
     candidate_shortlist: pd.DataFrame,
@@ -85,6 +153,70 @@ def build_clinical_overlap_report(
         "clinical_clone_summary": clone_summary,
         "clinical_group_summary": summarize_clinical_groups(clone_summary),
     }
+
+
+def build_structure_clinical_context(
+    candidate_clinical_overlap: pd.DataFrame,
+    pair_geometry: pd.DataFrame,
+    contact_overlap: pd.DataFrame,
+    cross_dock_contact_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Join clinical candidate rows to native and cross-dock structure metrics."""
+    if candidate_clinical_overlap.empty:
+        return pd.DataFrame(columns=STRUCTURE_CLINICAL_CONTEXT_COLUMNS)
+
+    structure = build_structure_clinical_metrics(
+        pair_geometry,
+        contact_overlap,
+        cross_dock_contact_summary,
+    )
+    context = candidate_clinical_overlap.merge(
+        structure,
+        on="candidate_id",
+        how="left",
+    )
+    context["native_pair_completed"] = context["native_pair_completed"].map(_bool)
+    context["cross_dock_completed_count"] = (
+        context["cross_dock_completed_count"].fillna(0).astype(int)
+    )
+    context["structure_selection_rank"] = pd.to_numeric(
+        context["structure_selection_rank"],
+        errors="coerce",
+    ).astype("Int64")
+
+    structure_columns = (
+        set(STRUCTURE_CLINICAL_NATIVE_COLUMNS)
+        | set(STRUCTURE_CLINICAL_CROSS_DOCK_COLUMNS)
+    ) - {
+        "candidate_id",
+        "native_pair_completed",
+        "cross_dock_completed_count",
+        "structure_selection_rank",
+    }
+    for column in structure_columns:
+        context[column] = context[column].fillna("")
+
+    return context.loc[:, STRUCTURE_CLINICAL_CONTEXT_COLUMNS]
+
+
+def build_structure_clinical_metrics(
+    pair_geometry: pd.DataFrame,
+    contact_overlap: pd.DataFrame,
+    cross_dock_contact_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse native and cross-docked Boltz outputs to one row per candidate."""
+    native = _native_structure_clinical_metrics(pair_geometry, contact_overlap)
+    cross_dock = _cross_dock_structure_clinical_metrics(cross_dock_contact_summary)
+    columns = [
+        *STRUCTURE_CLINICAL_NATIVE_COLUMNS,
+        *STRUCTURE_CLINICAL_CROSS_DOCK_COLUMNS[1:],
+    ]
+    if native.empty:
+        return cross_dock.reindex(columns=columns, fill_value="")
+    if cross_dock.empty:
+        return native.reindex(columns=columns, fill_value="")
+
+    return native.merge(cross_dock, on="candidate_id", how="outer").loc[:, columns]
 
 
 def build_candidate_clinical_overlap(
@@ -224,6 +356,98 @@ def _ranked_candidates(candidate_shortlist: pd.DataFrame) -> pd.DataFrame:
     ranked = candidate_shortlist.copy().reset_index(drop=True)
     ranked.insert(0, "candidate_rank", range(1, len(ranked) + 1))
     return ranked
+
+
+def _native_structure_clinical_metrics(
+    pair_geometry: pd.DataFrame,
+    contact_overlap: pd.DataFrame,
+) -> pd.DataFrame:
+    if pair_geometry.empty:
+        return pd.DataFrame(columns=STRUCTURE_CLINICAL_NATIVE_COLUMNS)
+
+    native = (
+        pair_geometry.rename(
+            columns={
+                "selection_rank": "structure_selection_rank",
+                "peptide_ca_rmsd": "native_peptide_ca_rmsd",
+                "cdr3a_centroid_distance": "native_cdr3a_centroid_distance",
+                "cdr3b_centroid_distance": "native_cdr3b_centroid_distance",
+            }
+        )
+        .assign(native_pair_completed=True)
+        .loc[
+            :,
+            [
+                "candidate_id",
+                "structure_selection_rank",
+                "native_pair_completed",
+                "native_peptide_ca_rmsd",
+                "native_cdr3a_centroid_distance",
+                "native_cdr3b_centroid_distance",
+            ],
+        ]
+    )
+    if contact_overlap.empty:
+        native["native_cdr3b_peptide_position_jaccard"] = ""
+        native["native_any_cdr3_peptide_position_jaccard"] = ""
+        return native.loc[:, STRUCTURE_CLINICAL_NATIVE_COLUMNS]
+
+    overlap = contact_overlap.rename(
+        columns={
+            "cdr3b_peptide_position_jaccard": (
+                "native_cdr3b_peptide_position_jaccard"
+            ),
+            "any_cdr3_peptide_position_jaccard": (
+                "native_any_cdr3_peptide_position_jaccard"
+            ),
+        }
+    ).loc[
+        :,
+        [
+            "candidate_id",
+            "native_cdr3b_peptide_position_jaccard",
+            "native_any_cdr3_peptide_position_jaccard",
+        ],
+    ]
+    return native.merge(overlap, on="candidate_id", how="left").loc[
+        :,
+        STRUCTURE_CLINICAL_NATIVE_COLUMNS,
+    ]
+
+
+def _cross_dock_structure_clinical_metrics(
+    cross_dock_contact_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    if cross_dock_contact_summary.empty:
+        return pd.DataFrame(columns=STRUCTURE_CLINICAL_CROSS_DOCK_COLUMNS)
+
+    rows = []
+    for candidate_id, group in cross_dock_contact_summary.groupby(
+        "candidate_id",
+        sort=False,
+    ):
+        row = {
+            "candidate_id": candidate_id,
+            "cross_dock_completed_count": group["structure_context"].nunique(),
+        }
+        group_by_context = {
+            str(cross_dock["structure_context"]): cross_dock
+            for cross_dock in group.to_dict("records")
+        }
+        for context, prefix in CROSS_DOCK_CONTEXTS.items():
+            cross_dock = group_by_context.get(context)
+            if cross_dock is None:
+                continue
+
+            for metric in CROSS_DOCK_METRICS:
+                row[f"{prefix}_{metric}"] = cross_dock[metric]
+        rows.append(row)
+
+    return (
+        pd.DataFrame(rows)
+        .reindex(columns=STRUCTURE_CLINICAL_CROSS_DOCK_COLUMNS, fill_value="")
+        .reset_index(drop=True)
+    )
 
 
 def _validated_clinical_context(validated_tcrs: pd.DataFrame) -> pd.DataFrame:

@@ -4,9 +4,11 @@ from tcrmimicry.clinical import (
     CANDIDATE_CLINICAL_OVERLAP_COLUMNS,
     CLINICAL_CLONE_SUMMARY_COLUMNS,
     CLINICAL_GROUP_SUMMARY_COLUMNS,
+    STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
+    build_structure_clinical_context,
     summarize_clinical_groups,
 )
 
@@ -75,6 +77,57 @@ def test_build_candidate_clinical_overlap_returns_empty_schema_without_rows() ->
     assert list(overlap.columns) == list(CANDIDATE_CLINICAL_OVERLAP_COLUMNS)
 
 
+def test_build_structure_clinical_context_adds_boltz_metrics_to_candidates() -> None:
+    context = build_structure_clinical_context(
+        candidate_clinical_overlap=build_candidate_clinical_overlap(
+            _candidate_shortlist(),
+            _validated_tcrs(),
+        ),
+        pair_geometry=_pair_geometry(),
+        contact_overlap=_contact_overlap(),
+        cross_dock_contact_summary=_cross_dock_contact_summary(),
+    )
+
+    assert list(context.columns) == list(STRUCTURE_CLINICAL_CONTEXT_COLUMNS)
+    assert context["candidate_id"].tolist() == [
+        "ls_viral_candidate:exact",
+        "ls_viral_candidate:near",
+    ]
+
+    exact = context.iloc[0]
+    assert bool(exact["native_pair_completed"]) is True
+    assert exact["structure_selection_rank"] == 1
+    assert exact["native_peptide_ca_rmsd"] == 0.89
+    assert exact["native_cdr3b_peptide_position_jaccard"] == 0.2
+    assert exact["ls_tcr_on_viral_iptm"] == 0.96
+    assert exact[
+        "ls_tcr_on_viral_cdr3b_peptide_position_jaccard_to_native_source"
+    ] == 0.6
+    assert exact["viral_tcr_on_ls_iptm"] == 0.94
+    assert exact["cross_dock_completed_count"] == 2
+    assert exact["survivor_blood_count"] == 3
+    assert bool(exact["mmrd_crc_associated"]) is True
+
+    unmodeled = context.iloc[1]
+    assert bool(unmodeled["native_pair_completed"]) is False
+    assert unmodeled["cross_dock_completed_count"] == 0
+    assert pd.isna(unmodeled["structure_selection_rank"])
+    assert unmodeled["native_peptide_ca_rmsd"] == ""
+    assert unmodeled["viral_tcr_on_ls_iptm"] == ""
+
+
+def test_build_structure_clinical_context_returns_empty_schema_without_rows() -> None:
+    context = build_structure_clinical_context(
+        candidate_clinical_overlap=pd.DataFrame(),
+        pair_geometry=pd.DataFrame(),
+        contact_overlap=pd.DataFrame(),
+        cross_dock_contact_summary=pd.DataFrame(),
+    )
+
+    assert context.empty
+    assert list(context.columns) == list(STRUCTURE_CLINICAL_CONTEXT_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -127,6 +180,70 @@ def _candidate(
         "same_trbj": True,
         "exact_cdr3b_reuse": exact_cdr3b_reuse,
         "structure_ready": True,
+    }
+
+
+def _pair_geometry() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "selection_rank": 1,
+                "candidate_id": "ls_viral_candidate:exact",
+                "peptide_ca_rmsd": 0.89,
+                "cdr3a_centroid_distance": 1.4,
+                "cdr3b_centroid_distance": 2.8,
+            }
+        ]
+    )
+
+
+def _contact_overlap() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "candidate_id": "ls_viral_candidate:exact",
+                "cdr3b_peptide_position_jaccard": 0.2,
+                "any_cdr3_peptide_position_jaccard": 0.6,
+            }
+        ]
+    )
+
+
+def _cross_dock_contact_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _cross_dock(
+                "ls_tcr_on_viral_pmhc",
+                iptm=0.96,
+                peptide_rmsd=0.24,
+                cdr3b_distance=2.97,
+                jaccard=0.6,
+            ),
+            _cross_dock(
+                "viral_tcr_on_ls_pmhc",
+                iptm=0.94,
+                peptide_rmsd=0.31,
+                cdr3b_distance=0.58,
+                jaccard=0.8,
+            ),
+        ]
+    )
+
+
+def _cross_dock(
+    structure_context: str,
+    iptm: float,
+    peptide_rmsd: float,
+    cdr3b_distance: float,
+    jaccard: float,
+) -> dict[str, object]:
+    return {
+        "candidate_id": "ls_viral_candidate:exact",
+        "structure_context": structure_context,
+        "iptm": iptm,
+        "peptide_ca_rmsd_to_native_target": peptide_rmsd,
+        "cdr3b_centroid_distance_to_native_source": cdr3b_distance,
+        "cdr3b_peptide_position_jaccard_to_native_source": jaccard,
     }
 
 
