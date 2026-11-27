@@ -103,6 +103,33 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_candidate_clinical_overlap",
+        Path("results/tables/ls_viral_candidate_clinical_overlap.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_clinical_clone_summary",
+        Path("results/tables/ls_viral_clinical_clone_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_clinical_group_summary",
+        Path("results/tables/ls_viral_clinical_group_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_clinical_overlap",
+        Path("results/reports/ls_viral_clinical_overlap.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
+        "ls_viral_clinical_clone_overlap",
+        Path("results/figures/ls_viral_clinical_clone_overlap.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
         "ls_viral_structure_readiness",
         Path("results/tables/ls_viral_structure_readiness.tsv"),
         "tsv",

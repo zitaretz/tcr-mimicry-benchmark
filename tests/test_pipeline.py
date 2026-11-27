@@ -21,6 +21,8 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_neighbor_signal",
         "build_ls_viral_candidate_shortlist",
         "build_ls_viral_clinical_overlap",
+        "build_ls_viral_clinical_report",
+        "build_ls_viral_clinical_figures",
         "build_ls_viral_structure_readiness",
         "build_ls_viral_structure_model_plan",
         "build_ls_viral_structure_sequence_requirements",

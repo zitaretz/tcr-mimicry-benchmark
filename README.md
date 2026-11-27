@@ -250,6 +250,18 @@ python scripts/build_ls_viral_clinical_overlap.py
 This writes per-candidate, per-clone, and group-level clinical overlap TSVs
 under `results/tables/`.
 
+## LS-vs-viral clinical report
+
+Render a compact clinical-context summary for the LS-vs-viral shortlist:
+
+```bash
+python scripts/build_ls_viral_clinical_report.py
+python scripts/build_ls_viral_clinical_figures.py
+```
+
+These write `results/reports/ls_viral_clinical_overlap.md` and
+`results/figures/ls_viral_clinical_clone_overlap.png`.
+
 ## LS-vs-viral structure readiness
 
 Check what each candidate still needs before a TCR-pMHC structure prediction:

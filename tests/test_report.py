@@ -26,6 +26,7 @@ from tcrmimicry.report import (
     render_boltz_atlas_markdown,
     render_boltz_case_markdown,
     render_candidate_markdown,
+    render_clinical_overlap_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
     select_top_neighbors,
@@ -231,6 +232,45 @@ def test_render_boltz_atlas_markdown_summarizes_multiple_cases() -> None:
     assert "- Completed cross-dock contexts: 2" in markdown
     assert "| 1 | RNF43-3 vs YFV | HLA-A\\*02:01 | 0.890 A | 2.775 A | 5 | 0.200 |" in markdown
     assert "| 1 | RNF43-3 TCR on YFV pMHC | 0.962 | 1.444 A | 0.242 A | 14/8 | 5 | 0.200 |" in markdown
+
+
+def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:
+    markdown = render_clinical_overlap_markdown(
+        candidate_clinical_overlap=_clinical_candidate_overlap(),
+        clinical_clone_summary=_clinical_clone_summary(),
+        clinical_group_summary=_clinical_group_summary(),
+        max_rows=1,
+    )
+
+    assert markdown.startswith("# LS-vs-viral clinical overlap report")
+    assert "- Validated LS clones: 2" in markdown
+    assert "- LS-vs-viral candidate pairs: 2" in markdown
+    assert "- Clones with exact viral CDR3-beta reuse: 1" in markdown
+    assert "- Clones with structure-ready viral candidates: 1" in markdown
+    assert "- MMRd CRC-associated exact-reuse clones: 1" in markdown
+    assert "| exact CDR3-beta reuse | 1 | 1 | 1 | 1 | 0 | 1 | 0 | 1 | 0 |" in markdown
+    assert "| 1 | RNF43-3_C5 | YFV LLWNGPMAV | exact | 1 / 0 | 1 / 0 | yes |" in markdown
+    assert "EBV RPPIFIRRL" not in markdown
+
+
+def test_render_clinical_overlap_markdown_returns_empty_message_without_clones() -> None:
+    markdown = render_clinical_overlap_markdown(
+        candidate_clinical_overlap=pd.DataFrame(),
+        clinical_clone_summary=pd.DataFrame(),
+        clinical_group_summary=pd.DataFrame(),
+    )
+
+    assert "No LS-vs-viral clinical overlap rows are available yet." in markdown
+
+
+def test_render_clinical_overlap_markdown_rejects_nonpositive_row_count() -> None:
+    with pytest.raises(ValueError, match="max_rows"):
+        render_clinical_overlap_markdown(
+            candidate_clinical_overlap=_clinical_candidate_overlap(),
+            clinical_clone_summary=_clinical_clone_summary(),
+            clinical_group_summary=_clinical_group_summary(),
+            max_rows=0,
+        )
 
 
 def test_summarize_missing_modeling_inputs_counts_split_inputs() -> None:
@@ -635,6 +675,91 @@ def _boltz_cross_dock_summary() -> pd.DataFrame:
                 "shared_cdr3b_peptide_positions": "5",
                 "cdr3b_peptide_position_jaccard_to_native_source": 0.2,
             }
+        ]
+    )
+
+
+def _clinical_candidate_overlap() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "candidate_rank": 1,
+                "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+                "viral_antigen_species": "YFV",
+                "viral_epitope": "LLWNGPMAV",
+                "exact_cdr3b_reuse": True,
+                "best_cdr3b_edit_distance": 0,
+                "best_cdr3b_edit_similarity": 1.0,
+                "survivor_blood_count": 1,
+                "previvor_blood_count": 0,
+                "tumor_adca_count": 1,
+                "premalignant_ta_count": 0,
+                "mmrd_crc_associated": True,
+            },
+            {
+                "candidate_rank": 2,
+                "ls_clone_id": "duzagac_2026:TGFBR2-4_C1",
+                "viral_antigen_species": "EBV",
+                "viral_epitope": "RPPIFIRRL",
+                "exact_cdr3b_reuse": False,
+                "best_cdr3b_edit_distance": 1,
+                "best_cdr3b_edit_similarity": 0.9,
+                "survivor_blood_count": 0,
+                "previvor_blood_count": 1,
+                "tumor_adca_count": 0,
+                "premalignant_ta_count": 1,
+                "mmrd_crc_associated": False,
+            },
+        ]
+    )
+
+
+def _clinical_clone_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+                "has_exact_cdr3b_reuse": True,
+                "has_structure_ready_candidate": True,
+                "mmrd_crc_associated": True,
+            },
+            {
+                "ls_clone_id": "duzagac_2026:TGFBR2-4_C1",
+                "has_exact_cdr3b_reuse": False,
+                "has_structure_ready_candidate": False,
+                "mmrd_crc_associated": False,
+            },
+        ]
+    )
+
+
+def _clinical_group_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "exact_cdr3b_reuse_status": "exact CDR3-beta reuse",
+                "clone_count": 1,
+                "candidate_count_sum": 1,
+                "structure_ready_clone_count": 1,
+                "survivor_blood_count_sum": 1,
+                "previvor_blood_count_sum": 0,
+                "tumor_adca_count_sum": 1,
+                "premalignant_ta_count_sum": 0,
+                "mmrd_crc_associated_count": 1,
+                "public_count": 0,
+            },
+            {
+                "exact_cdr3b_reuse_status": "near-only",
+                "clone_count": 1,
+                "candidate_count_sum": 1,
+                "structure_ready_clone_count": 0,
+                "survivor_blood_count_sum": 0,
+                "previvor_blood_count_sum": 1,
+                "tumor_adca_count_sum": 0,
+                "premalignant_ta_count_sum": 1,
+                "mmrd_crc_associated_count": 0,
+                "public_count": 1,
+            },
         ]
     )
 

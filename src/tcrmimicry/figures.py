@@ -37,6 +37,10 @@ CANDIDATE_FIGURE_OUTPUTS = {
     "candidate_shortlist": "candidate_shortlist.png",
 }
 
+CLINICAL_FIGURE_OUTPUTS = {
+    "clinical_clone_overlap": "ls_viral_clinical_clone_overlap.png",
+}
+
 MODEL_INPUT_FIGURE_OUTPUTS = {
     "model_input_status": "model_input_status.png",
 }
@@ -102,6 +106,17 @@ def build_candidate_figures(
     }
 
 
+def build_clinical_figures(
+    clinical_clone_summary: pd.DataFrame,
+) -> dict[str, Figure]:
+    """Build figures for LS-vs-viral candidate clinical overlap rows."""
+    return {
+        "clinical_clone_overlap": plot_clinical_clone_overlap(
+            clinical_clone_summary
+        ),
+    }
+
+
 def build_model_input_figures(
     model_input_summary: pd.DataFrame,
 ) -> dict[str, Figure]:
@@ -145,6 +160,15 @@ def save_candidate_figures(
 ) -> dict[str, Path]:
     """Save candidate-shortlist figures and return their output paths."""
     return _save_figures(figures, CANDIDATE_FIGURE_OUTPUTS, out_dir, dpi)
+
+
+def save_clinical_figures(
+    figures: dict[str, Figure],
+    out_dir: Path,
+    dpi: int = 180,
+) -> dict[str, Path]:
+    """Save clinical-overlap figures and return their output paths."""
+    return _save_figures(figures, CLINICAL_FIGURE_OUTPUTS, out_dir, dpi)
 
 
 def save_model_input_figures(
@@ -240,6 +264,144 @@ def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
         ],
         loc="lower right",
         frameon=False,
+        fontsize=8,
+    )
+
+    return figure
+
+
+def plot_clinical_clone_overlap(clinical_clone_summary: pd.DataFrame) -> Figure:
+    """Plot LS clinical overlap counts for exact and near-only viral candidates."""
+    plot_df = clinical_clone_summary.copy()
+    plot_df["_best_candidate_rank"] = pd.to_numeric(
+        plot_df["best_candidate_rank"],
+        errors="coerce",
+    ).fillna(999)
+    plot_df = plot_df.sort_values(
+        ["has_exact_cdr3b_reuse", "_best_candidate_rank", "ls_clone_id"],
+        ascending=[False, True, True],
+    )
+
+    survivor = pd.to_numeric(plot_df["survivor_blood_count"]).fillna(0)
+    previvor = pd.to_numeric(plot_df["previvor_blood_count"]).fillna(0)
+    ta = pd.to_numeric(plot_df["premalignant_ta_count"]).fillna(0)
+    adca = pd.to_numeric(plot_df["tumor_adca_count"]).fillna(0)
+    totals = survivor + previvor + ta + adca
+    labels = [_clinical_clone_label(row) for row in plot_df.itertuples()]
+    xmax = max(3.0, float(totals.max()) + 2.4)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    figure_height = max(4.0, 0.62 * len(plot_df) + 1.6)
+    figure, axis = plt.subplots(figsize=(8.4, figure_height), layout="constrained")
+    positions = range(len(plot_df))
+
+    axis.barh(positions, survivor, color="#2c7fb8", height=0.62, label="survivor blood")
+    axis.barh(
+        positions,
+        previvor,
+        left=survivor,
+        color="#7fcdbb",
+        height=0.62,
+        label="previvor blood",
+    )
+    axis.barh(
+        positions,
+        ta,
+        left=survivor + previvor,
+        color="#fdae6b",
+        height=0.62,
+        label="TA",
+    )
+    axis.barh(
+        positions,
+        adca,
+        left=survivor + previvor + ta,
+        color="#de2d26",
+        height=0.62,
+        label="ADCA",
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        total = float(totals.iloc[index])
+        if total > 0:
+            axis.text(
+                total + xmax * 0.015,
+                index,
+                f"{int(total)}",
+                va="center",
+                ha="left",
+                fontsize=9,
+            )
+        if _truthy(row.has_exact_cdr3b_reuse):
+            axis.scatter(
+                total + 0.72,
+                index,
+                marker="D",
+                s=34,
+                facecolors="white",
+                edgecolors="#252525",
+                linewidths=0.9,
+                zorder=3,
+            )
+        if _truthy(row.mmrd_crc_associated):
+            axis.scatter(
+                total + 1.15,
+                index,
+                marker="*",
+                s=74,
+                facecolors="#f03b20",
+                edgecolors="#252525",
+                linewidths=0.55,
+                zorder=3,
+            )
+
+    axis.set_yticks(positions, labels=labels)
+    axis.invert_yaxis()
+    axis.set_xlim(0, xmax)
+    axis.set_xlabel("Aggregate Table S7 blood / tissue overlap count")
+    axis.set_title("Clinical context for LS-vs-viral TCR candidates", pad=12, weight="bold")
+    axis.grid(axis="x", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    axis.legend(
+        handles=[
+            Patch(facecolor="#2c7fb8", label="survivor blood"),
+            Patch(facecolor="#7fcdbb", label="previvor blood"),
+            Patch(facecolor="#fdae6b", label="TA"),
+            Patch(facecolor="#de2d26", label="ADCA"),
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                color="none",
+                label="exact CDR3-beta reuse",
+                markerfacecolor="white",
+                markeredgecolor="#252525",
+                markersize=6,
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="*",
+                color="none",
+                label="MMRd CRC-associated",
+                markerfacecolor="#f03b20",
+                markeredgecolor="#252525",
+                markersize=9,
+            ),
+        ],
+        loc="upper right",
+        bbox_to_anchor=(1, 1.12),
+        frameon=False,
+        ncols=3,
         fontsize=8,
     )
 
@@ -443,6 +605,14 @@ def _save_figures(
 
 def _clone_label(clone_id: object) -> str:
     return str(clone_id).rsplit(":", 1)[-1]
+
+
+def _clinical_clone_label(row: object) -> str:
+    clone = _clone_label(row.ls_clone_id)
+    viral = str(row.best_viral_antigen_species)
+    epitope = str(row.best_viral_epitope)
+    best = "no viral candidate" if viral == "" else f"{viral} {epitope}"
+    return f"{clone}\n{row.ls_epitope} -> {best}"
 
 
 def _truthy(value: object) -> bool:

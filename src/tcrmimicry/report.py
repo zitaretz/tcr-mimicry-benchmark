@@ -492,6 +492,67 @@ def render_boltz_atlas_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_clinical_overlap_markdown(
+    candidate_clinical_overlap: pd.DataFrame,
+    clinical_clone_summary: pd.DataFrame,
+    clinical_group_summary: pd.DataFrame,
+    max_rows: int = 10,
+) -> str:
+    """Render a readable Markdown report for LS-vs-viral clinical overlap."""
+    if max_rows <= 0:
+        raise ValueError("max_rows must be positive.")
+
+    lines = [
+        "# LS-vs-viral clinical overlap report",
+        "",
+    ]
+    if clinical_clone_summary.empty:
+        lines.append("No LS-vs-viral clinical overlap rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    exact = clinical_clone_summary.loc[
+        clinical_clone_summary["has_exact_cdr3b_reuse"].map(_bool)
+    ]
+    structure_ready = clinical_clone_summary.loc[
+        clinical_clone_summary["has_structure_ready_candidate"].map(_bool)
+    ]
+    exact_mmrd = exact.loc[exact["mmrd_crc_associated"].map(_bool)]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Validated LS clones: {clinical_clone_summary['ls_clone_id'].nunique()}",
+            f"- LS-vs-viral candidate pairs: {len(candidate_clinical_overlap)}",
+            f"- Clones with exact viral CDR3-beta reuse: {len(exact)}",
+            f"- Clones with structure-ready viral candidates: {len(structure_ready)}",
+            f"- MMRd CRC-associated exact-reuse clones: {len(exact_mmrd)}",
+            "",
+            "## Exact reuse versus near-only clones",
+            "",
+            "| Group | Clones | Candidates | Structure-ready clones | Survivor blood | Previvor blood | ADCA | TA | MMRd CRC | Public |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in clinical_group_summary.to_dict("records"):
+        lines.append(_clinical_group_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "## Top LS-vs-viral candidates",
+            "",
+            "| Rank | LS clone | Viral target | CDR3-beta | Survivor / previvor | ADCA / TA | MMRd CRC |",
+            "| ---: | --- | --- | --- | ---: | ---: | --- |",
+        ]
+    )
+    for row in candidate_clinical_overlap.head(max_rows).to_dict("records"):
+        lines.append(_clinical_candidate_markdown_row(row))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -981,6 +1042,35 @@ def _boltz_atlas_cross_dock_markdown_row(row: dict[str, object]) -> str:
         ),
         row["shared_cdr3b_peptide_positions"],
         _format_float(row["cdr3b_peptide_position_jaccard_to_native_source"]),
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _clinical_group_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        row["exact_cdr3b_reuse_status"],
+        str(int(row["clone_count"])),
+        str(int(row["candidate_count_sum"])),
+        str(int(row["structure_ready_clone_count"])),
+        str(int(row["survivor_blood_count_sum"])),
+        str(int(row["previvor_blood_count_sum"])),
+        str(int(row["tumor_adca_count_sum"])),
+        str(int(row["premalignant_ta_count_sum"])),
+        str(int(row["mmrd_crc_associated_count"])),
+        str(int(row["public_count"])),
+    ]
+    return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
+
+
+def _clinical_candidate_markdown_row(row: dict[str, object]) -> str:
+    values = [
+        str(int(row["candidate_rank"])),
+        _clone_label(row["ls_clone_id"]),
+        f"{row['viral_antigen_species']} {row['viral_epitope']}",
+        _cdr3b_label(row),
+        f"{int(row['survivor_blood_count'])} / {int(row['previvor_blood_count'])}",
+        f"{int(row['tumor_adca_count'])} / {int(row['premalignant_ta_count'])}",
+        "yes" if _bool(row["mmrd_crc_associated"]) else "no",
     ]
     return "| " + " | ".join(_markdown_cell(value) for value in values) + " |"
 

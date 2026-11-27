@@ -4,16 +4,19 @@ import pandas as pd
 
 from tcrmimicry.figures import (
     CANDIDATE_FIGURE_OUTPUTS,
+    CLINICAL_FIGURE_OUTPUTS,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
     build_candidate_figures,
+    build_clinical_figures,
     build_literature_case_figures,
     build_model_input_figures,
     build_neighbor_figures,
     build_report_figures,
     save_candidate_figures,
+    save_clinical_figures,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -125,6 +128,30 @@ def test_save_candidate_figures_writes_pngs(tmp_path: Path) -> None:
     assert set(paths) == set(CANDIDATE_FIGURE_OUTPUTS)
     assert sorted(path.name for path in paths.values()) == sorted(
         CANDIDATE_FIGURE_OUTPUTS.values()
+    )
+    assert all(path.stat().st_size > 1_000 for path in paths.values())
+
+    _close_figures(figures)
+
+
+def test_build_clinical_figures_returns_all_figures() -> None:
+    figures = build_clinical_figures(_clinical_clone_summary())
+
+    assert set(figures) == set(CLINICAL_FIGURE_OUTPUTS)
+    assert all(len(figure.axes) == 1 for figure in figures.values())
+    assert all(figure.axes[0].patches for figure in figures.values())
+
+    _close_figures(figures)
+
+
+def test_save_clinical_figures_writes_pngs(tmp_path: Path) -> None:
+    figures = build_clinical_figures(_clinical_clone_summary())
+
+    paths = save_clinical_figures(figures, tmp_path, dpi=72)
+
+    assert set(paths) == set(CLINICAL_FIGURE_OUTPUTS)
+    assert sorted(path.name for path in paths.values()) == sorted(
+        CLINICAL_FIGURE_OUTPUTS.values()
     )
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
@@ -286,5 +313,45 @@ def _model_input_summary() -> pd.DataFrame:
             "model_input_status": ["ready", "ready", "missing_inputs"],
             "model_count": [18, 11, 11],
             "candidate_count": [18, 11, 11],
+        }
+    )
+
+
+def _clinical_clone_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "ls_clone_id": [
+                "duzagac_2026:RNF43-3_C5",
+                "duzagac_2026:TGFBR2-4_C2",
+                "duzagac_2026:MSH3_C1",
+            ],
+            "ls_epitope": ["RNF43-3", "TGFBR2-4", "MSH3"],
+            "ls_hla": ["HLA-A*02:01", "HLA-B*07:02", "HLA-A*02:01"],
+            "survivor_blood_count": [0, 2, 0],
+            "previvor_blood_count": [0, 0, 3],
+            "tumor_adca_count": [0, 0, 0],
+            "premalignant_ta_count": [0, 0, 0],
+            "mmrd_crc_associated": [True, False, False],
+            "is_public": [False, True, True],
+            "is_dual_reactive": [False, False, False],
+            "expansion_category": ["Medium", "Large", "Medium"],
+            "has_viral_candidate": [True, True, True],
+            "candidate_count": [1, 1, 1],
+            "best_candidate_rank": [1, 4, 20],
+            "best_triage_score": [12, 7, 4],
+            "best_candidate_tier": [
+                "exact_vj_reuse",
+                "medium",
+                "deprioritize_public_cmv",
+            ],
+            "best_viral_antigen_species": ["YFV", "EBV", "CMV"],
+            "best_viral_epitope": ["LLWNGPMAV", "RPPIFIRRL", "NLVPMVATV"],
+            "best_cdr3b_edit_distance": [0, 2, 2],
+            "best_cdr3b_edit_similarity": [1, 0.89, 0.85],
+            "exact_cdr3b_reuse_count": [1, 0, 0],
+            "has_exact_cdr3b_reuse": [True, False, False],
+            "has_same_trbv": [True, True, True],
+            "has_same_trbj": [True, True, True],
+            "has_structure_ready_candidate": [True, True, True],
         }
     )
