@@ -240,6 +240,18 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_decoy_null_figure",
+        Path("results/figures/ls_viral_boltz_decoy_null.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_decoy_null_report",
+        Path("results/reports/ls_viral_boltz_decoy_null.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_viral_boltz_rnf43_yfv_report",
         Path("results/reports/ls_viral_boltz_rnf43_yfv_report.md"),
         "text",

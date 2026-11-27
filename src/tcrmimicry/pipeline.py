@@ -207,6 +207,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_decoy_null.py",
     ),
     PipelineStep(
+        key="build_ls_viral_boltz_decoy_null_report",
+        description="Plot and render the Boltz wrong-pMHC decoy null",
+        script="scripts/build_ls_viral_boltz_decoy_null_report.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_boltz_case_report",
         description="Render the RNF43/YFV Boltz structure report",
         script="scripts/build_ls_viral_boltz_case_report.py",

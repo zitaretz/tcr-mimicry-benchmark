@@ -25,6 +25,7 @@ from tcrmimicry.report import (
     build_top_ready_model_report,
     render_boltz_atlas_markdown,
     render_boltz_case_markdown,
+    render_boltz_decoy_null_markdown,
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     select_blocked_model_inputs,
@@ -232,6 +233,55 @@ def test_render_boltz_atlas_markdown_summarizes_multiple_cases() -> None:
     assert "- Completed cross-dock contexts: 2" in markdown
     assert "| 1 | RNF43-3 vs YFV | HLA-A\\*02:01 | 0.890 A | 2.775 A | 5 | 0.200 |" in markdown
     assert "| 1 | RNF43-3 TCR on YFV pMHC | 0.962 | 1.444 A | 0.242 A | 14/8 | 5 | 0.200 |" in markdown
+
+
+def test_render_boltz_decoy_null_markdown_summarizes_observed_vs_decoys() -> None:
+    markdown = render_boltz_decoy_null_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "selection_rank": 1,
+                    "source_tcr_label": "RNF43-3",
+                    "target_pmhc_context": "viral",
+                    "ls_epitope": "RNF43-3",
+                    "observed_cross_dock_completed": True,
+                    "observed_iptm": 0.96,
+                    "decoy_iptm_median": 0.91,
+                    "decoy_iptm_max": 0.92,
+                    "iptm_decoys_ge_observed": 0,
+                    "empirical_iptm_p_ge": 0.333333333,
+                    "completed_decoy_count": 2,
+                },
+                {
+                    "selection_rank": 2,
+                    "source_tcr_label": "RNF43-3",
+                    "target_pmhc_context": "viral",
+                    "ls_epitope": "RNF43-3",
+                    "observed_cross_dock_completed": False,
+                    "observed_iptm": "",
+                    "decoy_iptm_median": 0.92,
+                    "decoy_iptm_max": 0.93,
+                    "iptm_decoys_ge_observed": 0,
+                    "empirical_iptm_p_ge": "",
+                    "completed_decoy_count": 2,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# LS-vs-viral Boltz decoy null")
+    assert "- Completed wrong-pMHC decoys: 4" in markdown
+    assert "- Source-TCR decoy groups: 2" in markdown
+    assert "- Groups with an observed LS/viral cross-dock: 1" in markdown
+    assert "- Observed cross-docks beating every matched decoy by ipTM: 1" in markdown
+    assert "![Boltz decoy null]" in markdown
+    assert "| 1 | RNF43-3 TCR on viral pMHC | 0.960 | 0.910 | 0.920 | 0/2 | 0.333 |" in markdown
+
+
+def test_render_boltz_decoy_null_markdown_returns_empty_message() -> None:
+    markdown = render_boltz_decoy_null_markdown(pd.DataFrame())
+
+    assert "No Boltz decoy-null rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

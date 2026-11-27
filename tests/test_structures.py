@@ -18,10 +18,12 @@ from tcrmimicry.structures import (
     build_structure_contact_overlap,
     build_structure_contacts,
     build_structure_pair_geometry,
+    plot_boltz_decoy_null,
     plot_native_cross_dock_contact_grid,
     plot_structure_contact_footprint,
     plot_structure_pair_overlay,
     read_cif_atoms,
+    save_boltz_decoy_null_figure,
     save_native_cross_dock_contact_grid,
     save_structure_contact_footprint,
     save_structure_pair_overlay,
@@ -335,6 +337,34 @@ def test_build_boltz_decoy_null_returns_empty_schema_without_decoys() -> None:
 
     assert null.empty
     assert list(null.columns) == list(STRUCTURE_DECOY_NULL_COLUMNS)
+
+
+def test_plot_boltz_decoy_null_writes_png(tmp_path: Path) -> None:
+    decoy_null = build_boltz_decoy_null(
+        _cross_dock_summary(),
+        pd.DataFrame(
+            [
+                _decoy_run(
+                    "ls_tcr_on_decoy_viral_pmhc",
+                    target_candidate_id="candidate:other-a",
+                    target_pmhc_label="SARS-CoV-2",
+                    peptide="LLY",
+                    structure_confidence=0.80,
+                    iptm=0.70,
+                ),
+            ]
+        ),
+    )
+
+    figure = plot_boltz_decoy_null(decoy_null)
+    out = save_boltz_decoy_null_figure(
+        figure,
+        tmp_path / "decoy_null.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
 
 
 def test_plot_native_cross_dock_contact_grid_writes_png(tmp_path: Path) -> None:
