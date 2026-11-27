@@ -197,6 +197,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_atlas_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_structure_clinical_context",
+        description="Join Boltz structure metrics to LS clinical context",
+        script="scripts/build_ls_viral_structure_clinical_context.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_structure_model_input_figures",
         description="Plot LS-vs-viral TCR-pMHC model input readiness",
         script="scripts/build_ls_viral_structure_model_input_figures.py",

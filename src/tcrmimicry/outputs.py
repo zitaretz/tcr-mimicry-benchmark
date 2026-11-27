@@ -232,6 +232,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_viral_structure_clinical_context",
+        Path("results/tables/ls_viral_structure_clinical_context.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",
