@@ -28,6 +28,7 @@ from tcrmimicry.report import (
     render_boltz_decoy_null_markdown,
     render_candidate_markdown,
     render_clinical_overlap_markdown,
+    render_clinical_source_enrichment_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
@@ -401,6 +402,44 @@ def test_render_structure_decoy_clone_clinical_markdown_returns_empty_message() 
     markdown = render_structure_decoy_clone_clinical_markdown(pd.DataFrame())
 
     assert "No clone-level Boltz decoy clinical rows are available yet." in markdown
+
+
+def test_render_clinical_source_enrichment_markdown_summarizes_rows() -> None:
+    markdown = render_clinical_source_enrichment_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "group_label": "All recurrent LS TCRs",
+                    "clone_count": 100,
+                    "blood_count_sum": 100,
+                    "tissue_count_sum": 10,
+                    "blood_fraction": 100 / 110,
+                    "odds_ratio_vs_recurrent": 1,
+                    "fisher_p_vs_recurrent": 1,
+                },
+                {
+                    "group_label": "Exact viral CDR3-beta reuse",
+                    "clone_count": 3,
+                    "blood_count_sum": 7,
+                    "tissue_count_sum": 1,
+                    "blood_fraction": 7 / 8,
+                    "odds_ratio_vs_recurrent": 0.7,
+                    "fisher_p_vs_recurrent": 0.5,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# LS-vs-viral clinical source enrichment")
+    assert "100 blood vs 10 tissue" in markdown
+    assert "![Clinical source enrichment]" in markdown
+    assert "| Exact viral CDR3-beta reuse | 3 | 7 | 1 | 0.875 | 0.700 | 0.500 |" in markdown
+
+
+def test_render_clinical_source_enrichment_markdown_returns_empty_message() -> None:
+    markdown = render_clinical_source_enrichment_markdown(pd.DataFrame())
+
+    assert "No clinical source-enrichment rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

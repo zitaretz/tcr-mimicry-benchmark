@@ -5,12 +5,14 @@ from tcrmimicry.clinical import (
     CANDIDATE_CLINICAL_OVERLAP_COLUMNS,
     CLINICAL_CLONE_SUMMARY_COLUMNS,
     CLINICAL_GROUP_SUMMARY_COLUMNS,
+    CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
+    build_clinical_source_enrichment,
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
@@ -241,6 +243,85 @@ def test_build_structure_decoy_clone_clinical_context_returns_empty_schema() -> 
     )
 
 
+def test_build_clinical_source_enrichment_compares_to_recurrent_background() -> None:
+    enrichment = build_clinical_source_enrichment(
+        recurrent_clonotypes=pd.DataFrame(
+            [
+                _source_counts("rec:a", survivor=8, previvor=2),
+                _source_counts("rec:b", survivor=2, premalignant=2),
+                _source_counts("rec:c", tumor=1),
+            ]
+        ),
+        clinical_clone_summary=pd.DataFrame(
+            [
+                _clinical_source_clone(
+                    "ls:a",
+                    survivor=3,
+                    previvor=1,
+                    exact=True,
+                    structure_ready=True,
+                ),
+                _clinical_source_clone(
+                    "ls:b",
+                    survivor=1,
+                    premalignant=1,
+                    structure_ready=True,
+                ),
+                _clinical_source_clone("ls:c"),
+            ]
+        ),
+        structure_decoy_clone_context=pd.DataFrame(
+            [
+                _structure_decoy_source_clone(
+                    "ls:a",
+                    survivor=3,
+                    previvor=1,
+                    observed=1,
+                    beat_all=1,
+                ),
+                _structure_decoy_source_clone(
+                    "ls:b",
+                    survivor=1,
+                    premalignant=1,
+                ),
+            ]
+        ),
+    )
+
+    assert list(enrichment.columns) == list(CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
+    assert enrichment["group_id"].tolist() == [
+        "all_recurrent_clonotypes",
+        "validated_table_s7",
+        "exact_viral_cdr3b_reuse",
+        "structure_ready",
+        "boltz_decoy_tested",
+        "boltz_observed_cross_dock",
+        "boltz_observed_beats_decoys",
+    ]
+    assert enrichment.loc[0, "blood_count_sum"] == 12
+    assert enrichment.loc[0, "tissue_count_sum"] == 3
+
+    observed = enrichment.loc[
+        enrichment["group_id"].eq("boltz_observed_cross_dock")
+    ].iloc[0]
+    assert observed["clone_count"] == 1
+    assert observed["blood_count_sum"] == 4
+    assert observed["tissue_count_sum"] == 0
+    assert observed["blood_fraction"] == 1
+    assert 0 <= observed["fisher_p_vs_recurrent"] <= 1
+
+
+def test_build_clinical_source_enrichment_returns_empty_schema() -> None:
+    enrichment = build_clinical_source_enrichment(
+        recurrent_clonotypes=pd.DataFrame(),
+        clinical_clone_summary=pd.DataFrame(),
+        structure_decoy_clone_context=pd.DataFrame(),
+    )
+
+    assert enrichment.empty
+    assert list(enrichment.columns) == list(CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -452,4 +533,55 @@ def _validated_tcr(
         "is_public": is_public,
         "is_dual_reactive": False,
         "expansion_category": "Medium",
+    }
+
+
+def _source_counts(
+    clone_id: str,
+    survivor: int = 0,
+    previvor: int = 0,
+    tumor: int = 0,
+    premalignant: int = 0,
+) -> dict[str, object]:
+    return {
+        "clonotype_id": clone_id,
+        "survivor_blood_count": survivor,
+        "previvor_blood_count": previvor,
+        "tumor_adca_count": tumor,
+        "premalignant_ta_count": premalignant,
+    }
+
+
+def _clinical_source_clone(
+    clone_id: str,
+    survivor: int = 0,
+    previvor: int = 0,
+    tumor: int = 0,
+    premalignant: int = 0,
+    exact: bool = False,
+    structure_ready: bool = False,
+) -> dict[str, object]:
+    return {
+        "ls_clone_id": clone_id,
+        "has_exact_cdr3b_reuse": exact,
+        "has_structure_ready_candidate": structure_ready,
+        **_source_counts(clone_id, survivor, previvor, tumor, premalignant),
+    }
+
+
+def _structure_decoy_source_clone(
+    clone_id: str,
+    survivor: int = 0,
+    previvor: int = 0,
+    tumor: int = 0,
+    premalignant: int = 0,
+    observed: int = 0,
+    beat_all: int = 0,
+) -> dict[str, object]:
+    return {
+        "ls_clone_id": clone_id,
+        "decoy_candidate_count": 1,
+        "observed_decoy_candidate_count": observed,
+        "beat_all_decoy_candidate_count": beat_all,
+        **_source_counts(clone_id, survivor, previvor, tumor, premalignant),
     }

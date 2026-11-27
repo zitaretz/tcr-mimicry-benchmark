@@ -625,6 +625,50 @@ def render_structure_decoy_clone_clinical_markdown(context: pd.DataFrame) -> str
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_clinical_source_enrichment_markdown(enrichment: pd.DataFrame) -> str:
+    """Render clinical blood/tissue source skew for LS-vs-viral clone subsets."""
+    lines = [
+        "# LS-vs-viral clinical source enrichment",
+        "",
+    ]
+    if enrichment.empty:
+        lines.append("No clinical source-enrichment rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    background = enrichment.iloc[0]
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            (
+                "- All recurrent LS clonotypes are "
+                f"{_format_float(background['blood_fraction'])} blood by overlap "
+                f"count ({int(background['blood_count_sum'])} blood vs "
+                f"{int(background['tissue_count_sum'])} tissue)."
+            ),
+            "- Odds ratios below compare each subset to that full recurrent-clonotype source skew.",
+            "",
+            "![Clinical source enrichment](../figures/ls_viral_clinical_source_enrichment.png)",
+            "",
+            "## Source skew",
+            "",
+            "| Group | Clones | Blood | Tissue | Blood fraction | Odds ratio vs recurrent | Fisher p |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in enrichment.to_dict("records"):
+        lines.append(_clinical_source_enrichment_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "Counts are aggregate source-overlap counts from Duzagac supplement tables, not independent patient-level observations, so this is a calibration view rather than a powered clinical test.",
+        ]
+    )
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_clinical_overlap_markdown(
     candidate_clinical_overlap: pd.DataFrame,
     clinical_clone_summary: pd.DataFrame,
@@ -1366,6 +1410,18 @@ def _structure_decoy_clone_clinical_markdown_row(row: dict[str, object]) -> str:
         f"| {candidates} "
         f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
         f"| {'yes' if _bool(row['is_public']) else 'no'} |"
+    )
+
+
+def _clinical_source_enrichment_markdown_row(row: dict[str, object]) -> str:
+    return (
+        f"| {_markdown_cell(row['group_label'])} "
+        f"| {int(row['clone_count'])} "
+        f"| {int(row['blood_count_sum'])} "
+        f"| {int(row['tissue_count_sum'])} "
+        f"| {_format_float(row['blood_fraction'])} "
+        f"| {_format_float(row['odds_ratio_vs_recurrent'])} "
+        f"| {_format_float(row['fisher_p_vs_recurrent'])} |"
     )
 
 

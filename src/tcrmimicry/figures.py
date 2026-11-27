@@ -49,6 +49,9 @@ STRUCTURE_DECOY_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clinical_context.
 STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = (
     "ls_viral_boltz_decoy_clone_clinical_context.png"
 )
+CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = (
+    "ls_viral_clinical_source_enrichment.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -970,12 +973,88 @@ def plot_structure_decoy_clone_clinical_context(context: pd.DataFrame) -> Figure
     return figure
 
 
+def plot_clinical_source_enrichment(enrichment: pd.DataFrame) -> Figure:
+    """Plot blood/tissue source skew across clinical TCR subsets."""
+    if enrichment.empty:
+        raise ValueError("Cannot plot an empty clinical source-enrichment table.")
+
+    plot_df = enrichment.iloc[::-1].copy()
+    labels = plot_df["group_label"].tolist()
+    blood_fractions = pd.to_numeric(
+        plot_df["blood_fraction"],
+        errors="coerce",
+    ).fillna(0)
+    background = float(enrichment.iloc[0]["recurrent_background_blood_fraction"])
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.2, 0.48 * len(plot_df) + 1.6)
+    figure, axis = plt.subplots(figsize=(8.2, figure_height), layout="constrained")
+    positions = range(len(plot_df))
+
+    axis.barh(
+        positions,
+        blood_fractions,
+        color=[
+            "#756bb1" if row.group_id != "all_recurrent_clonotypes" else "#2c7fb8"
+            for row in plot_df.itertuples()
+        ],
+        height=0.62,
+    )
+    axis.axvline(
+        background,
+        color="#252525",
+        linestyle="--",
+        linewidth=1,
+        alpha=0.8,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        blood = int(row.blood_count_sum)
+        tissue = int(row.tissue_count_sum)
+        value = float(row.blood_fraction)
+        axis.text(
+            min(value + 0.02, 0.99),
+            index,
+            f"{blood}/{tissue}",
+            va="center",
+            ha="left" if value < 0.92 else "right",
+            fontsize=8.5,
+            color="#252525",
+        )
+
+    axis.set_yticks(positions, labels=labels)
+    axis.set_xlim(0, 1.05)
+    axis.set_xlabel("Blood fraction of blood + tissue overlap counts")
+    axis.set_title("Clinical source skew versus all recurrent LS TCRs", pad=12, weight="bold")
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
     dpi: int = 180,
 ) -> Path:
     """Save the Boltz decoy clinical-context figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_clinical_source_enrichment_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the clinical source-enrichment figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
