@@ -822,6 +822,56 @@ def render_recurrent_viral_neighbor_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_stratified_null_markdown(null: pd.DataFrame) -> str:
+    """Render the broad recurrent viral-neighbor matched null report."""
+    lines = [
+        "# Broad recurrent viral-neighbor stratified null",
+        "",
+    ]
+    if null.empty:
+        lines.append("No recurrent viral-neighbor stratified-null rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    first = null.iloc[0]
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            (
+                f"- Viral-neighbor rows held fixed: "
+                f"{int(first['viral_neighbor_total'])}"
+            ),
+            (
+                f"- Shuffled strata: {int(first['stratum_count'])} "
+                "HLA x CDR3-beta-length x publicness bins"
+            ),
+            (
+                f"- Variable strata: {int(first['variable_stratum_count'])}"
+            ),
+            f"- Matched permutations: {int(first['permutation_count'])}",
+            "",
+            "![Broad recurrent viral-neighbor stratified null](../figures/ls_recurrent_viral_stratified_null.png)",
+            "",
+            "## Matched null",
+            "",
+            "| Feature | Observed +/n | Observed fraction | Null median fraction | Null 5-95% | Empirical p >= observed |",
+            "| --- | ---: | ---: | ---: | --- | ---: |",
+        ]
+    )
+
+    for row in null.to_dict("records"):
+        lines.append(_recurrent_stratified_null_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "The null shuffles viral-neighbor labels only within rows sharing the same HLA, CDR3-beta length, and LS publicness flag. It therefore tests whether the broad clinical signal is still high after preserving those simple sequence/publicness strata.",
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -1562,6 +1612,28 @@ def _recurrent_neighbor_markdown_row(row: dict[str, object]) -> str:
         f"| {int(row['nearest_cdr3b_edit_distance'])} "
         f"| {_format_float(row['best_peptide_edit_similarity'])} "
         f"| {_markdown_cell(', '.join(flags) if flags else 'none')} |"
+    )
+
+
+def _recurrent_stratified_null_markdown_row(row: dict[str, object]) -> str:
+    viral_neighbor_total = int(row["viral_neighbor_total"])
+    null_low = (
+        float(row["null_p05_positive"]) / viral_neighbor_total
+        if viral_neighbor_total
+        else float("nan")
+    )
+    null_high = (
+        float(row["null_p95_positive"]) / viral_neighbor_total
+        if viral_neighbor_total
+        else float("nan")
+    )
+    return (
+        f"| {_markdown_cell(row['feature_label'])} "
+        f"| {int(row['observed_positive'])}/{viral_neighbor_total} "
+        f"| {_format_float(row['observed_fraction'])} "
+        f"| {_format_float(row['null_median_fraction'])} "
+        f"| {_format_float(null_low)}-{_format_float(null_high)} "
+        f"| {_format_float(row['empirical_p_ge'])} |"
     )
 
 

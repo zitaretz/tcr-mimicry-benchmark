@@ -30,6 +30,7 @@ from tcrmimicry.report import (
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
     render_recurrent_viral_neighbor_markdown,
+    render_recurrent_viral_stratified_null_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
@@ -518,6 +519,41 @@ def test_render_recurrent_viral_neighbor_markdown_returns_empty_message() -> Non
     )
 
     assert "No recurrent LS viral-neighbor rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_stratified_null_markdown_summarizes_rows() -> None:
+    markdown = render_recurrent_viral_stratified_null_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "feature_label": "Any blood",
+                    "observed_positive": 35,
+                    "viral_neighbor_total": 100,
+                    "observed_fraction": 0.35,
+                    "null_median_positive": 10,
+                    "null_p05_positive": 5,
+                    "null_p95_positive": 15,
+                    "null_median_fraction": 0.1,
+                    "empirical_p_ge": 0.001,
+                    "stratum_count": 12,
+                    "variable_stratum_count": 6,
+                    "permutation_count": 1000,
+                }
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Broad recurrent viral-neighbor stratified null")
+    assert "Viral-neighbor rows held fixed: 100" in markdown
+    assert "12 HLA x CDR3-beta-length x publicness bins" in markdown
+    assert "![Broad recurrent viral-neighbor stratified null]" in markdown
+    assert "| Any blood | 35/100 | 0.350 | 0.100 | 0.050-0.150 | 0.001 |" in markdown
+
+
+def test_render_recurrent_viral_stratified_null_markdown_returns_empty_message() -> None:
+    markdown = render_recurrent_viral_stratified_null_markdown(pd.DataFrame())
+
+    assert "No recurrent viral-neighbor stratified-null rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

@@ -55,6 +55,9 @@ CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = (
 RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = (
     "ls_recurrent_viral_feature_enrichment.png"
 )
+RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = (
+    "ls_recurrent_viral_stratified_null.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1120,6 +1123,95 @@ def plot_recurrent_viral_feature_enrichment(enrichment: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_recurrent_viral_stratified_null(null: pd.DataFrame) -> Figure:
+    """Plot observed feature fractions against a matched viral-neighbor null."""
+    if null.empty:
+        raise ValueError("Cannot plot an empty recurrent viral-neighbor null table.")
+
+    plot_df = null.iloc[::-1].copy()
+    observed = pd.to_numeric(plot_df["observed_fraction"], errors="coerce").fillna(0)
+    viral_total = pd.to_numeric(
+        plot_df["viral_neighbor_total"],
+        errors="coerce",
+    ).fillna(1)
+    null_median = (
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+    null_p05 = (
+        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+    null_p95 = (
+        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.6, 0.5 * len(plot_df) + 1.6)
+    figure, axis = plt.subplots(figsize=(8.4, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+
+    axis.hlines(
+        positions,
+        null_p05,
+        null_p95,
+        color="#9e9e9e",
+        linewidth=5,
+        alpha=0.7,
+        label="matched null 5-95%",
+    )
+    axis.scatter(
+        null_median,
+        positions,
+        color="#525252",
+        s=45,
+        label="matched null median",
+        zorder=3,
+    )
+    axis.scatter(
+        observed,
+        positions,
+        color="#2c7fb8",
+        edgecolor="white",
+        linewidth=0.8,
+        s=70,
+        label="observed viral-neighbor rows",
+        zorder=4,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.observed_fraction) + 0.012,
+            index,
+            f"{int(row.observed_positive)}/{int(row.viral_neighbor_total)}",
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
+    axis.set_yticks(positions, labels=plot_df["feature_label"].tolist())
+    axis.set_xlim(0, min(1.0, max_x))
+    axis.set_xlabel("Fraction among exact/near viral-neighbor LS rows")
+    axis.set_title(
+        "Viral-neighbor signal after HLA, length, and publicness matching",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1148,6 +1240,17 @@ def save_recurrent_viral_feature_enrichment_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the broad recurrent viral-neighbor feature-enrichment figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_recurrent_viral_stratified_null_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the broad recurrent viral-neighbor stratified-null figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

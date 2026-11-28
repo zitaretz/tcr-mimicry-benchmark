@@ -17,6 +17,7 @@ from tcrmimicry.figures import (
     build_report_figures,
     plot_clinical_source_enrichment,
     plot_recurrent_viral_feature_enrichment,
+    plot_recurrent_viral_stratified_null,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
@@ -26,6 +27,7 @@ from tcrmimicry.figures import (
     save_model_input_figures,
     save_neighbor_figures,
     save_recurrent_viral_feature_enrichment_figure,
+    save_recurrent_viral_stratified_null_figure,
     save_report_figures,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
@@ -248,6 +250,21 @@ def test_plot_recurrent_viral_feature_enrichment_writes_png(tmp_path: Path) -> N
     figure.clf()
 
 
+def test_plot_recurrent_viral_stratified_null_writes_png(tmp_path: Path) -> None:
+    figure = plot_recurrent_viral_stratified_null(
+        _recurrent_viral_stratified_null()
+    )
+
+    out = save_recurrent_viral_stratified_null_figure(
+        figure,
+        tmp_path / "recurrent_viral_stratified_null.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -385,6 +402,27 @@ def _recurrent_viral_feature_enrichment() -> pd.DataFrame:
             "non_neighbor_fraction": [0.1, 0.015, 0.01],
             "odds_ratio": [9, 7.3, 24.8],
             "fisher_p": [0.01, 0.02, 0.001],
+        }
+    )
+
+
+def _recurrent_viral_stratified_null() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "feature_id": ["any_blood", "adca_or_ta", "dual_reactive"],
+            "feature_label": ["Any blood", "Tumor or TA", "Dual-reactive"],
+            "observed_positive": [350, 24, 24],
+            "viral_neighbor_total": [1192, 1192, 1192],
+            "observed_fraction": [0.294, 0.02, 0.02],
+            "null_mean_positive": [20.1, 4.0, 3.0],
+            "null_median_positive": [20, 4, 3],
+            "null_p05_positive": [15, 1, 0],
+            "null_p95_positive": [25, 8, 6],
+            "null_median_fraction": [0.017, 0.003, 0.003],
+            "empirical_p_ge": [0.001, 0.001, 0.001],
+            "stratum_count": [30, 30, 30],
+            "variable_stratum_count": [10, 10, 10],
+            "permutation_count": [1000, 1000, 1000],
         }
     )
 
