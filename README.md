@@ -168,6 +168,20 @@ python scripts/build_ls_viral_neighbor_figures.py
 
 This writes clone-level and viral-species PNGs under `results/figures/`.
 
+## Broad recurrent viral-neighbor scan
+
+Scan every HLA-typed recurrent LS clonotype row from Table S5 for same-HLA
+public viral CDR3-beta sequences within edit distance 2:
+
+```bash
+python scripts/build_ls_recurrent_viral_neighbors.py
+python scripts/build_ls_recurrent_viral_neighbor_report.py
+```
+
+This writes the broad exact/near viral-neighbor table under `data/processed/`
+and clinical feature-enrichment TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

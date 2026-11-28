@@ -1,11 +1,13 @@
 import pandas as pd
 
 from tcrmimicry.matches import (
+    LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS,
     LS_VIRAL_BENCHMARK_COLUMNS,
     LS_VIRAL_EXACT_MATCH_COLUMNS,
     LS_VIRAL_NEGATIVE_CONTROL_COLUMNS,
     LS_VIRAL_NEIGHBOR_COLUMNS,
     LS_VIRAL_PEPTIDE_SIMILARITY_COLUMNS,
+    build_ls_recurrent_viral_neighbors,
     build_ls_viral_benchmark,
     build_ls_viral_exact_matches,
     build_ls_viral_negative_controls,
@@ -222,6 +224,83 @@ def test_build_ls_viral_neighbors_rejects_nonpositive_neighbor_count() -> None:
         raise AssertionError("Expected an invalid neighbors_per_clone error")
 
 
+def test_build_ls_recurrent_viral_neighbors_keeps_exact_and_near_hits() -> None:
+    viral = pd.DataFrame(
+        [
+            _viral_neighbor_row(
+                "vdjdb:exact",
+                "CASSIRSSYEQYF",
+                antigen_species="YFV",
+                vdjdb_score=2,
+            ),
+            _viral_neighbor_row(
+                "vdjdb:near",
+                "CASSIRSSYEQFF",
+                antigen_species="CMV",
+                vdjdb_score=1,
+            ),
+            _viral_neighbor_row(
+                "vdjdb:other-hla",
+                "CASSIRSSYEQFF",
+                hla="HLA-B*08:01",
+            ),
+            _viral_neighbor_row("vdjdb:far", "CASSNEGATIVEA"),
+        ]
+    )
+
+    neighbors = build_ls_recurrent_viral_neighbors(
+        _recurrent_clonotypes().head(1),
+        viral,
+        _ls_epitopes(),
+        max_cdr3b_edit_distance=1,
+        neighbors_per_clonotype=2,
+    )
+
+    assert list(neighbors.columns) == list(LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+    assert neighbors["viral_source_record"].tolist() == [
+        "vdjdb:exact",
+        "vdjdb:near",
+    ]
+    assert neighbors["cdr3b_edit_distance"].tolist() == [0, 1]
+    assert neighbors["cdr3b_match"].tolist() == [True, False]
+    assert neighbors["ls_clonotype_id"].tolist() == ["S1_RNF43-3_clonotype1"] * 2
+    assert neighbors["ls_peptide"].tolist() == ["TQLARFFPI"] * 2
+
+
+def test_build_ls_recurrent_viral_neighbors_returns_empty_schema_without_hits() -> None:
+    neighbors = build_ls_recurrent_viral_neighbors(
+        _recurrent_clonotypes(),
+        pd.DataFrame(
+            [
+                _viral_neighbor_row(
+                    "vdjdb:far",
+                    "CASSNEGATIVEA",
+                    hla="HLA-B*08:01",
+                ),
+            ]
+        ),
+        _ls_epitopes(),
+        max_cdr3b_edit_distance=1,
+    )
+
+    assert neighbors.empty
+    assert list(neighbors.columns) == list(LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+
+
+def test_build_ls_recurrent_viral_neighbors_rejects_negative_edit_distance() -> None:
+    try:
+        build_ls_recurrent_viral_neighbors(
+            _recurrent_clonotypes(),
+            _viral_tcrs(),
+            _ls_epitopes(),
+            max_cdr3b_edit_distance=-1,
+        )
+    except ValueError as error:
+        assert "max_cdr3b_edit_distance" in str(error)
+    else:
+        raise AssertionError("Expected an invalid max_cdr3b_edit_distance error")
+
+
 def test_build_ls_viral_benchmark_stacks_positives_and_negatives() -> None:
     positives = build_ls_viral_peptide_similarity(
         _peptide_exact_matches(),
@@ -331,6 +410,41 @@ def _ls_epitopes() -> pd.DataFrame:
                 "hla": "HLA-B*07:02",
                 "median_binding_affinity_nm": 28.436,
                 "binding_stability_hours": 3.7612,
+            }
+        ]
+    )
+
+
+def _recurrent_clonotypes() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "source_workbook": "mmc6.xlsx",
+                "source_sheet": "Table S5",
+                "clonotype_id": "S1_RNF43-3_clonotype1",
+                "selected_tcr": "",
+                "raw_neoag_specificity": "RNF43-3",
+                "epitope_id": "RNF43-3",
+                "sample_id": "S1",
+                "trav": "TRAV12-2",
+                "traj": "TRAJ42",
+                "cdr3a": "CAASSSNTGKLIF",
+                "trbv": "TRBV7-2",
+                "trbj": "TRBJ2-7",
+                "cdr3b": "CASSIRSSYEQYF",
+                "survivor_blood_count": 1,
+                "previvor_blood_count": 0,
+                "tumor_adca_count": 0,
+                "premalignant_ta_count": 0,
+                "mmrd_crc_overlap_count": 0,
+                "present_in_survivors": True,
+                "present_in_previvors": False,
+                "is_public": False,
+                "is_dual_reactive": False,
+                "dual_reactive_count": 0,
+                "frequency": 1,
+                "proportion": 0.1,
+                "expansion_category": "",
             }
         ]
     )

@@ -16,6 +16,7 @@ from tcrmimicry.figures import (
     build_neighbor_figures,
     build_report_figures,
     plot_clinical_source_enrichment,
+    plot_recurrent_viral_feature_enrichment,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
@@ -24,6 +25,7 @@ from tcrmimicry.figures import (
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
+    save_recurrent_viral_feature_enrichment_figure,
     save_report_figures,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
@@ -231,6 +233,21 @@ def test_plot_clinical_source_enrichment_writes_png(tmp_path: Path) -> None:
     figure.clf()
 
 
+def test_plot_recurrent_viral_feature_enrichment_writes_png(tmp_path: Path) -> None:
+    figure = plot_recurrent_viral_feature_enrichment(
+        _recurrent_viral_feature_enrichment()
+    )
+
+    out = save_recurrent_viral_feature_enrichment_figure(
+        figure,
+        tmp_path / "recurrent_viral_feature_enrichment.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -351,6 +368,23 @@ def _clinical_source_enrichment() -> pd.DataFrame:
             "tissue_count_sum": [10, 1],
             "blood_fraction": [0.91, 0.88],
             "recurrent_background_blood_fraction": [0.91, 0.91],
+        }
+    )
+
+
+def _recurrent_viral_feature_enrichment() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "feature_id": ["any_blood", "adca_or_ta", "public"],
+            "feature_label": ["Any blood", "Tumor or TA", "Public clonotype"],
+            "viral_neighbor_positive": [10, 2, 4],
+            "viral_neighbor_total": [20, 20, 20],
+            "viral_neighbor_fraction": [0.5, 0.1, 0.2],
+            "non_neighbor_positive": [200, 30, 20],
+            "non_neighbor_total": [2000, 2000, 2000],
+            "non_neighbor_fraction": [0.1, 0.015, 0.01],
+            "odds_ratio": [9, 7.3, 24.8],
+            "fisher_p": [0.01, 0.02, 0.001],
         }
     )
 

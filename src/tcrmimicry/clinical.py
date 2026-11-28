@@ -5,6 +5,8 @@ from __future__ import annotations
 import pandas as pd
 from scipy.stats import fisher_exact
 
+from tcrmimicry.matches import recurrent_clonotype_row_id
+
 CLINICAL_FIELDS = (
     "survivor_blood_count",
     "previvor_blood_count",
@@ -227,6 +229,67 @@ CLINICAL_SOURCE_ENRICHMENT_COLUMNS = (
     "recurrent_background_blood_fraction",
     "odds_ratio_vs_recurrent",
     "fisher_p_vs_recurrent",
+)
+
+RECURRENT_VIRAL_CLINICAL_COLUMNS = (
+    "ls_recurrent_id",
+    "clonotype_id",
+    "epitope_id",
+    "sample_id",
+    "hla",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "survivor_blood_count",
+    "previvor_blood_count",
+    "tumor_adca_count",
+    "premalignant_ta_count",
+    "mmrd_crc_overlap_count",
+    "present_in_survivors",
+    "present_in_previvors",
+    "is_public",
+    "is_dual_reactive",
+    "dual_reactive_count",
+    "frequency",
+    "proportion",
+    "expansion_category",
+    "has_viral_neighbor",
+    "viral_neighbor_count",
+    "exact_viral_cdr3b_reuse_count",
+    "has_exact_viral_cdr3b_reuse",
+    "unique_viral_species",
+    "nearest_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "best_peptide_edit_similarity",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+)
+
+RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS = (
+    "feature_id",
+    "feature_label",
+    "viral_neighbor_positive",
+    "viral_neighbor_total",
+    "viral_neighbor_fraction",
+    "non_neighbor_positive",
+    "non_neighbor_total",
+    "non_neighbor_fraction",
+    "odds_ratio",
+    "fisher_p",
+)
+
+RECURRENT_VIRAL_FEATURES = (
+    ("survivor_blood", "Survivor blood"),
+    ("previvor_blood", "Previvor blood"),
+    ("any_blood", "Any blood"),
+    ("adca_or_ta", "Tumor or TA"),
+    ("mmrd_crc", "MMRd CRC overlap"),
+    ("public", "Public clonotype"),
+    ("dual_reactive", "Dual-reactive"),
+    ("expanded", "Expanded"),
 )
 
 
@@ -474,6 +537,111 @@ def build_clinical_source_enrichment(
         )
 
     return pd.DataFrame(rows, columns=CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
+
+
+def build_recurrent_viral_neighbor_clinical_summary(
+    recurrent_clonotypes: pd.DataFrame,
+    recurrent_viral_neighbors: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize viral-neighbor status for every HLA-typed recurrent LS clonotype."""
+    if recurrent_clonotypes.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_CLINICAL_COLUMNS)
+
+    summary = _prepare_recurrent_clinical_rows(recurrent_clonotypes, ls_epitopes)
+    if summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_CLINICAL_COLUMNS)
+
+    neighbor_summary = _summarize_recurrent_neighbors(recurrent_viral_neighbors)
+    if not neighbor_summary.empty:
+        summary = summary.merge(neighbor_summary, on="ls_recurrent_id", how="left")
+
+    count_columns = (
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "unique_viral_species",
+    )
+    for column in count_columns:
+        if column not in summary.columns:
+            summary[column] = 0
+        summary[column] = pd.to_numeric(summary[column], errors="coerce").fillna(0).astype(int)
+
+    for column in (
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ):
+        if column not in summary.columns:
+            summary[column] = ""
+        summary[column] = summary[column].fillna("")
+
+    summary["has_viral_neighbor"] = summary["viral_neighbor_count"].gt(0)
+    summary["has_exact_viral_cdr3b_reuse"] = (
+        summary["exact_viral_cdr3b_reuse_count"].gt(0)
+    )
+
+    return (
+        summary.loc[:, RECURRENT_VIRAL_CLINICAL_COLUMNS]
+        .sort_values(
+            [
+                "has_viral_neighbor",
+                "nearest_cdr3b_edit_distance",
+                "best_cdr3b_edit_similarity",
+                "epitope_id",
+                "clonotype_id",
+            ],
+            ascending=[False, True, False, True, True],
+        )
+        .reset_index(drop=True)
+    )
+
+
+def build_recurrent_viral_feature_enrichment(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare clinical features for recurrent LS TCRs with and without viral neighbors."""
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
+
+    viral = recurrent_viral_clinical_summary.loc[
+        recurrent_viral_clinical_summary["has_viral_neighbor"].map(_bool)
+    ]
+    non_viral = recurrent_viral_clinical_summary.loc[
+        ~recurrent_viral_clinical_summary["has_viral_neighbor"].map(_bool)
+    ]
+
+    rows = []
+    for feature_id, feature_label in RECURRENT_VIRAL_FEATURES:
+        viral_count = int(_recurrent_feature_mask(viral, feature_id).sum())
+        non_viral_count = int(_recurrent_feature_mask(non_viral, feature_id).sum())
+        rows.append(
+            {
+                "feature_id": feature_id,
+                "feature_label": feature_label,
+                "viral_neighbor_positive": viral_count,
+                "viral_neighbor_total": len(viral),
+                "viral_neighbor_fraction": (
+                    viral_count / len(viral) if len(viral) else float("nan")
+                ),
+                "non_neighbor_positive": non_viral_count,
+                "non_neighbor_total": len(non_viral),
+                "non_neighbor_fraction": (
+                    non_viral_count / len(non_viral)
+                    if len(non_viral)
+                    else float("nan")
+                ),
+                **_binary_feature_enrichment_stats(
+                    viral_count,
+                    len(viral),
+                    non_viral_count,
+                    len(non_viral),
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
 
 
 def build_structure_clinical_metrics(
@@ -781,6 +949,126 @@ def _clone_decoy_signal(row: dict[str, object]) -> str:
     return "decoys_only"
 
 
+def _prepare_recurrent_clinical_rows(
+    recurrent_clonotypes: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+) -> pd.DataFrame:
+    hla_by_epitope = dict(zip(ls_epitopes["epitope_id"].map(_text), ls_epitopes["hla"]))
+    rows = recurrent_clonotypes.copy()
+    rows["ls_recurrent_id"] = [
+        recurrent_clonotype_row_id(row) for row in rows.to_dict("records")
+    ]
+    rows["hla"] = rows["epitope_id"].map(hla_by_epitope).fillna("")
+
+    return rows.loc[
+        rows["cdr3b"].map(_text).ne("")
+        & rows["hla"].map(_text).ne("")
+    ].copy()
+
+
+def _summarize_recurrent_neighbors(neighbors: pd.DataFrame) -> pd.DataFrame:
+    if neighbors.empty:
+        return pd.DataFrame(
+            columns=[
+                "ls_recurrent_id",
+                "viral_neighbor_count",
+                "exact_viral_cdr3b_reuse_count",
+                "unique_viral_species",
+                "nearest_cdr3b_edit_distance",
+                "best_cdr3b_edit_similarity",
+                "best_peptide_edit_similarity",
+                "best_viral_antigen_species",
+                "best_viral_epitope",
+            ]
+        )
+
+    sorted_neighbors = neighbors.sort_values(
+        ["ls_recurrent_id", "neighbor_rank", "viral_source_record"]
+    )
+    first = sorted_neighbors.drop_duplicates("ls_recurrent_id").set_index(
+        "ls_recurrent_id"
+    )
+    grouped = neighbors.groupby("ls_recurrent_id", dropna=False).agg(
+        viral_neighbor_count=("neighbor_id", "size"),
+        exact_viral_cdr3b_reuse_count=("cdr3b_match", _sum_bool),
+        unique_viral_species=("viral_antigen_species", "nunique"),
+    )
+
+    for column in (
+        "cdr3b_edit_distance",
+        "cdr3b_edit_similarity",
+        "peptide_edit_similarity",
+        "viral_antigen_species",
+        "viral_epitope",
+    ):
+        grouped[column] = first[column]
+
+    return (
+        grouped.reset_index()
+        .rename(
+            columns={
+                "cdr3b_edit_distance": "nearest_cdr3b_edit_distance",
+                "cdr3b_edit_similarity": "best_cdr3b_edit_similarity",
+                "peptide_edit_similarity": "best_peptide_edit_similarity",
+                "viral_antigen_species": "best_viral_antigen_species",
+                "viral_epitope": "best_viral_epitope",
+            }
+        )
+    )
+
+
+def _recurrent_feature_mask(df: pd.DataFrame, feature_id: str) -> pd.Series:
+    if feature_id == "survivor_blood":
+        return pd.to_numeric(df["survivor_blood_count"], errors="coerce").gt(0)
+    if feature_id == "previvor_blood":
+        return pd.to_numeric(df["previvor_blood_count"], errors="coerce").gt(0)
+    if feature_id == "any_blood":
+        return (
+            pd.to_numeric(df["survivor_blood_count"], errors="coerce").fillna(0)
+            + pd.to_numeric(df["previvor_blood_count"], errors="coerce").fillna(0)
+        ).gt(0)
+    if feature_id == "adca_or_ta":
+        return (
+            pd.to_numeric(df["tumor_adca_count"], errors="coerce").fillna(0)
+            + pd.to_numeric(df["premalignant_ta_count"], errors="coerce").fillna(0)
+        ).gt(0)
+    if feature_id == "mmrd_crc":
+        return pd.to_numeric(df["mmrd_crc_overlap_count"], errors="coerce").gt(0)
+    if feature_id == "public":
+        return df["is_public"].map(_bool)
+    if feature_id == "dual_reactive":
+        return df["is_dual_reactive"].map(_bool) | pd.to_numeric(
+            df["dual_reactive_count"],
+            errors="coerce",
+        ).gt(0)
+    if feature_id == "expanded":
+        return df["expansion_category"].map(_text).ne("")
+
+    raise ValueError(f"Unknown recurrent feature: {feature_id}")
+
+
+def _binary_feature_enrichment_stats(
+    foreground_positive: int,
+    foreground_total: int,
+    background_positive: int,
+    background_total: int,
+) -> dict[str, float]:
+    odds_ratio = float("nan")
+    p_value = float("nan")
+    if foreground_total and background_total:
+        result = fisher_exact(
+            [
+                [foreground_positive, foreground_total - foreground_positive],
+                [background_positive, background_total - background_positive],
+            ],
+            alternative="two-sided",
+        )
+        odds_ratio = float(result.statistic)
+        p_value = float(result.pvalue)
+
+    return {"odds_ratio": odds_ratio, "fisher_p": p_value}
+
+
 def _clinical_source_counts(df: pd.DataFrame) -> dict[str, int]:
     survivor = _sum_int(df, "survivor_blood_count")
     previvor = _sum_int(df, "previvor_blood_count")
@@ -847,6 +1135,10 @@ def _clinical_group_size(df: pd.DataFrame) -> int:
 
 def _sum_int(df: pd.DataFrame, column: str) -> int:
     return int(pd.to_numeric(df[column], errors="coerce").fillna(0).sum())
+
+
+def _sum_bool(series: pd.Series) -> int:
+    return int(series.map(_bool).sum())
 
 
 def _boltz_decoy_signal(row: dict[str, object]) -> str:

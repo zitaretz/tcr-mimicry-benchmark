@@ -6,6 +6,8 @@ from tcrmimicry.clinical import (
     CLINICAL_CLONE_SUMMARY_COLUMNS,
     CLINICAL_GROUP_SUMMARY_COLUMNS,
     CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
+    RECURRENT_VIRAL_CLINICAL_COLUMNS,
+    RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
@@ -13,11 +15,14 @@ from tcrmimicry.clinical import (
     build_clinical_clone_summary,
     build_clinical_overlap_report,
     build_clinical_source_enrichment,
+    build_recurrent_viral_feature_enrichment,
+    build_recurrent_viral_neighbor_clinical_summary,
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
     summarize_clinical_groups,
 )
+from tcrmimicry.matches import recurrent_clonotype_row_id
 
 
 def test_build_clinical_overlap_report_returns_all_tables() -> None:
@@ -322,6 +327,90 @@ def test_build_clinical_source_enrichment_returns_empty_schema() -> None:
     assert list(enrichment.columns) == list(CLINICAL_SOURCE_ENRICHMENT_COLUMNS)
 
 
+def test_build_recurrent_viral_neighbor_clinical_summary_flags_broad_hits() -> None:
+    recurrent = _recurrent_clinical_clonotypes()
+    first_id = recurrent_clonotype_row_id(recurrent.iloc[0].to_dict())
+
+    summary = build_recurrent_viral_neighbor_clinical_summary(
+        recurrent_clonotypes=recurrent,
+        recurrent_viral_neighbors=pd.DataFrame(
+            [
+                {
+                    "neighbor_id": "neighbor:1",
+                    "neighbor_rank": 1,
+                    "ls_recurrent_id": first_id,
+                    "viral_source_record": "vdjdb:1",
+                    "viral_antigen_species": "YFV",
+                    "viral_epitope": "LLWNGPMAV",
+                    "cdr3b_match": True,
+                    "cdr3b_edit_distance": 0,
+                    "cdr3b_edit_similarity": 1.0,
+                    "peptide_edit_similarity": 0.1,
+                }
+            ]
+        ),
+        ls_epitopes=_ls_epitopes(),
+    )
+
+    assert list(summary.columns) == list(RECURRENT_VIRAL_CLINICAL_COLUMNS)
+    assert summary["has_viral_neighbor"].tolist() == [True, False]
+    assert summary["has_exact_viral_cdr3b_reuse"].tolist() == [True, False]
+    assert summary.loc[0, "viral_neighbor_count"] == 1
+    assert summary.loc[0, "best_viral_antigen_species"] == "YFV"
+    assert summary.loc[1, "best_viral_antigen_species"] == ""
+
+
+def test_build_recurrent_viral_feature_enrichment_compares_neighbor_background() -> None:
+    summary = build_recurrent_viral_neighbor_clinical_summary(
+        recurrent_clonotypes=_recurrent_clinical_clonotypes(),
+        recurrent_viral_neighbors=pd.DataFrame(
+            [
+                {
+                    "neighbor_id": "neighbor:1",
+                    "neighbor_rank": 1,
+                    "ls_recurrent_id": recurrent_clonotype_row_id(
+                        _recurrent_clinical_clonotypes().iloc[0].to_dict()
+                    ),
+                    "viral_source_record": "vdjdb:1",
+                    "viral_antigen_species": "YFV",
+                    "viral_epitope": "LLWNGPMAV",
+                    "cdr3b_match": False,
+                    "cdr3b_edit_distance": 1,
+                    "cdr3b_edit_similarity": 0.92,
+                    "peptide_edit_similarity": 0.1,
+                }
+            ]
+        ),
+        ls_epitopes=_ls_epitopes(),
+    )
+
+    enrichment = build_recurrent_viral_feature_enrichment(summary)
+
+    assert list(enrichment.columns) == list(RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
+    assert enrichment["feature_id"].tolist() == [
+        "survivor_blood",
+        "previvor_blood",
+        "any_blood",
+        "adca_or_ta",
+        "mmrd_crc",
+        "public",
+        "dual_reactive",
+        "expanded",
+    ]
+    survivor = enrichment.loc[enrichment["feature_id"].eq("survivor_blood")].iloc[0]
+    assert survivor["viral_neighbor_positive"] == 1
+    assert survivor["viral_neighbor_total"] == 1
+    assert survivor["viral_neighbor_fraction"] == 1
+    assert 0 <= survivor["fisher_p"] <= 1
+
+
+def test_build_recurrent_viral_feature_enrichment_returns_empty_schema() -> None:
+    enrichment = build_recurrent_viral_feature_enrichment(pd.DataFrame())
+
+    assert enrichment.empty
+    assert list(enrichment.columns) == list(RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -533,6 +622,84 @@ def _validated_tcr(
         "is_public": is_public,
         "is_dual_reactive": False,
         "expansion_category": "Medium",
+    }
+
+
+def _ls_epitopes() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "epitope_id": "RNF43-3",
+                "hla": "HLA-A*02:01",
+            },
+            {
+                "epitope_id": "TGFBR2-4",
+                "hla": "HLA-B*07:02",
+            },
+        ]
+    )
+
+
+def _recurrent_clinical_clonotypes() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _recurrent_clinical_clonotype(
+                "S1_RNF43-3_clonotype1",
+                "RNF43-3",
+                survivor=1,
+                public=True,
+                dual=True,
+                expansion_category="Large",
+            ),
+            _recurrent_clinical_clonotype(
+                "S2_TGFBR2-4_clonotype1",
+                "TGFBR2-4",
+                premalignant=1,
+                mmrd_crc=1,
+            ),
+        ]
+    )
+
+
+def _recurrent_clinical_clonotype(
+    clonotype_id: str,
+    epitope_id: str,
+    survivor: int = 0,
+    previvor: int = 0,
+    tumor: int = 0,
+    premalignant: int = 0,
+    mmrd_crc: int = 0,
+    public: bool = False,
+    dual: bool = False,
+    expansion_category: str = "",
+) -> dict[str, object]:
+    return {
+        "source_workbook": "mmc6.xlsx",
+        "source_sheet": "Table S5",
+        "clonotype_id": clonotype_id,
+        "selected_tcr": "",
+        "raw_neoag_specificity": epitope_id,
+        "epitope_id": epitope_id,
+        "sample_id": clonotype_id.split("_", maxsplit=1)[0],
+        "trav": "TRAV12-2",
+        "traj": "TRAJ42",
+        "cdr3a": "CAASSSNTGKLIF",
+        "trbv": "TRBV7-2",
+        "trbj": "TRBJ2-7",
+        "cdr3b": "CASSIRSSYEQYF",
+        "survivor_blood_count": survivor,
+        "previvor_blood_count": previvor,
+        "tumor_adca_count": tumor,
+        "premalignant_ta_count": premalignant,
+        "mmrd_crc_overlap_count": mmrd_crc,
+        "present_in_survivors": survivor > 0,
+        "present_in_previvors": previvor > 0,
+        "is_public": public,
+        "is_dual_reactive": dual,
+        "dual_reactive_count": int(dual),
+        "frequency": 10,
+        "proportion": 0.1,
+        "expansion_category": expansion_category,
     }
 
 

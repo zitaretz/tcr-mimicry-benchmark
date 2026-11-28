@@ -29,6 +29,7 @@ from tcrmimicry.report import (
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
+    render_recurrent_viral_neighbor_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
@@ -440,6 +441,83 @@ def test_render_clinical_source_enrichment_markdown_returns_empty_message() -> N
     markdown = render_clinical_source_enrichment_markdown(pd.DataFrame())
 
     assert "No clinical source-enrichment rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_neighbor_markdown_summarizes_hits() -> None:
+    markdown = render_recurrent_viral_neighbor_markdown(
+        clinical_summary=pd.DataFrame(
+            [
+                {
+                    "clonotype_id": "S1_RNF43-3_clonotype1",
+                    "epitope_id": "RNF43-3",
+                    "cdr3b": "CASSIRSSYEQYF",
+                    "survivor_blood_count": 1,
+                    "previvor_blood_count": 0,
+                    "tumor_adca_count": 0,
+                    "premalignant_ta_count": 1,
+                    "mmrd_crc_overlap_count": 0,
+                    "is_public": True,
+                    "is_dual_reactive": False,
+                    "has_viral_neighbor": True,
+                    "has_exact_viral_cdr3b_reuse": True,
+                    "nearest_cdr3b_edit_distance": 0,
+                    "best_cdr3b_edit_similarity": 1.0,
+                    "best_peptide_edit_similarity": 0.1,
+                    "best_viral_antigen_species": "YFV",
+                    "best_viral_epitope": "LLWNGPMAV",
+                },
+                {
+                    "clonotype_id": "S2_TGFBR2-4_clonotype1",
+                    "epitope_id": "TGFBR2-4",
+                    "cdr3b": "CASSNOHIT",
+                    "survivor_blood_count": 0,
+                    "previvor_blood_count": 0,
+                    "tumor_adca_count": 0,
+                    "premalignant_ta_count": 0,
+                    "mmrd_crc_overlap_count": 0,
+                    "is_public": False,
+                    "is_dual_reactive": False,
+                    "has_viral_neighbor": False,
+                    "has_exact_viral_cdr3b_reuse": False,
+                    "nearest_cdr3b_edit_distance": "",
+                    "best_cdr3b_edit_similarity": "",
+                    "best_peptide_edit_similarity": "",
+                    "best_viral_antigen_species": "",
+                    "best_viral_epitope": "",
+                },
+            ]
+        ),
+        feature_enrichment=pd.DataFrame(
+            [
+                {
+                    "feature_label": "Any blood",
+                    "viral_neighbor_positive": 1,
+                    "viral_neighbor_total": 1,
+                    "viral_neighbor_fraction": 1.0,
+                    "non_neighbor_positive": 0,
+                    "non_neighbor_total": 1,
+                    "non_neighbor_fraction": 0.0,
+                    "odds_ratio": float("inf"),
+                    "fisher_p": 1.0,
+                }
+            ]
+        ),
+    )
+
+    assert markdown.startswith("# Broad recurrent LS viral-neighbor scan")
+    assert "Rows with exact viral CDR3-beta reuse: 1" in markdown
+    assert "![Broad recurrent viral-neighbor feature enrichment]" in markdown
+    assert "| Any blood | 1/1 | 0/1 | 1.000 | 0.000 | inf | 1.000 |" in markdown
+    assert "| RNF43-3 | `CASSIRSSYEQYF` | YFV LLWNGPMAV | 0 | 0.100 |" in markdown
+
+
+def test_render_recurrent_viral_neighbor_markdown_returns_empty_message() -> None:
+    markdown = render_recurrent_viral_neighbor_markdown(
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+
+    assert "No recurrent LS viral-neighbor rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

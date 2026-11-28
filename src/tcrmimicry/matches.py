@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+from collections import defaultdict
+from collections.abc import Mapping
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -189,6 +192,56 @@ LS_VIRAL_NEIGHBOR_COLUMNS = (
     "peptide_edit_similarity",
 )
 
+LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS = (
+    "neighbor_id",
+    "neighbor_rank",
+    "hla_match",
+    "cdr3b_match",
+    "cdr3a_match",
+    "trav_match",
+    "traj_match",
+    "trbv_match",
+    "trbj_match",
+    "ls_recurrent_id",
+    "ls_clonotype_id",
+    "ls_epitope",
+    "ls_peptide",
+    "ls_sample_id",
+    "ls_hla",
+    "ls_cdr3a",
+    "ls_trav",
+    "ls_traj",
+    "ls_cdr3b",
+    "ls_trbv",
+    "ls_trbj",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_peptide",
+    "viral_epitope_source",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "cdr3b_length_delta",
+    "cdr3b_edit_distance",
+    "cdr3b_edit_similarity",
+    "peptide_same_length",
+    "peptide_length_delta",
+    "peptide_identity",
+    "peptide_edit_distance",
+    "peptide_edit_similarity",
+)
+
 LS_VIRAL_BENCHMARK_COLUMNS = (
     "example_id",
     "label",
@@ -241,6 +294,12 @@ LS_VIRAL_BENCHMARK_COLUMNS = (
 
 CDR3_COLUMNS = ("cdr3a", "cdr3b")
 TCR_GENE_COLUMNS = ("trav", "traj", "trbv", "trbj")
+
+
+@dataclass(frozen=True)
+class _Cdr3bDeleteLookup:
+    rows_by_sequence: dict[str, pd.DataFrame]
+    sequences_by_delete: dict[str, set[str]]
 
 
 def build_ls_viral_exact_matches(
@@ -475,6 +534,66 @@ def build_ls_viral_neighbors(
     return pd.DataFrame(rows, columns=LS_VIRAL_NEIGHBOR_COLUMNS)
 
 
+def build_ls_recurrent_viral_neighbors(
+    recurrent_clonotypes: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 2,
+    neighbors_per_clonotype: int = 25,
+) -> pd.DataFrame:
+    """Find exact and close viral CDR3-beta neighbors for recurrent LS clonotypes."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if neighbors_per_clonotype <= 0:
+        raise ValueError("neighbors_per_clonotype must be positive.")
+
+    recurrent = _prepare_recurrent_clonotypes(recurrent_clonotypes, ls_epitopes)
+    viral = _prepare_viral_tcrs(viral_tcrs)
+    if recurrent.empty or viral.empty:
+        return pd.DataFrame(columns=LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+
+    recurrent_hlas = set(recurrent["ls_hla"])
+    viral = viral.loc[viral["viral_hla"].isin(recurrent_hlas)]
+    if viral.empty:
+        return pd.DataFrame(columns=LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+
+    lookups = {
+        hla: _build_cdr3b_delete_lookup(group, max_cdr3b_edit_distance)
+        for hla, group in viral.groupby("viral_hla", dropna=False)
+    }
+
+    rows = []
+    neighbor_cache: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for ls_row in recurrent.to_dict("records"):
+        key = (ls_row["ls_hla"], ls_row["ls_cdr3b"])
+        if key not in neighbor_cache:
+            lookup = lookups.get(ls_row["ls_hla"])
+            neighbor_cache[key] = (
+                _nearest_cdr3b_neighbors(
+                    str(ls_row["ls_cdr3b"]),
+                    lookup,
+                    max_cdr3b_edit_distance,
+                    neighbors_per_clonotype,
+                )
+                if lookup is not None
+                else []
+            )
+
+        for neighbor_rank, viral_row in enumerate(neighbor_cache[key], start=1):
+            rows.append(
+                _recurrent_neighbor_row(
+                    ls_row,
+                    viral_row,
+                    neighbor_rank=neighbor_rank,
+                )
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+
+    return pd.DataFrame(rows, columns=LS_RECURRENT_VIRAL_NEIGHBOR_COLUMNS)
+
+
 def build_ls_viral_benchmark(
     positive_matches: pd.DataFrame,
     negative_controls: pd.DataFrame,
@@ -589,6 +708,60 @@ def _prepare_viral_tcrs(df: pd.DataFrame) -> pd.DataFrame:
                 "viral_trbj",
                 "viral_vdjdb_score",
                 "viral_reference",
+            ],
+        ]
+    )
+
+
+def _prepare_recurrent_clonotypes(
+    recurrent_clonotypes: pd.DataFrame,
+    ls_epitopes: pd.DataFrame,
+) -> pd.DataFrame:
+    recurrent = recurrent_clonotypes.copy()
+    _normalize_tcr_columns(recurrent)
+    hla_by_epitope = dict(zip(ls_epitopes["epitope_id"].map(_text), ls_epitopes["hla"]))
+    peptide_by_epitope = _peptide_by_epitope(ls_epitopes)
+
+    recurrent["ls_recurrent_id"] = [
+        recurrent_clonotype_row_id(row) for row in recurrent.to_dict("records")
+    ]
+    recurrent["ls_hla"] = recurrent["epitope_id"].map(hla_by_epitope).fillna("")
+    recurrent["ls_peptide"] = recurrent["epitope_id"].map(peptide_by_epitope).fillna("")
+
+    return (
+        recurrent.loc[
+            recurrent["cdr3b"].ne("")
+            & recurrent["ls_hla"].map(_text).ne("")
+            & recurrent["ls_peptide"].map(_text).ne("")
+        ]
+        .rename(
+            columns={
+                "clonotype_id": "ls_clonotype_id",
+                "epitope_id": "ls_epitope",
+                "sample_id": "ls_sample_id",
+                "cdr3a": "ls_cdr3a",
+                "trav": "ls_trav",
+                "traj": "ls_traj",
+                "cdr3b": "ls_cdr3b",
+                "trbv": "ls_trbv",
+                "trbj": "ls_trbj",
+            }
+        )
+        .loc[
+            :,
+            [
+                "ls_recurrent_id",
+                "ls_clonotype_id",
+                "ls_epitope",
+                "ls_peptide",
+                "ls_sample_id",
+                "ls_hla",
+                "ls_cdr3a",
+                "ls_trav",
+                "ls_traj",
+                "ls_cdr3b",
+                "ls_trbv",
+                "ls_trbj",
             ],
         ]
     )
@@ -719,6 +892,67 @@ def _neighbor_row(
     }
 
 
+def _recurrent_neighbor_row(
+    ls_row: dict[str, object],
+    viral_row: dict[str, object],
+    neighbor_rank: int,
+) -> dict[str, object]:
+    viral_peptide = _clean_peptide(viral_row["viral_epitope"])
+    if not viral_peptide:
+        raise ValueError(
+            f"No viral peptide found for neighbor: {viral_row['viral_source_record']!r}"
+        )
+
+    return {
+        "neighbor_id": _recurrent_neighbor_id(
+            ls_row["ls_recurrent_id"],
+            viral_row["viral_source_record"],
+        ),
+        "neighbor_rank": neighbor_rank,
+        "hla_match": _shared_match(ls_row["ls_hla"], viral_row["viral_hla"]),
+        "cdr3b_match": _shared_match(ls_row["ls_cdr3b"], viral_row["viral_cdr3b"]),
+        "cdr3a_match": _shared_match(ls_row["ls_cdr3a"], viral_row["viral_cdr3a"]),
+        "trav_match": _shared_match(ls_row["ls_trav"], viral_row["viral_trav"]),
+        "traj_match": _shared_match(ls_row["ls_traj"], viral_row["viral_traj"]),
+        "trbv_match": _shared_match(ls_row["ls_trbv"], viral_row["viral_trbv"]),
+        "trbj_match": _shared_match(ls_row["ls_trbj"], viral_row["viral_trbj"]),
+        "ls_recurrent_id": ls_row["ls_recurrent_id"],
+        "ls_clonotype_id": ls_row["ls_clonotype_id"],
+        "ls_epitope": ls_row["ls_epitope"],
+        "ls_peptide": ls_row["ls_peptide"],
+        "ls_sample_id": ls_row["ls_sample_id"],
+        "ls_hla": ls_row["ls_hla"],
+        "ls_cdr3a": ls_row["ls_cdr3a"],
+        "ls_trav": ls_row["ls_trav"],
+        "ls_traj": ls_row["ls_traj"],
+        "ls_cdr3b": ls_row["ls_cdr3b"],
+        "ls_trbv": ls_row["ls_trbv"],
+        "ls_trbj": ls_row["ls_trbj"],
+        "viral_source_db": viral_row["viral_source_db"],
+        "viral_source_record": viral_row["viral_source_record"],
+        "viral_complex_id": viral_row["viral_complex_id"],
+        "viral_epitope": viral_row["viral_epitope"],
+        "viral_peptide": viral_peptide,
+        "viral_epitope_source": viral_row["viral_epitope_source"],
+        "viral_antigen_species": viral_row["viral_antigen_species"],
+        "viral_hla": viral_row["viral_hla"],
+        "viral_mhc_a": viral_row["viral_mhc_a"],
+        "viral_mhc_b": viral_row["viral_mhc_b"],
+        "viral_cdr3a": viral_row["viral_cdr3a"],
+        "viral_trav": viral_row["viral_trav"],
+        "viral_traj": viral_row["viral_traj"],
+        "viral_cdr3b": viral_row["viral_cdr3b"],
+        "viral_trbv": viral_row["viral_trbv"],
+        "viral_trbj": viral_row["viral_trbj"],
+        "viral_vdjdb_score": viral_row["viral_vdjdb_score"],
+        "viral_reference": viral_row["viral_reference"],
+        "cdr3b_length_delta": viral_row["cdr3b_length_delta"],
+        "cdr3b_edit_distance": viral_row["cdr3b_edit_distance"],
+        "cdr3b_edit_similarity": viral_row["cdr3b_edit_similarity"],
+        **_peptide_scores(str(ls_row["ls_peptide"]), viral_peptide),
+    }
+
+
 def _benchmark_row(
     row: dict[str, object],
     label: int,
@@ -824,6 +1058,90 @@ def _cdr3b_neighbor_scores(
     return scores
 
 
+def _build_cdr3b_delete_lookup(
+    viral: pd.DataFrame,
+    max_cdr3b_edit_distance: int,
+) -> _Cdr3bDeleteLookup:
+    rows_by_sequence = {
+        sequence: group.copy()
+        for sequence, group in viral.groupby("viral_cdr3b", dropna=False)
+    }
+    sequences_by_delete: dict[str, set[str]] = defaultdict(set)
+
+    for sequence in rows_by_sequence:
+        for deleted in _deletion_variants(sequence, max_cdr3b_edit_distance):
+            sequences_by_delete[deleted].add(sequence)
+
+    return _Cdr3bDeleteLookup(
+        rows_by_sequence=rows_by_sequence,
+        sequences_by_delete=dict(sequences_by_delete),
+    )
+
+
+def _nearest_cdr3b_neighbors(
+    ls_cdr3b: str,
+    lookup: _Cdr3bDeleteLookup,
+    max_cdr3b_edit_distance: int,
+    neighbors_per_clonotype: int,
+) -> list[dict[str, object]]:
+    candidate_sequences: set[str] = set()
+    for deleted in _deletion_variants(ls_cdr3b, max_cdr3b_edit_distance):
+        candidate_sequences.update(lookup.sequences_by_delete.get(deleted, set()))
+
+    rows = []
+    for sequence in candidate_sequences:
+        length_delta = len(sequence) - len(ls_cdr3b)
+        if abs(length_delta) > max_cdr3b_edit_distance:
+            continue
+
+        distance = edit_distance(ls_cdr3b, sequence)
+        if distance > max_cdr3b_edit_distance:
+            continue
+
+        edit_similarity_score = 1 - distance / max(len(ls_cdr3b), len(sequence))
+        for row in lookup.rows_by_sequence[sequence].to_dict("records"):
+            rows.append(
+                {
+                    **row,
+                    "cdr3b_length_delta": length_delta,
+                    "cdr3b_edit_distance": distance,
+                    "cdr3b_edit_similarity": edit_similarity_score,
+                }
+            )
+
+    return sorted(
+        rows,
+        key=lambda row: (
+            int(row["cdr3b_edit_distance"]),
+            abs(int(row["cdr3b_length_delta"])),
+            -_sort_score(row["viral_vdjdb_score"]),
+            _text(row["viral_antigen_species"]),
+            _text(row["viral_epitope"]),
+            _text(row["viral_source_record"]),
+        ),
+    )[:neighbors_per_clonotype]
+
+
+def _deletion_variants(sequence: str, max_deletions: int) -> set[str]:
+    variants = {sequence}
+    frontier = {sequence}
+
+    for _ in range(max_deletions):
+        frontier = {
+            candidate[:index] + candidate[index + 1 :]
+            for candidate in frontier
+            for index in range(len(candidate))
+        }
+        variants.update(frontier)
+
+    return variants
+
+
+def _sort_score(value: object) -> float:
+    score = pd.to_numeric(value, errors="coerce")
+    return -1.0 if pd.isna(score) else float(score)
+
+
 def _normalize_tcr_columns(df: pd.DataFrame) -> None:
     for column in CDR3_COLUMNS:
         df[column] = df[column].map(_clean_cdr3)
@@ -858,6 +1176,36 @@ def _neighbor_id(ls_clone_id: object, viral_source_record: object) -> str:
         f"{ls_clone_id}|{viral_source_record}".encode()
     ).hexdigest()[:12]
     return f"ls_viral_neighbor:{digest}"
+
+
+def _recurrent_neighbor_id(ls_recurrent_id: object, viral_source_record: object) -> str:
+    digest = hashlib.sha1(
+        f"{ls_recurrent_id}|{viral_source_record}".encode()
+    ).hexdigest()[:12]
+    return f"ls_recurrent_viral_neighbor:{digest}"
+
+
+def recurrent_clonotype_row_id(row: Mapping[str, object]) -> str:
+    """Return a stable row ID for an epitope-specific recurrent clonotype."""
+    fields = (
+        "source_workbook",
+        "source_sheet",
+        "clonotype_id",
+        "epitope_id",
+        "sample_id",
+        "cdr3a",
+        "cdr3b",
+    )
+    values = [
+        _clean_cdr3(row.get(field, ""))
+        if field in CDR3_COLUMNS
+        else _text(row.get(field, ""))
+        for field in fields
+    ]
+    digest = hashlib.sha1(
+        "|".join(values).encode()
+    ).hexdigest()[:12]
+    return f"ls_recurrent:{digest}"
 
 
 def _stable_seed(random_state: int, value: object) -> int:

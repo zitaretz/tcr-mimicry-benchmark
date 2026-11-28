@@ -730,6 +730,98 @@ def render_clinical_overlap_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_neighbor_markdown(
+    clinical_summary: pd.DataFrame,
+    feature_enrichment: pd.DataFrame,
+    max_rows: int = 10,
+) -> str:
+    """Render the broad recurrent-clonotype viral-neighbor clinical report."""
+    lines = [
+        "# Broad recurrent LS viral-neighbor scan",
+        "",
+    ]
+    if clinical_summary.empty:
+        lines.append("No recurrent LS viral-neighbor rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    has_neighbor = clinical_summary.loc[
+        clinical_summary["has_viral_neighbor"].map(_bool)
+    ]
+    has_exact = clinical_summary.loc[
+        clinical_summary["has_exact_viral_cdr3b_reuse"].map(_bool)
+    ]
+    near_only = has_neighbor.loc[
+        ~has_neighbor["has_exact_viral_cdr3b_reuse"].map(_bool)
+    ]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            (
+                f"- HLA-typed recurrent LS clonotype rows: {len(clinical_summary)}"
+            ),
+            f"- Rows with an exact/near viral CDR3-beta neighbor: {len(has_neighbor)}",
+            f"- Rows with exact viral CDR3-beta reuse: {len(has_exact)}",
+            f"- Rows with edit-distance 1-2 viral neighbors only: {len(near_only)}",
+            "",
+            "![Broad recurrent viral-neighbor feature enrichment](../figures/ls_recurrent_viral_feature_enrichment.png)",
+            "",
+            "## Viral-neighbor versus background features",
+            "",
+            "| Feature | Viral-neighbor +/n | No-neighbor +/n | Viral-neighbor fraction | No-neighbor fraction | Odds ratio | Fisher p |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in feature_enrichment.to_dict("records"):
+        lines.append(_recurrent_feature_enrichment_markdown_row(row))
+
+    top = (
+        has_neighbor.sort_values(
+            [
+                "nearest_cdr3b_edit_distance",
+                "best_cdr3b_edit_similarity",
+                "best_peptide_edit_similarity",
+                "epitope_id",
+                "clonotype_id",
+            ],
+            ascending=[True, False, False, True, True],
+        )
+        .drop_duplicates(
+            [
+                "epitope_id",
+                "cdr3b",
+                "best_viral_antigen_species",
+                "best_viral_epitope",
+            ]
+        )
+        .head(max_rows)
+        .to_dict("records")
+    )
+
+    lines.extend(
+        [
+            "",
+            "## Top recurrent-neighbor rows",
+            "",
+            "| LS epitope | LS CDR3-beta | Best viral target | CDR3-beta distance | Peptide similarity | Clinical flags |",
+            "| --- | --- | --- | ---: | ---: | --- |",
+        ]
+    )
+    for row in top:
+        lines.append(_recurrent_neighbor_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "Rows are recurrent LS clonotype rows from Table S5 after restricting to epitopes with an HLA assignment. Exact/near means a same-HLA viral CDR3-beta within edit distance 2 in the public viral reference.",
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -1422,6 +1514,54 @@ def _clinical_source_enrichment_markdown_row(row: dict[str, object]) -> str:
         f"| {_format_float(row['blood_fraction'])} "
         f"| {_format_float(row['odds_ratio_vs_recurrent'])} "
         f"| {_format_float(row['fisher_p_vs_recurrent'])} |"
+    )
+
+
+def _recurrent_feature_enrichment_markdown_row(row: dict[str, object]) -> str:
+    viral_counts = (
+        f"{int(row['viral_neighbor_positive'])}/"
+        f"{int(row['viral_neighbor_total'])}"
+    )
+    non_neighbor_counts = (
+        f"{int(row['non_neighbor_positive'])}/"
+        f"{int(row['non_neighbor_total'])}"
+    )
+    return (
+        f"| {_markdown_cell(row['feature_label'])} "
+        f"| {viral_counts} "
+        f"| {non_neighbor_counts} "
+        f"| {_format_float(row['viral_neighbor_fraction'])} "
+        f"| {_format_float(row['non_neighbor_fraction'])} "
+        f"| {_format_float(row['odds_ratio'])} "
+        f"| {_format_float(row['fisher_p'])} |"
+    )
+
+
+def _recurrent_neighbor_markdown_row(row: dict[str, object]) -> str:
+    flags = []
+    if int(row["survivor_blood_count"]) > 0 or int(row["previvor_blood_count"]) > 0:
+        flags.append(
+            f"blood {int(row['survivor_blood_count'])}+{int(row['previvor_blood_count'])}"
+        )
+    if int(row["tumor_adca_count"]) > 0 or int(row["premalignant_ta_count"]) > 0:
+        flags.append(
+            f"tissue {int(row['tumor_adca_count'])}+{int(row['premalignant_ta_count'])}"
+        )
+    if int(row["mmrd_crc_overlap_count"]) > 0:
+        flags.append(f"MMRd CRC {int(row['mmrd_crc_overlap_count'])}")
+    if _bool(row["is_public"]):
+        flags.append("public")
+    if _bool(row["is_dual_reactive"]):
+        flags.append("dual")
+
+    return (
+        f"| {_markdown_cell(row['epitope_id'])} "
+        f"| `{_markdown_cell(row['cdr3b'])}` "
+        f"| {_markdown_cell(row['best_viral_antigen_species'])} "
+        f"{_markdown_cell(row['best_viral_epitope'])} "
+        f"| {int(row['nearest_cdr3b_edit_distance'])} "
+        f"| {_format_float(row['best_peptide_edit_similarity'])} "
+        f"| {_markdown_cell(', '.join(flags) if flags else 'none')} |"
     )
 
 
