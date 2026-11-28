@@ -182,6 +182,17 @@ This writes the broad exact/near viral-neighbor table under `data/processed/`
 and clinical feature-enrichment TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent viral-neighbor null
+
+Shuffle broad viral-neighbor labels within HLA, CDR3-beta length, and
+publicness strata:
+
+```bash
+python scripts/build_ls_recurrent_viral_stratified_null.py
+```
+
+This writes a matched null TSV, PNG, and Markdown report under `results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

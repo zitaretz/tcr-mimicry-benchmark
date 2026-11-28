@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 from scipy.stats import fisher_exact
 
@@ -290,6 +291,29 @@ RECURRENT_VIRAL_FEATURES = (
     ("public", "Public clonotype"),
     ("dual_reactive", "Dual-reactive"),
     ("expanded", "Expanded"),
+)
+
+RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS = (
+    "feature_id",
+    "feature_label",
+    "observed_positive",
+    "viral_neighbor_total",
+    "observed_fraction",
+    "null_mean_positive",
+    "null_median_positive",
+    "null_p05_positive",
+    "null_p95_positive",
+    "null_median_fraction",
+    "empirical_p_ge",
+    "stratum_count",
+    "variable_stratum_count",
+    "permutation_count",
+)
+
+RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES = tuple(
+    feature
+    for feature in RECURRENT_VIRAL_FEATURES
+    if feature[0] not in {"public", "expanded"}
 )
 
 
@@ -642,6 +666,79 @@ def build_recurrent_viral_feature_enrichment(
         )
 
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
+
+
+def build_recurrent_viral_stratified_null(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Shuffle viral-neighbor status within HLA, CDR3-beta length, and public strata."""
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS)
+
+    data = recurrent_viral_clinical_summary.reset_index(drop=True)
+    observed_labels = data["has_viral_neighbor"].map(_bool).to_numpy(dtype=bool)
+    strata = _recurrent_viral_neighbor_null_strata(data)
+    viral_neighbor_total = int(observed_labels.sum())
+    stratum_count = len(strata)
+    variable_stratum_count = sum(
+        0 < observed_labels[stratum].sum() < len(stratum)
+        for stratum in strata
+    )
+    feature_masks = {
+        feature_id: _recurrent_feature_mask(data, feature_id).to_numpy(dtype=bool)
+        for feature_id, _ in RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES
+    }
+    observed_counts = {
+        feature_id: int((mask & observed_labels).sum())
+        for feature_id, mask in feature_masks.items()
+    }
+    null_counts = _permuted_feature_counts(
+        observed_labels=observed_labels,
+        feature_masks=feature_masks,
+        strata=strata,
+        permutation_count=permutation_count,
+        random_state=random_state,
+    )
+
+    rows = []
+    for feature_id, feature_label in RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES:
+        observed = observed_counts[feature_id]
+        null = null_counts[feature_id]
+        rows.append(
+            {
+                "feature_id": feature_id,
+                "feature_label": feature_label,
+                "observed_positive": observed,
+                "viral_neighbor_total": viral_neighbor_total,
+                "observed_fraction": (
+                    observed / viral_neighbor_total
+                    if viral_neighbor_total
+                    else float("nan")
+                ),
+                "null_mean_positive": float(null.mean()),
+                "null_median_positive": float(np.median(null)),
+                "null_p05_positive": float(np.quantile(null, 0.05)),
+                "null_p95_positive": float(np.quantile(null, 0.95)),
+                "null_median_fraction": (
+                    float(np.median(null)) / viral_neighbor_total
+                    if viral_neighbor_total
+                    else float("nan")
+                ),
+                "empirical_p_ge": (
+                    1 + int(np.sum(null >= observed))
+                )
+                / (permutation_count + 1),
+                "stratum_count": stratum_count,
+                "variable_stratum_count": variable_stratum_count,
+                "permutation_count": permutation_count,
+            }
+        )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS)
 
 
 def build_structure_clinical_metrics(
@@ -1045,6 +1142,47 @@ def _recurrent_feature_mask(df: pd.DataFrame, feature_id: str) -> pd.Series:
         return df["expansion_category"].map(_text).ne("")
 
     raise ValueError(f"Unknown recurrent feature: {feature_id}")
+
+
+def _recurrent_viral_neighbor_null_strata(df: pd.DataFrame) -> list[np.ndarray]:
+    stratum_keys = pd.DataFrame(
+        {
+            "hla": df["hla"].map(_text),
+            "cdr3b_length": df["cdr3b"].map(_text).str.len(),
+            "is_public": df["is_public"].map(_bool),
+        }
+    )
+    return [
+        np.asarray(index, dtype=int)
+        for _, index in stratum_keys.groupby(
+            ["hla", "cdr3b_length", "is_public"],
+            sort=True,
+        ).indices.items()
+    ]
+
+
+def _permuted_feature_counts(
+    observed_labels: np.ndarray,
+    feature_masks: dict[str, np.ndarray],
+    strata: list[np.ndarray],
+    permutation_count: int,
+    random_state: int,
+) -> dict[str, np.ndarray]:
+    rng = np.random.default_rng(random_state)
+    counts = {
+        feature_id: np.zeros(permutation_count, dtype=int)
+        for feature_id in feature_masks
+    }
+
+    for permutation_index in range(permutation_count):
+        permuted = observed_labels.copy()
+        for stratum in strata:
+            permuted[stratum] = rng.permutation(permuted[stratum])
+
+        for feature_id, mask in feature_masks.items():
+            counts[feature_id][permutation_index] = int((mask & permuted).sum())
+
+    return counts
 
 
 def _binary_feature_enrichment_stats(

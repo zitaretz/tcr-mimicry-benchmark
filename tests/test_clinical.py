@@ -8,6 +8,7 @@ from tcrmimicry.clinical import (
     CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
+    RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
@@ -17,6 +18,7 @@ from tcrmimicry.clinical import (
     build_clinical_source_enrichment,
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_neighbor_clinical_summary,
+    build_recurrent_viral_stratified_null,
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
@@ -411,6 +413,48 @@ def test_build_recurrent_viral_feature_enrichment_returns_empty_schema() -> None
     assert list(enrichment.columns) == list(RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS)
 
 
+def test_build_recurrent_viral_stratified_null_shuffles_matched_strata() -> None:
+    null = build_recurrent_viral_stratified_null(
+        _recurrent_viral_null_summary(),
+        permutation_count=20,
+        random_state=1,
+    )
+
+    assert list(null.columns) == list(RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS)
+    assert null["feature_id"].tolist() == [
+        "survivor_blood",
+        "previvor_blood",
+        "any_blood",
+        "adca_or_ta",
+        "mmrd_crc",
+        "dual_reactive",
+    ]
+    assert null["viral_neighbor_total"].unique().tolist() == [3]
+    assert null["stratum_count"].unique().tolist() == [3]
+    assert null["variable_stratum_count"].unique().tolist() == [2]
+    assert null["permutation_count"].unique().tolist() == [20]
+
+    survivor = null.loc[null["feature_id"].eq("survivor_blood")].iloc[0]
+    assert survivor["observed_positive"] == 1
+    assert survivor["observed_fraction"] == 1 / 3
+    assert 0 <= survivor["empirical_p_ge"] <= 1
+
+
+def test_build_recurrent_viral_stratified_null_returns_empty_schema() -> None:
+    null = build_recurrent_viral_stratified_null(pd.DataFrame())
+
+    assert null.empty
+    assert list(null.columns) == list(RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS)
+
+
+def test_build_recurrent_viral_stratified_null_rejects_nonpositive_permutations() -> None:
+    with pytest.raises(ValueError, match="permutation_count"):
+        build_recurrent_viral_stratified_null(
+            _recurrent_viral_null_summary(),
+            permutation_count=0,
+        )
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -700,6 +744,83 @@ def _recurrent_clinical_clonotype(
         "frequency": 10,
         "proportion": 0.1,
         "expansion_category": expansion_category,
+    }
+
+
+def _recurrent_viral_null_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _recurrent_viral_null_row(
+                hla="HLA-A*02:01",
+                cdr3b="CASS",
+                public=True,
+                viral=True,
+                survivor=1,
+            ),
+            _recurrent_viral_null_row(
+                hla="HLA-A*02:01",
+                cdr3b="CAST",
+                public=True,
+                viral=False,
+            ),
+            _recurrent_viral_null_row(
+                hla="HLA-A*02:01",
+                cdr3b="CASA",
+                public=True,
+                viral=True,
+                previvor=1,
+                dual=True,
+            ),
+            _recurrent_viral_null_row(
+                hla="HLA-A*02:01",
+                cdr3b="CASG",
+                public=False,
+                viral=False,
+                survivor=1,
+            ),
+            _recurrent_viral_null_row(
+                hla="HLA-B*07:02",
+                cdr3b="CASSQ",
+                public=False,
+                viral=True,
+                tumor=1,
+                mmrd_crc=1,
+            ),
+            _recurrent_viral_null_row(
+                hla="HLA-B*07:02",
+                cdr3b="CASQQ",
+                public=False,
+                viral=False,
+            ),
+        ]
+    )
+
+
+def _recurrent_viral_null_row(
+    hla: str,
+    cdr3b: str,
+    public: bool,
+    viral: bool,
+    survivor: int = 0,
+    previvor: int = 0,
+    tumor: int = 0,
+    premalignant: int = 0,
+    mmrd_crc: int = 0,
+    dual: bool = False,
+) -> dict[str, object]:
+    return {
+        "hla": hla,
+        "cdr3b": cdr3b,
+        "survivor_blood_count": survivor,
+        "previvor_blood_count": previvor,
+        "tumor_adca_count": tumor,
+        "premalignant_ta_count": premalignant,
+        "mmrd_crc_overlap_count": mmrd_crc,
+        "is_public": public,
+        "is_dual_reactive": dual,
+        "dual_reactive_count": int(dual),
+        "expansion_category": "",
+        "has_viral_neighbor": viral,
     }
 
 
