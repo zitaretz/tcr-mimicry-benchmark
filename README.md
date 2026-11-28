@@ -193,6 +193,18 @@ python scripts/build_ls_recurrent_viral_stratified_null.py
 
 This writes a matched null TSV, PNG, and Markdown report under `results/`.
 
+## Broad recurrent viral-neighbor beta groups
+
+Collapse repeated Table S5 rows to epitope-specific TCR-beta groups and rerun
+the same viral-neighbor feature and matched-null readouts:
+
+```bash
+python scripts/build_ls_recurrent_viral_beta_groups.py
+```
+
+This writes grouped recurrent viral-neighbor TSV, PNG, and Markdown summaries
+under `results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

@@ -872,6 +872,100 @@ def render_recurrent_viral_stratified_null_markdown(null: pd.DataFrame) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_beta_group_markdown(
+    beta_groups: pd.DataFrame,
+    feature_enrichment: pd.DataFrame,
+    stratified_null: pd.DataFrame,
+    max_rows: int = 10,
+) -> str:
+    """Render the epitope-specific beta-group viral-neighbor report."""
+    lines = [
+        "# Broad recurrent LS viral-neighbor beta groups",
+        "",
+    ]
+    if beta_groups.empty:
+        lines.append("No recurrent viral-neighbor beta-group rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    has_neighbor = beta_groups.loc[beta_groups["has_viral_neighbor"].map(_bool)]
+    has_exact = beta_groups.loc[beta_groups["has_exact_viral_cdr3b_reuse"].map(_bool)]
+    collapsed_rows = int(
+        pd.to_numeric(
+            beta_groups["recurrent_row_count"],
+            errors="coerce",
+        ).fillna(0).sum()
+    )
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Epitope-specific TCR-beta groups: {len(beta_groups)}",
+            f"- Recurrent LS rows collapsed: {collapsed_rows}",
+            f"- Beta groups with an exact/near viral CDR3-beta neighbor: {len(has_neighbor)}",
+            f"- Beta groups with exact viral CDR3-beta reuse: {len(has_exact)}",
+            "",
+            "![Beta-group viral-neighbor stratified null](../figures/ls_recurrent_viral_beta_group_stratified_null.png)",
+            "",
+            "## Grouped viral-neighbor versus background features",
+            "",
+            "| Feature | Viral-neighbor +/n | No-neighbor +/n | Viral-neighbor fraction | No-neighbor fraction | Odds ratio | Fisher p |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in feature_enrichment.to_dict("records"):
+        lines.append(_recurrent_feature_enrichment_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "## Grouped matched null",
+            "",
+            "| Feature | Observed +/n | Observed fraction | Null median fraction | Null 5-95% | Empirical p >= observed |",
+            "| --- | ---: | ---: | ---: | --- | ---: |",
+        ]
+    )
+    for row in stratified_null.to_dict("records"):
+        lines.append(_recurrent_stratified_null_markdown_row(row))
+
+    top = (
+        has_neighbor.sort_values(
+            [
+                "nearest_cdr3b_edit_distance",
+                "best_cdr3b_edit_similarity",
+                "best_peptide_edit_similarity",
+                "epitope_id",
+                "cdr3b",
+            ],
+            ascending=[True, False, False, True, True],
+        )
+        .head(max_rows)
+        .to_dict("records")
+    )
+
+    lines.extend(
+        [
+            "",
+            "## Top beta groups",
+            "",
+            "| LS epitope | LS CDR3-beta | TRBV/TRBJ | Rows / samples / alphas | Best viral target | CDR3-beta distance | Clinical flags |",
+            "| --- | --- | --- | ---: | --- | ---: | --- |",
+        ]
+    )
+    for row in top:
+        lines.append(_recurrent_beta_group_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            "Groups are epitope-specific HLA x CDR3-beta x TRBV x TRBJ bins. This collapses repeated Table S5 rows before comparing exact/near public viral neighbors with the non-neighbor background.",
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -1634,6 +1728,44 @@ def _recurrent_stratified_null_markdown_row(row: dict[str, object]) -> str:
         f"| {_format_float(row['null_median_fraction'])} "
         f"| {_format_float(null_low)}-{_format_float(null_high)} "
         f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_beta_group_markdown_row(row: dict[str, object]) -> str:
+    flags = []
+    if int(row["survivor_blood_count"]) > 0 or int(row["previvor_blood_count"]) > 0:
+        flags.append(
+            f"blood {int(row['survivor_blood_count'])}+{int(row['previvor_blood_count'])}"
+        )
+    if int(row["tumor_adca_count"]) > 0 or int(row["premalignant_ta_count"]) > 0:
+        flags.append(
+            f"tissue {int(row['tumor_adca_count'])}+{int(row['premalignant_ta_count'])}"
+        )
+    if int(row["mmrd_crc_overlap_count"]) > 0:
+        flags.append(f"MMRd CRC {int(row['mmrd_crc_overlap_count'])}")
+    if _bool(row["is_public"]):
+        flags.append("public")
+    if _bool(row["is_dual_reactive"]):
+        flags.append("dual")
+
+    row_counts = (
+        f"{int(row['recurrent_row_count'])}/"
+        f"{int(row['sample_count'])}/"
+        f"{int(row['unique_cdr3a_count'])}"
+    )
+    trbv_trbj = "/".join(
+        value if value else "-"
+        for value in (_text(row["trbv"]), _text(row["trbj"]))
+    )
+    return (
+        f"| {_markdown_cell(row['epitope_id'])} "
+        f"| `{_markdown_cell(row['cdr3b'])}` "
+        f"| {_markdown_cell(trbv_trbj)} "
+        f"| {row_counts} "
+        f"| {_markdown_cell(row['best_viral_antigen_species'])} "
+        f"{_markdown_cell(row['best_viral_epitope'])} "
+        f"| {int(row['nearest_cdr3b_edit_distance'])} "
+        f"| {_markdown_cell(', '.join(flags) if flags else 'none')} |"
     )
 
 
