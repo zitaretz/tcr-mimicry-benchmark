@@ -122,6 +122,33 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_beta_group_summary",
+        Path("results/tables/ls_recurrent_viral_beta_group_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_beta_group_feature_enrichment",
+        Path("results/tables/ls_recurrent_viral_beta_group_feature_enrichment.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_beta_group_stratified_null",
+        Path("results/tables/ls_recurrent_viral_beta_group_stratified_null.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_beta_group_stratified_null_figure",
+        Path("results/figures/ls_recurrent_viral_beta_group_stratified_null.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_beta_group_report",
+        Path("results/reports/ls_recurrent_viral_beta_group_report.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

@@ -1123,7 +1123,12 @@ def plot_recurrent_viral_feature_enrichment(enrichment: pd.DataFrame) -> Figure:
     return figure
 
 
-def plot_recurrent_viral_stratified_null(null: pd.DataFrame) -> Figure:
+def plot_recurrent_viral_stratified_null(
+    null: pd.DataFrame,
+    title: str = "Viral-neighbor signal after HLA, length, and publicness matching",
+    observed_label: str = "observed viral-neighbor rows",
+    xlabel: str = "Fraction among exact/near viral-neighbor LS rows",
+) -> Figure:
     """Plot observed feature fractions against a matched viral-neighbor null."""
     if null.empty:
         raise ValueError("Cannot plot an empty recurrent viral-neighbor null table.")
@@ -1179,7 +1184,7 @@ def plot_recurrent_viral_stratified_null(null: pd.DataFrame) -> Figure:
         edgecolor="white",
         linewidth=0.8,
         s=70,
-        label="observed viral-neighbor rows",
+        label=observed_label,
         zorder=4,
     )
 
@@ -1196,12 +1201,8 @@ def plot_recurrent_viral_stratified_null(null: pd.DataFrame) -> Figure:
     max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
     axis.set_yticks(positions, labels=plot_df["feature_label"].tolist())
     axis.set_xlim(0, min(1.0, max_x))
-    axis.set_xlabel("Fraction among exact/near viral-neighbor LS rows")
-    axis.set_title(
-        "Viral-neighbor signal after HLA, length, and publicness matching",
-        pad=12,
-        weight="bold",
-    )
+    axis.set_xlabel(xlabel)
+    axis.set_title(title, pad=12, weight="bold")
     axis.legend(loc="lower right", frameon=False, fontsize=8)
     axis.grid(axis="x", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)

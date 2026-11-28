@@ -6,6 +6,7 @@ from tcrmimicry.clinical import (
     CLINICAL_CLONE_SUMMARY_COLUMNS,
     CLINICAL_GROUP_SUMMARY_COLUMNS,
     CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
+    RECURRENT_VIRAL_BETA_GROUP_COLUMNS,
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
@@ -16,6 +17,7 @@ from tcrmimicry.clinical import (
     build_clinical_clone_summary,
     build_clinical_overlap_report,
     build_clinical_source_enrichment,
+    build_recurrent_viral_beta_group_summary,
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_neighbor_clinical_summary,
     build_recurrent_viral_stratified_null,
@@ -455,6 +457,61 @@ def test_build_recurrent_viral_stratified_null_rejects_nonpositive_permutations(
         )
 
 
+def test_build_recurrent_viral_beta_group_summary_collapses_repeats() -> None:
+    summary = build_recurrent_viral_beta_group_summary(
+        pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    sample_id="S1",
+                    cdr3a="CAVONE",
+                    survivor=5,
+                    neighbor_count=4,
+                    nearest_distance=0,
+                    best_similarity=1.0,
+                    has_exact=True,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3a="CAVTWO",
+                    survivor=1,
+                    neighbor_count=4,
+                    nearest_distance=1,
+                    best_similarity=0.92,
+                ),
+                _recurrent_viral_beta_row(
+                    epitope_id="TGFBR2-4",
+                    sample_id="S3",
+                    cdr3b="CASSNOHIT",
+                    trbv="TRBV6-5",
+                    trbj="TRBJ2-7",
+                ),
+            ]
+        )
+    )
+
+    assert list(summary.columns) == list(RECURRENT_VIRAL_BETA_GROUP_COLUMNS)
+    assert len(summary) == 2
+
+    grouped = summary.loc[summary["epitope_id"].eq("RNF43-3")].iloc[0]
+    assert grouped["sample_count"] == 2
+    assert grouped["unique_cdr3a_count"] == 2
+    assert grouped["recurrent_row_count"] == 2
+    assert grouped["survivor_blood_count"] == 5
+    assert grouped["viral_neighbor_count"] == 4
+    assert bool(grouped["has_viral_neighbor"])
+    assert bool(grouped["has_exact_viral_cdr3b_reuse"])
+    assert grouped["nearest_cdr3b_edit_distance"] == 0
+    assert grouped["best_cdr3b_edit_similarity"] == 1.0
+    assert grouped["best_viral_antigen_species"] == "YFV"
+
+
+def test_build_recurrent_viral_beta_group_summary_returns_empty_schema() -> None:
+    groups = build_recurrent_viral_beta_group_summary(pd.DataFrame())
+
+    assert groups.empty
+    assert list(groups.columns) == list(RECURRENT_VIRAL_BETA_GROUP_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -821,6 +878,56 @@ def _recurrent_viral_null_row(
         "dual_reactive_count": int(dual),
         "expansion_category": "",
         "has_viral_neighbor": viral,
+    }
+
+
+def _recurrent_viral_beta_row(
+    epitope_id: str = "RNF43-3",
+    sample_id: str = "S1",
+    cdr3a: str = "CAVONE",
+    cdr3b: str = "CASSIRSSYEQYF",
+    trbv: str = "TRBV19",
+    trbj: str = "TRBJ2-7",
+    survivor: int = 0,
+    neighbor_count: int = 0,
+    nearest_distance: object = "",
+    best_similarity: object = "",
+    has_exact: bool = False,
+) -> dict[str, object]:
+    return {
+        "clonotype_id": f"{sample_id}_{epitope_id}",
+        "epitope_id": epitope_id,
+        "sample_id": sample_id,
+        "hla": "HLA-A*02:01",
+        "cdr3a": cdr3a,
+        "trav": "TRAV1-2",
+        "traj": "TRAJ33",
+        "cdr3b": cdr3b,
+        "trbv": trbv,
+        "trbj": trbj,
+        "survivor_blood_count": survivor,
+        "previvor_blood_count": 0,
+        "tumor_adca_count": 0,
+        "premalignant_ta_count": 0,
+        "mmrd_crc_overlap_count": 0,
+        "present_in_survivors": survivor > 0,
+        "present_in_previvors": False,
+        "is_public": False,
+        "is_dual_reactive": False,
+        "dual_reactive_count": 0,
+        "frequency": 10,
+        "proportion": 0.1,
+        "expansion_category": "",
+        "has_viral_neighbor": neighbor_count > 0,
+        "viral_neighbor_count": neighbor_count,
+        "exact_viral_cdr3b_reuse_count": int(has_exact),
+        "has_exact_viral_cdr3b_reuse": has_exact,
+        "unique_viral_species": int(neighbor_count > 0),
+        "nearest_cdr3b_edit_distance": nearest_distance,
+        "best_cdr3b_edit_similarity": best_similarity,
+        "best_peptide_edit_similarity": 0.1 if neighbor_count else "",
+        "best_viral_antigen_species": "YFV" if neighbor_count else "",
+        "best_viral_epitope": "LLWNGPMAV" if neighbor_count else "",
     }
 
 

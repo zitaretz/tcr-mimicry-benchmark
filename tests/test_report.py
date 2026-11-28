@@ -29,6 +29,7 @@ from tcrmimicry.report import (
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
+    render_recurrent_viral_beta_group_markdown,
     render_recurrent_viral_neighbor_markdown,
     render_recurrent_viral_stratified_null_markdown,
     render_structure_decoy_clinical_markdown,
@@ -554,6 +555,87 @@ def test_render_recurrent_viral_stratified_null_markdown_returns_empty_message()
     markdown = render_recurrent_viral_stratified_null_markdown(pd.DataFrame())
 
     assert "No recurrent viral-neighbor stratified-null rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_beta_group_markdown_summarizes_groups() -> None:
+    markdown = render_recurrent_viral_beta_group_markdown(
+        beta_groups=pd.DataFrame(
+            [
+                {
+                    "epitope_id": "RNF43-3",
+                    "hla": "HLA-A*02:01",
+                    "cdr3b": "CASSIRSSYEQYF",
+                    "trbv": "TRBV19",
+                    "trbj": "TRBJ2-7",
+                    "representative_cdr3a": "CAVONE",
+                    "recurrent_row_count": 3,
+                    "sample_count": 2,
+                    "unique_cdr3a_count": 2,
+                    "survivor_blood_count": 1,
+                    "previvor_blood_count": 0,
+                    "tumor_adca_count": 0,
+                    "premalignant_ta_count": 1,
+                    "mmrd_crc_overlap_count": 0,
+                    "is_public": True,
+                    "is_dual_reactive": False,
+                    "has_viral_neighbor": True,
+                    "has_exact_viral_cdr3b_reuse": True,
+                    "nearest_cdr3b_edit_distance": 0,
+                    "best_cdr3b_edit_similarity": 1.0,
+                    "best_peptide_edit_similarity": 0.1,
+                    "best_viral_antigen_species": "YFV",
+                    "best_viral_epitope": "LLWNGPMAV",
+                }
+            ]
+        ),
+        feature_enrichment=pd.DataFrame(
+            [
+                {
+                    "feature_label": "Any blood",
+                    "viral_neighbor_positive": 1,
+                    "viral_neighbor_total": 1,
+                    "viral_neighbor_fraction": 1.0,
+                    "non_neighbor_positive": 0,
+                    "non_neighbor_total": 1,
+                    "non_neighbor_fraction": 0.0,
+                    "odds_ratio": float("inf"),
+                    "fisher_p": 1.0,
+                }
+            ]
+        ),
+        stratified_null=pd.DataFrame(
+            [
+                {
+                    "feature_label": "Any blood",
+                    "observed_positive": 1,
+                    "viral_neighbor_total": 1,
+                    "observed_fraction": 1.0,
+                    "null_median_positive": 0,
+                    "null_p05_positive": 0,
+                    "null_p95_positive": 1,
+                    "null_median_fraction": 0.0,
+                    "empirical_p_ge": 0.5,
+                }
+            ]
+        ),
+    )
+
+    assert markdown.startswith("# Broad recurrent LS viral-neighbor beta groups")
+    assert "Recurrent LS rows collapsed: 3" in markdown
+    assert "Beta groups with exact viral CDR3-beta reuse: 1" in markdown
+    assert "| Any blood | 1/1 | 0/1 | 1.000 | 0.000 | inf | 1.000 |" in markdown
+    assert "| Any blood | 1/1 | 1.000 | 0.000 | 0.000-1.000 | 0.500 |" in markdown
+    assert "| RNF43-3 | `CASSIRSSYEQYF` | TRBV19/TRBJ2-7 | 3/2/2 |" in markdown
+
+
+def test_render_recurrent_viral_beta_group_markdown_returns_empty_message() -> None:
+    markdown = render_recurrent_viral_beta_group_markdown(
+        pd.DataFrame(),
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+
+    assert "No recurrent viral-neighbor beta-group rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

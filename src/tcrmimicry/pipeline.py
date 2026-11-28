@@ -72,6 +72,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_recurrent_viral_stratified_null.py",
     ),
     PipelineStep(
+        key="build_ls_recurrent_viral_beta_groups",
+        description="Collapse recurrent viral-neighbor rows to TCR-beta groups",
+        script="scripts/build_ls_recurrent_viral_beta_groups.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_negative_controls",
         description="Sample HLA-matched viral negative controls",
         script="scripts/build_ls_viral_negative_controls.py",
