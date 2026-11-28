@@ -78,6 +78,33 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=1_000,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_neighbors",
+        Path("data/processed/ls_recurrent_viral_neighbors.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_neighbor_clinical_summary",
+        Path("results/tables/ls_recurrent_viral_neighbor_clinical_summary.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_feature_enrichment",
+        Path("results/tables/ls_recurrent_viral_feature_enrichment.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_feature_enrichment_figure",
+        Path("results/figures/ls_recurrent_viral_feature_enrichment.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_neighbor_report",
+        Path("results/reports/ls_recurrent_viral_neighbor_report.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

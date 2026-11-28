@@ -52,6 +52,9 @@ STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = (
 CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = (
     "ls_viral_clinical_source_enrichment.png"
 )
+RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = (
+    "ls_recurrent_viral_feature_enrichment.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1038,6 +1041,85 @@ def plot_clinical_source_enrichment(enrichment: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_recurrent_viral_feature_enrichment(enrichment: pd.DataFrame) -> Figure:
+    """Plot feature fractions for recurrent LS TCRs with or without viral neighbors."""
+    if enrichment.empty:
+        raise ValueError("Cannot plot an empty recurrent viral-neighbor table.")
+
+    plot_df = enrichment.iloc[::-1].copy()
+    viral_fraction = pd.to_numeric(
+        plot_df["viral_neighbor_fraction"],
+        errors="coerce",
+    ).fillna(0)
+    non_neighbor_fraction = pd.to_numeric(
+        plot_df["non_neighbor_fraction"],
+        errors="coerce",
+    ).fillna(0)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(4.0, 0.48 * len(plot_df) + 1.5)
+    figure, axis = plt.subplots(figsize=(8.4, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+    bar_height = 0.34
+
+    axis.barh(
+        [position + bar_height / 2 for position in positions],
+        non_neighbor_fraction,
+        height=bar_height,
+        color="#bdbdbd",
+        label="no viral neighbor",
+    )
+    axis.barh(
+        [position - bar_height / 2 for position in positions],
+        viral_fraction,
+        height=bar_height,
+        color="#2c7fb8",
+        label="exact/near viral neighbor",
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        viral_label = f"{int(row.viral_neighbor_positive)}/{int(row.viral_neighbor_total)}"
+        non_neighbor_label = (
+            f"{int(row.non_neighbor_positive)}/{int(row.non_neighbor_total)}"
+        )
+        axis.text(
+            min(float(row.viral_neighbor_fraction) + 0.02, 0.99),
+            index - bar_height / 2,
+            viral_label,
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+        axis.text(
+            min(float(row.non_neighbor_fraction) + 0.02, 0.99),
+            index + bar_height / 2,
+            non_neighbor_label,
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    axis.set_yticks(positions, labels=plot_df["feature_label"].tolist())
+    axis.set_xlim(0, 1.05)
+    axis.set_xlabel("Fraction of HLA-typed recurrent LS clonotypes")
+    axis.set_title(
+        "Broad recurrent LS viral neighbors versus background",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1055,6 +1137,17 @@ def save_clinical_source_enrichment_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the clinical source-enrichment figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_recurrent_viral_feature_enrichment_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the broad recurrent viral-neighbor feature-enrichment figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
