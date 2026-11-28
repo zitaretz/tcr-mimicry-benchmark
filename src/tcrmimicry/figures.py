@@ -58,6 +58,9 @@ RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = (
 RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = (
     "ls_recurrent_viral_stratified_null.png"
 )
+CLINICAL_SIGNAL_DASHBOARD_FIGURE_OUTPUT = (
+    "ls_viral_clinical_signal_dashboard.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -73,6 +76,15 @@ DECOY_SIGNAL_ORDER = {
     "decoys_only": 2,
     "not_tested": 3,
 }
+
+CLINICAL_SIGNAL_FEATURE_ORDER = (
+    "any_blood",
+    "survivor_blood",
+    "previvor_blood",
+    "adca_or_ta",
+    "mmrd_crc",
+    "dual_reactive",
+)
 
 Color = Union[str, list[str]]
 
@@ -1213,6 +1225,93 @@ def plot_recurrent_viral_stratified_null(
     return figure
 
 
+def plot_clinical_signal_dashboard(
+    row_null: pd.DataFrame,
+    beta_group_null: pd.DataFrame,
+    decoy_clone_context: pd.DataFrame,
+) -> Figure:
+    """Plot broad row, beta-group, and Boltz-supported clinical signal panels."""
+    if row_null.empty:
+        raise ValueError("Cannot plot an empty row-level matched-null table.")
+    if beta_group_null.empty:
+        raise ValueError("Cannot plot an empty beta-group matched-null table.")
+    if decoy_clone_context.empty:
+        raise ValueError("Cannot plot an empty Boltz clone-context table.")
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure, axes = plt.subplots(
+        1,
+        3,
+        figsize=(12.8, 5.0),
+        layout="constrained",
+        gridspec_kw={"width_ratios": [1.25, 1.25, 0.95]},
+    )
+
+    max_fraction = _matched_null_max_fraction(row_null, beta_group_null)
+    _plot_clinical_signal_null_panel(
+        axes[0],
+        row_null,
+        title="A. Table S5 row scan",
+        max_fraction=max_fraction,
+        show_y_labels=True,
+    )
+    _plot_clinical_signal_null_panel(
+        axes[1],
+        beta_group_null,
+        title="B. Collapsed beta groups",
+        max_fraction=max_fraction,
+        show_y_labels=False,
+    )
+    _plot_boltz_support_funnel(axes[2], decoy_clone_context)
+
+    figure.suptitle(
+        "LS viral-neighbor clinical signal from broad scan to Boltz subset",
+        fontsize=13,
+        fontweight="bold",
+    )
+    figure.legend(
+        handles=[
+            Line2D(
+                [0],
+                [0],
+                color="#9e9e9e",
+                linewidth=5,
+                alpha=0.7,
+                label="matched null 5-95%",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor="#525252",
+                markeredgecolor="#525252",
+                label="matched null median",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor="#2c7fb8",
+                markeredgecolor="white",
+                label="observed",
+            ),
+        ],
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.04),
+        frameon=False,
+        ncol=3,
+        fontsize=8,
+    )
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1257,6 +1356,17 @@ def save_recurrent_viral_stratified_null_figure(
     return out
 
 
+def save_clinical_signal_dashboard_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the LS-vs-viral clinical-signal dashboard figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_structure_decoy_clone_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1266,6 +1376,166 @@ def save_structure_decoy_clone_clinical_figure(
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
+
+
+def _plot_clinical_signal_null_panel(
+    axis,
+    null: pd.DataFrame,
+    title: str,
+    max_fraction: float,
+    show_y_labels: bool,
+) -> None:
+    plot_df = _ordered_clinical_signal_null(null)
+    observed = pd.to_numeric(plot_df["observed_fraction"], errors="coerce").fillna(0)
+    viral_total = pd.to_numeric(
+        plot_df["viral_neighbor_total"],
+        errors="coerce",
+    ).fillna(1)
+    null_median = (
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+    null_p05 = (
+        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+    null_p95 = (
+        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
+        / viral_total
+    )
+    y_positions = list(range(len(plot_df)))
+
+    axis.hlines(
+        y_positions,
+        null_p05,
+        null_p95,
+        color="#9e9e9e",
+        linewidth=5,
+        alpha=0.7,
+        zorder=1,
+    )
+    axis.scatter(null_median, y_positions, color="#525252", s=35, zorder=2)
+    axis.scatter(
+        observed,
+        y_positions,
+        color="#2c7fb8",
+        edgecolor="white",
+        linewidth=0.8,
+        s=58,
+        zorder=3,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.observed_fraction) + 0.007,
+            index,
+            f"{int(row.observed_positive)}/{int(row.viral_neighbor_total)}",
+            va="center",
+            ha="left",
+            fontsize=7.5,
+        )
+
+    y_labels = plot_df["feature_label"].tolist() if show_y_labels else []
+    axis.set_yticks(y_positions, labels=y_labels)
+    axis.invert_yaxis()
+    axis.set_xlim(0, max_fraction)
+    axis.set_xlabel("Fraction")
+    axis.set_title(title, pad=9, weight="bold")
+    axis.grid(axis="x", alpha=0.16, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+
+def _plot_boltz_support_funnel(axis, context: pd.DataFrame) -> None:
+    total = max(1, len(context))
+    has_candidate = (
+        context["has_viral_candidate"].map(_truthy)
+        if "has_viral_candidate" in context
+        else pd.Series([True] * len(context))
+    )
+    decoy_tested = pd.to_numeric(
+        context["decoy_candidate_count"],
+        errors="coerce",
+    ).fillna(0).gt(0)
+    observed = pd.to_numeric(
+        context["observed_decoy_candidate_count"],
+        errors="coerce",
+    ).fillna(0).gt(0)
+    beat_decoys = pd.to_numeric(
+        context["beat_all_decoy_candidate_count"],
+        errors="coerce",
+    ).fillna(0).gt(0)
+    rows = [
+        ("Viral\ncandidate", int(has_candidate.sum()), "#969696"),
+        ("Decoy\ntested", int(decoy_tested.sum()), "#756bb1"),
+        ("Observed\ncross-dock", int(observed.sum()), "#2c7fb8"),
+        ("Beats\nwrong pMHC", int(beat_decoys.sum()), "#238b45"),
+    ]
+    y_positions = list(range(len(rows)))
+
+    axis.barh(
+        y_positions,
+        [count for _, count, _ in rows],
+        color=[color for _, _, color in rows],
+        height=0.55,
+    )
+    for index, (_, count, _) in enumerate(rows):
+        axis.text(
+            count + 0.18,
+            index,
+            f"{count}/{total}",
+            va="center",
+            ha="left",
+            fontsize=8.5,
+            color="#252525",
+        )
+
+    axis.set_yticks(y_positions, labels=[label for label, _, _ in rows])
+    axis.invert_yaxis()
+    axis.set_xlim(0, total + 1.4)
+    axis.set_xlabel("LS clones")
+    axis.set_title("C. Boltz subset", pad=9, weight="bold")
+    axis.grid(axis="x", alpha=0.16, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+
+def _matched_null_max_fraction(*tables: pd.DataFrame) -> float:
+    maxima = []
+    for table in tables:
+        plot_df = _ordered_clinical_signal_null(table)
+        viral_total = pd.to_numeric(
+            plot_df["viral_neighbor_total"],
+            errors="coerce",
+        ).fillna(1)
+        null_p95 = (
+            pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
+            / viral_total
+        )
+        observed = pd.to_numeric(
+            plot_df["observed_fraction"],
+            errors="coerce",
+        ).fillna(0)
+        maxima.extend([float(null_p95.max()), float(observed.max())])
+
+    return min(1.0, max(max(maxima) + 0.05, 0.12))
+
+
+def _ordered_clinical_signal_null(null: pd.DataFrame) -> pd.DataFrame:
+    order = {
+        feature_id: index
+        for index, feature_id in enumerate(CLINICAL_SIGNAL_FEATURE_ORDER)
+    }
+    return (
+        null.loc[null["feature_id"].isin(order)]
+        .assign(_order=lambda df: df["feature_id"].map(order))
+        .sort_values("_order")
+        .reset_index(drop=True)
+    )
 
 
 def _save_figures(

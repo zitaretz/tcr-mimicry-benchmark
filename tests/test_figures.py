@@ -15,6 +15,7 @@ from tcrmimicry.figures import (
     build_model_input_figures,
     build_neighbor_figures,
     build_report_figures,
+    plot_clinical_signal_dashboard,
     plot_clinical_source_enrichment,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_stratified_null,
@@ -22,6 +23,7 @@ from tcrmimicry.figures import (
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
     save_clinical_figures,
+    save_clinical_signal_dashboard_figure,
     save_clinical_source_enrichment_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -228,6 +230,23 @@ def test_plot_clinical_source_enrichment_writes_png(tmp_path: Path) -> None:
     out = save_clinical_source_enrichment_figure(
         figure,
         tmp_path / "clinical_source_enrichment.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_clinical_signal_dashboard_writes_png(tmp_path: Path) -> None:
+    figure = plot_clinical_signal_dashboard(
+        row_null=_recurrent_viral_stratified_null(),
+        beta_group_null=_recurrent_viral_stratified_null(),
+        decoy_clone_context=_structure_decoy_clone_context(),
+    )
+
+    out = save_clinical_signal_dashboard_figure(
+        figure,
+        tmp_path / "clinical_signal_dashboard.png",
         dpi=72,
     )
 
