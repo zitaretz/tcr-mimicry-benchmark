@@ -32,6 +32,7 @@ from tcrmimicry.report import (
     render_recurrent_viral_beta_group_markdown,
     render_recurrent_viral_neighbor_markdown,
     render_recurrent_viral_stratified_null_markdown,
+    render_recurrent_viral_target_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
@@ -636,6 +637,35 @@ def test_render_recurrent_viral_beta_group_markdown_returns_empty_message() -> N
     )
 
     assert "No recurrent viral-neighbor beta-group rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_target_markdown_summarizes_targets() -> None:
+    markdown = render_recurrent_viral_target_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "viral_antigen_species": "YFV",
+                    "viral_epitope": "LLWNGPMAV",
+                    "ls_epitope": "RNF43-3",
+                    "beta_group_count": 3,
+                    "exact_beta_group_count": 1,
+                    "blood_beta_group_count": 2,
+                    "public_beta_group_count": 1,
+                }
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Recurrent LS viral target strata")
+    assert "Best-neighbor beta groups counted: 3" in markdown
+    assert "![Recurrent viral-target summary]" in markdown
+    assert "| YFV LLWNGPMAV | 3 | 1 | 2 | 1 |" in markdown
+
+
+def test_render_recurrent_viral_target_markdown_returns_empty_message() -> None:
+    markdown = render_recurrent_viral_target_markdown(pd.DataFrame())
+
+    assert "No recurrent LS viral-target rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:
