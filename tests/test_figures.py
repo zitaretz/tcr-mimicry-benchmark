@@ -19,6 +19,7 @@ from tcrmimicry.figures import (
     plot_clinical_source_enrichment,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_stratified_null,
+    plot_recurrent_viral_target_summary,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
@@ -30,6 +31,7 @@ from tcrmimicry.figures import (
     save_neighbor_figures,
     save_recurrent_viral_feature_enrichment_figure,
     save_recurrent_viral_stratified_null_figure,
+    save_recurrent_viral_target_summary_figure,
     save_report_figures,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
@@ -284,6 +286,19 @@ def test_plot_recurrent_viral_stratified_null_writes_png(tmp_path: Path) -> None
     figure.clf()
 
 
+def test_plot_recurrent_viral_target_summary_writes_png(tmp_path: Path) -> None:
+    figure = plot_recurrent_viral_target_summary(_recurrent_viral_target_summary())
+
+    out = save_recurrent_viral_target_summary_figure(
+        figure,
+        tmp_path / "recurrent_viral_target_summary.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def _close_figures(figures: dict[str, object]) -> None:
     for figure in figures.values():
         figure.clf()
@@ -442,6 +457,17 @@ def _recurrent_viral_stratified_null() -> pd.DataFrame:
             "stratum_count": [30, 30, 30],
             "variable_stratum_count": [10, 10, 10],
             "permutation_count": [1000, 1000, 1000],
+        }
+    )
+
+
+def _recurrent_viral_target_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "viral_antigen_species": ["CMV", "YFV", "CMV", "EBV"],
+            "viral_epitope": ["NLVPMVATV", "LLWNGPMAV", "NLVPMVATV", "YVLDHLIVV"],
+            "ls_epitope": ["RNF43-3", "RNF43-3", "TGFBR2-4", "MSH3"],
+            "beta_group_count": [7, 5, 3, 2],
         }
     )
 

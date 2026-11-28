@@ -309,6 +309,26 @@ RECURRENT_VIRAL_BETA_GROUP_COLUMNS = (
     "best_viral_epitope",
 )
 
+RECURRENT_VIRAL_TARGET_COLUMNS = (
+    "viral_target_id",
+    "viral_antigen_species",
+    "viral_epitope",
+    "ls_epitope",
+    "beta_group_count",
+    "sample_count_sum",
+    "exact_beta_group_count",
+    "blood_beta_group_count",
+    "survivor_blood_beta_group_count",
+    "previvor_blood_beta_group_count",
+    "tumor_or_ta_beta_group_count",
+    "mmrd_crc_beta_group_count",
+    "public_beta_group_count",
+    "dual_reactive_beta_group_count",
+    "min_cdr3b_edit_distance",
+    "median_best_cdr3b_edit_similarity",
+    "median_best_peptide_edit_similarity",
+)
+
 RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS = (
     "feature_id",
     "feature_label",
@@ -873,6 +893,102 @@ def build_recurrent_viral_beta_group_summary(
     )
 
 
+def build_recurrent_viral_target_summary(
+    beta_group_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize best public viral targets for recurrent LS TCR-beta groups."""
+    if beta_group_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_TARGET_COLUMNS)
+
+    data = beta_group_summary.loc[beta_group_summary["has_viral_neighbor"].map(_bool)]
+    data = data.copy()
+    group_columns = (
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+        "epitope_id",
+    )
+    for column in group_columns:
+        data[column] = data[column].map(_text)
+    data = data.loc[
+        data["best_viral_antigen_species"].ne("")
+        & data["best_viral_epitope"].ne("")
+    ]
+    if data.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_TARGET_COLUMNS)
+
+    rows = []
+    for group_key, group in data.groupby(list(group_columns), dropna=False, sort=True):
+        species, viral_epitope, ls_epitope = map(_text, group_key)
+        survivor = pd.to_numeric(
+            group["survivor_blood_count"],
+            errors="coerce",
+        ).fillna(0)
+        previvor = pd.to_numeric(
+            group["previvor_blood_count"],
+            errors="coerce",
+        ).fillna(0)
+        tumor = pd.to_numeric(group["tumor_adca_count"], errors="coerce").fillna(0)
+        premalignant = pd.to_numeric(
+            group["premalignant_ta_count"],
+            errors="coerce",
+        ).fillna(0)
+        mmrd_crc = pd.to_numeric(
+            group["mmrd_crc_overlap_count"],
+            errors="coerce",
+        ).fillna(0)
+        rows.append(
+            {
+                "viral_target_id": _recurrent_viral_target_id(
+                    species,
+                    viral_epitope,
+                    ls_epitope,
+                ),
+                "viral_antigen_species": species,
+                "viral_epitope": viral_epitope,
+                "ls_epitope": ls_epitope,
+                "beta_group_count": len(group),
+                "sample_count_sum": _sum_int(group, "sample_count"),
+                "exact_beta_group_count": _sum_bool(
+                    group["has_exact_viral_cdr3b_reuse"],
+                ),
+                "blood_beta_group_count": int(((survivor + previvor) > 0).sum()),
+                "survivor_blood_beta_group_count": int((survivor > 0).sum()),
+                "previvor_blood_beta_group_count": int((previvor > 0).sum()),
+                "tumor_or_ta_beta_group_count": int(((tumor + premalignant) > 0).sum()),
+                "mmrd_crc_beta_group_count": int((mmrd_crc > 0).sum()),
+                "public_beta_group_count": _sum_bool(group["is_public"]),
+                "dual_reactive_beta_group_count": _sum_bool(group["is_dual_reactive"]),
+                "min_cdr3b_edit_distance": _min_float(
+                    group,
+                    "nearest_cdr3b_edit_distance",
+                ),
+                "median_best_cdr3b_edit_similarity": _median_float(
+                    group,
+                    "best_cdr3b_edit_similarity",
+                ),
+                "median_best_peptide_edit_similarity": _median_float(
+                    group,
+                    "best_peptide_edit_similarity",
+                ),
+            }
+        )
+
+    return (
+        pd.DataFrame(rows, columns=RECURRENT_VIRAL_TARGET_COLUMNS)
+        .sort_values(
+            [
+                "beta_group_count",
+                "exact_beta_group_count",
+                "viral_antigen_species",
+                "viral_epitope",
+                "ls_epitope",
+            ],
+            ascending=[False, False, True, True, True],
+        )
+        .reset_index(drop=True)
+    )
+
+
 def build_structure_clinical_metrics(
     pair_geometry: pd.DataFrame,
     contact_overlap: pd.DataFrame,
@@ -1353,6 +1469,17 @@ def _recurrent_viral_beta_group_id(group_key: tuple[object, ...]) -> str:
     return f"ls_recurrent_beta_group:{digest}"
 
 
+def _recurrent_viral_target_id(
+    species: object,
+    viral_epitope: object,
+    ls_epitope: object,
+) -> str:
+    digest = hashlib.sha1(
+        f"{_text(species)}|{_text(viral_epitope)}|{_text(ls_epitope)}".encode()
+    ).hexdigest()[:12]
+    return f"ls_recurrent_viral_target:{digest}"
+
+
 def _nonempty_nunique(series: pd.Series) -> int:
     values = series.map(_text)
     return int(values.loc[values.ne("")].nunique())
@@ -1368,6 +1495,14 @@ def _max_int(df: pd.DataFrame, column: str) -> int:
 
 def _max_float(df: pd.DataFrame, column: str) -> float:
     return float(pd.to_numeric(df[column], errors="coerce").fillna(0).max())
+
+
+def _min_float(df: pd.DataFrame, column: str) -> float:
+    return float(pd.to_numeric(df[column], errors="coerce").min())
+
+
+def _median_float(df: pd.DataFrame, column: str) -> float:
+    return float(pd.to_numeric(df[column], errors="coerce").median())
 
 
 def _binary_feature_enrichment_stats(

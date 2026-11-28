@@ -61,6 +61,7 @@ RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = (
 CLINICAL_SIGNAL_DASHBOARD_FIGURE_OUTPUT = (
     "ls_viral_clinical_signal_dashboard.png"
 )
+RECURRENT_VIRAL_TARGET_FIGURE_OUTPUT = "ls_recurrent_viral_target_summary.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1312,6 +1313,89 @@ def plot_clinical_signal_dashboard(
     return figure
 
 
+def plot_recurrent_viral_target_summary(
+    target_summary: pd.DataFrame,
+    max_targets: int = 12,
+) -> Figure:
+    """Plot best public viral targets for recurrent LS TCR-beta groups."""
+    if target_summary.empty:
+        raise ValueError("Cannot plot an empty recurrent viral-target table.")
+
+    target_summary = target_summary.copy()
+    target_summary["viral_target"] = (
+        target_summary["viral_antigen_species"].astype(str)
+        + " "
+        + target_summary["viral_epitope"].astype(str)
+    )
+    totals = (
+        target_summary.groupby("viral_target", sort=False)["beta_group_count"]
+        .sum()
+        .sort_values(ascending=False)
+    )
+    top_targets = totals.head(max_targets).index.tolist()
+    plot_df = target_summary.loc[target_summary["viral_target"].isin(top_targets)]
+    epitope_order = (
+        plot_df.groupby("ls_epitope", sort=False)["beta_group_count"]
+        .sum()
+        .sort_values(ascending=False)
+        .index.tolist()
+    )
+    matrix = (
+        plot_df.pivot_table(
+            index="viral_target",
+            columns="ls_epitope",
+            values="beta_group_count",
+            aggfunc="sum",
+            fill_value=0,
+        )
+        .reindex(index=top_targets, columns=epitope_order, fill_value=0)
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(4.5, 0.4 * len(matrix) + 1.8)
+    figure, axis = plt.subplots(figsize=(7.6, figure_height), layout="constrained")
+    image = axis.imshow(matrix.to_numpy(), cmap="Blues", aspect="auto")
+
+    for y_index, target in enumerate(matrix.index):
+        for x_index, ls_epitope in enumerate(matrix.columns):
+            count = int(matrix.loc[target, ls_epitope])
+            if count == 0:
+                continue
+            axis.text(
+                x_index,
+                y_index,
+                str(count),
+                ha="center",
+                va="center",
+                color="white" if count > matrix.to_numpy().max() * 0.55 else "#252525",
+                fontsize=8,
+                fontweight="bold",
+            )
+
+    axis.set_xticks(range(len(matrix.columns)), labels=matrix.columns)
+    axis.set_yticks(range(len(matrix.index)), labels=matrix.index)
+    axis.tick_params(axis="x", rotation=35, length=0)
+    axis.tick_params(axis="y", length=0)
+    axis.set_xlabel("LS neoepitope")
+    axis.set_title(
+        "Best public viral target per recurrent LS beta group",
+        pad=12,
+        weight="bold",
+    )
+
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    colorbar = figure.colorbar(image, ax=axis, fraction=0.035, pad=0.02)
+    colorbar.set_label("Beta groups")
+    colorbar.outline.set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1362,6 +1446,17 @@ def save_clinical_signal_dashboard_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the LS-vs-viral clinical-signal dashboard figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_recurrent_viral_target_summary_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the recurrent viral-target summary figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

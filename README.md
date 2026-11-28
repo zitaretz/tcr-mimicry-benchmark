@@ -205,6 +205,17 @@ python scripts/build_ls_recurrent_viral_beta_groups.py
 This writes grouped recurrent viral-neighbor TSV, PNG, and Markdown summaries
 under `results/`.
 
+## Broad recurrent viral-target strata
+
+Summarize the best public viral target for each recurrent LS TCR-beta group:
+
+```bash
+python scripts/build_ls_recurrent_viral_target_strata.py
+```
+
+This writes the recurrent viral-target TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

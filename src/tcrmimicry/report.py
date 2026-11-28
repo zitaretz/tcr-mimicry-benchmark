@@ -966,6 +966,86 @@ def render_recurrent_viral_beta_group_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_target_markdown(
+    target_summary: pd.DataFrame,
+    max_rows: int = 12,
+) -> str:
+    """Render the best viral-target summary for recurrent LS beta groups."""
+    lines = [
+        "# Recurrent LS viral target strata",
+        "",
+    ]
+    if target_summary.empty:
+        lines.append("No recurrent LS viral-target rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    target_summary = target_summary.copy()
+    target_summary["viral_target"] = (
+        target_summary["viral_antigen_species"].astype(str)
+        + " "
+        + target_summary["viral_epitope"].astype(str)
+    )
+    target_totals = (
+        target_summary.groupby(
+            ["viral_antigen_species", "viral_epitope", "viral_target"],
+            sort=False,
+        )
+        .agg(
+            beta_group_count=("beta_group_count", "sum"),
+            exact_beta_group_count=("exact_beta_group_count", "sum"),
+            blood_beta_group_count=("blood_beta_group_count", "sum"),
+            public_beta_group_count=("public_beta_group_count", "sum"),
+        )
+        .reset_index()
+        .sort_values(
+            [
+                "beta_group_count",
+                "exact_beta_group_count",
+                "viral_antigen_species",
+                "viral_epitope",
+            ],
+            ascending=[False, False, True, True],
+        )
+    )
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Viral target strata: {len(target_totals)}",
+            (
+                f"- Best-neighbor beta groups counted: "
+                f"{int(target_totals['beta_group_count'].sum())}"
+            ),
+            "",
+            "![Recurrent viral-target summary](../figures/ls_recurrent_viral_target_summary.png)",
+            "",
+            "## Top best viral targets",
+            "",
+            "| Viral target | Beta groups | Exact reuse | Any blood | Public |",
+            "| --- | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in target_totals.head(max_rows).to_dict("records"):
+        lines.append(
+            f"| {_markdown_cell(row['viral_target'])} "
+            f"| {int(row['beta_group_count'])} "
+            f"| {int(row['exact_beta_group_count'])} "
+            f"| {int(row['blood_beta_group_count'])} "
+            f"| {int(row['public_beta_group_count'])} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "Each LS beta group contributes once through its best same-HLA public viral CDR3-beta neighbor.",
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
