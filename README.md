@@ -593,6 +593,14 @@ This writes `results/tables/ls_viral_clinical_source_enrichment.tsv`,
 `results/figures/ls_viral_clinical_source_enrichment.png`, and
 `results/reports/ls_viral_clinical_source_enrichment.md`.
 
+Plot row-level, beta-group, and clone-level Boltz signal together:
+
+```bash
+python scripts/build_ls_viral_clinical_signal_dashboard.py
+```
+
+This writes `results/figures/ls_viral_clinical_signal_dashboard.png`.
+
 ## LS-vs-viral TCR germline targets
 
 Deduplicate missing TCR variable-domain targets into the unique V/J genes to

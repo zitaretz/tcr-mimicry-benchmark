@@ -391,6 +391,12 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_viral_clinical_signal_dashboard",
+        Path("results/figures/ls_viral_clinical_signal_dashboard.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
         "model_input_status",
         Path("results/figures/model_input_status.png"),
         "png",
