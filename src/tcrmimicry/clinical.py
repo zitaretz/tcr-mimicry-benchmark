@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
@@ -368,6 +369,15 @@ RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS = (
     "stratum_count",
     "variable_stratum_count",
     "permutation_count",
+)
+
+RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS = (
+    "withheld_species",
+    "retained_species_count",
+    "lost_viral_neighbor_beta_groups",
+    "beta_group_total",
+    "exact_beta_group_total",
+    *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
 RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES = tuple(
@@ -989,6 +999,84 @@ def build_recurrent_viral_target_summary(
     )
 
 
+def build_recurrent_viral_species_sensitivity(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    recurrent_viral_neighbors: pd.DataFrame,
+    withheld_species: Sequence[str] | None = None,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Rerun the beta-group matched null after withholding viral species."""
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS)
+
+    baseline_beta_groups = build_recurrent_viral_beta_group_summary(
+        recurrent_viral_clinical_summary
+    )
+    if baseline_beta_groups.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS)
+
+    species = (
+        _unique_neighbor_species(recurrent_viral_neighbors)
+        if withheld_species is None
+        else tuple(
+            dict.fromkeys(_text(value) for value in withheld_species if _text(value))
+        )
+    )
+
+    rows = []
+    baseline_viral_total = 0
+    for species_index, species_to_withhold in enumerate(("", *species)):
+        neighbors = _withhold_viral_species(
+            recurrent_viral_neighbors,
+            species_to_withhold,
+        )
+        beta_groups = _relabel_recurrent_viral_beta_groups(
+            baseline_beta_groups,
+            neighbors,
+        )
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral_total = int(has_neighbor.sum())
+        if not species_to_withhold:
+            baseline_viral_total = viral_total
+
+        null = build_recurrent_viral_stratified_null(
+            recurrent_viral_clinical_summary=beta_groups,
+            permutation_count=permutation_count,
+            random_state=random_state + species_index,
+        )
+        retained_species = beta_groups.loc[
+            has_neighbor,
+            "best_viral_antigen_species",
+        ].map(_text)
+        exact_total = int(
+            beta_groups.loc[
+                has_neighbor,
+                "has_exact_viral_cdr3b_reuse",
+            ].map(_bool).sum()
+        )
+
+        for row in null.to_dict("records"):
+            rows.append(
+                {
+                    "withheld_species": species_to_withhold or "none",
+                    "retained_species_count": int(
+                        retained_species.loc[retained_species.ne("")].nunique()
+                    ),
+                    "lost_viral_neighbor_beta_groups": (
+                        baseline_viral_total - viral_total
+                    ),
+                    "beta_group_total": len(beta_groups),
+                    "exact_beta_group_total": exact_total,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS)
+
+
 def build_structure_clinical_metrics(
     pair_geometry: pd.DataFrame,
     contact_overlap: pd.DataFrame,
@@ -1478,6 +1566,142 @@ def _recurrent_viral_target_id(
         f"{_text(species)}|{_text(viral_epitope)}|{_text(ls_epitope)}".encode()
     ).hexdigest()[:12]
     return f"ls_recurrent_viral_target:{digest}"
+
+
+def _withhold_viral_species(neighbors: pd.DataFrame, species: str) -> pd.DataFrame:
+    if not species or neighbors.empty:
+        return neighbors.copy()
+
+    return neighbors.loc[
+        neighbors["viral_antigen_species"].map(_text).ne(species)
+    ].copy()
+
+
+def _unique_neighbor_species(neighbors: pd.DataFrame) -> tuple[str, ...]:
+    if neighbors.empty or "viral_antigen_species" not in neighbors.columns:
+        return ()
+
+    species = neighbors["viral_antigen_species"].map(_text)
+    return tuple(sorted(species.loc[species.ne("")].unique()))
+
+
+def _summarize_recurrent_beta_neighbors(
+    neighbors: pd.DataFrame,
+) -> pd.DataFrame:
+    columns = [
+        "beta_group_id",
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "unique_viral_species",
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ]
+    if neighbors.empty:
+        return pd.DataFrame(columns=columns)
+
+    data = neighbors.copy()
+    data["beta_group_id"] = [
+        _recurrent_viral_beta_group_id(
+            (
+                row["ls_epitope"],
+                row["ls_hla"],
+                row["ls_cdr3b"],
+                row["ls_trbv"],
+                row["ls_trbj"],
+            )
+        )
+        for row in data.to_dict("records")
+    ]
+    data = data.drop_duplicates(["beta_group_id", "viral_source_record"])
+    sorted_neighbors = data.sort_values(
+        ["beta_group_id", "neighbor_rank", "viral_source_record"]
+    )
+    first = sorted_neighbors.drop_duplicates("beta_group_id").set_index(
+        "beta_group_id"
+    )
+    grouped = data.groupby("beta_group_id", dropna=False).agg(
+        viral_neighbor_count=("neighbor_id", "size"),
+        exact_viral_cdr3b_reuse_count=("cdr3b_match", _sum_bool),
+        unique_viral_species=("viral_antigen_species", "nunique"),
+    )
+
+    for column in (
+        "cdr3b_edit_distance",
+        "cdr3b_edit_similarity",
+        "peptide_edit_similarity",
+        "viral_antigen_species",
+        "viral_epitope",
+    ):
+        grouped[column] = first[column]
+
+    return grouped.reset_index().rename(
+        columns={
+            "cdr3b_edit_distance": "nearest_cdr3b_edit_distance",
+            "cdr3b_edit_similarity": "best_cdr3b_edit_similarity",
+            "peptide_edit_similarity": "best_peptide_edit_similarity",
+            "viral_antigen_species": "best_viral_antigen_species",
+            "viral_epitope": "best_viral_epitope",
+        }
+    )
+
+
+def _relabel_recurrent_viral_beta_groups(
+    beta_group_summary: pd.DataFrame,
+    recurrent_viral_neighbors: pd.DataFrame,
+) -> pd.DataFrame:
+    summary = beta_group_summary.copy()
+    neighbor_summary = _summarize_recurrent_beta_neighbors(recurrent_viral_neighbors)
+    neighbor_columns = [
+        column
+        for column in RECURRENT_VIRAL_BETA_GROUP_COLUMNS
+        if column not in summary.columns
+    ]
+    for column in neighbor_columns:
+        summary[column] = ""
+
+    viral_columns = [
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "has_exact_viral_cdr3b_reuse",
+        "unique_viral_species",
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ]
+    summary = summary.drop(columns=viral_columns, errors="ignore")
+    if not neighbor_summary.empty:
+        summary = summary.merge(neighbor_summary, on="beta_group_id", how="left")
+
+    for column in (
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "unique_viral_species",
+    ):
+        summary[column] = pd.to_numeric(
+            summary[column],
+            errors="coerce",
+        ).fillna(0).astype(int)
+
+    for column in (
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ):
+        summary[column] = summary[column].fillna("")
+
+    summary["has_viral_neighbor"] = summary["viral_neighbor_count"].gt(0)
+    summary["has_exact_viral_cdr3b_reuse"] = summary[
+        "exact_viral_cdr3b_reuse_count"
+    ].gt(0)
+
+    return summary.loc[:, RECURRENT_VIRAL_BETA_GROUP_COLUMNS]
 
 
 def _nonempty_nunique(series: pd.Series) -> int:

@@ -216,6 +216,17 @@ python scripts/build_ls_recurrent_viral_target_strata.py
 This writes the recurrent viral-target TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent viral-species sensitivity
+
+Rerun the beta-group matched null after withholding each viral species:
+
+```bash
+python scripts/build_ls_recurrent_viral_species_sensitivity.py
+```
+
+This writes viral-species withholding TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

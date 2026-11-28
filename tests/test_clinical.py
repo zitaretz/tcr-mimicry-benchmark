@@ -9,6 +9,7 @@ from tcrmimicry.clinical import (
     RECURRENT_VIRAL_BETA_GROUP_COLUMNS,
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
+    RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
     RECURRENT_VIRAL_TARGET_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
@@ -21,6 +22,7 @@ from tcrmimicry.clinical import (
     build_recurrent_viral_beta_group_summary,
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_neighbor_clinical_summary,
+    build_recurrent_viral_species_sensitivity,
     build_recurrent_viral_stratified_null,
     build_recurrent_viral_target_summary,
     build_structure_clinical_context,
@@ -573,6 +575,92 @@ def test_build_recurrent_viral_target_summary_returns_empty_schema() -> None:
     assert list(summary.columns) == list(RECURRENT_VIRAL_TARGET_COLUMNS)
 
 
+def test_build_recurrent_viral_species_sensitivity_relabels_after_holdout() -> None:
+    sensitivity = build_recurrent_viral_species_sensitivity(
+        recurrent_viral_clinical_summary=pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    sample_id="S1",
+                    cdr3b="CASSA",
+                    survivor=1,
+                    neighbor_count=2,
+                    nearest_distance=0,
+                    best_similarity=1.0,
+                    has_exact=True,
+                    viral_species="CMV",
+                    viral_epitope="NLVPMVATV",
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSB",
+                    neighbor_count=1,
+                    nearest_distance=0,
+                    best_similarity=1.0,
+                    has_exact=True,
+                    viral_species="CMV",
+                    viral_epitope="NLVPMVATV",
+                ),
+            ]
+        ),
+        recurrent_viral_neighbors=pd.DataFrame(
+            [
+                _recurrent_viral_neighbor_row(
+                    ls_recurrent_id="S1:RNF43-3:CASSA",
+                    neighbor_rank=1,
+                    cdr3b="CASSA",
+                    species="CMV",
+                    epitope="NLVPMVATV",
+                    cdr3b_match=True,
+                ),
+                _recurrent_viral_neighbor_row(
+                    ls_recurrent_id="S1:RNF43-3:CASSA",
+                    neighbor_rank=2,
+                    cdr3b="CASSA",
+                    species="YFV",
+                    epitope="LLWNGPMAV",
+                    cdr3b_edit_distance=1,
+                ),
+                _recurrent_viral_neighbor_row(
+                    ls_recurrent_id="S2:RNF43-3:CASSB",
+                    neighbor_rank=1,
+                    cdr3b="CASSB",
+                    species="CMV",
+                    epitope="NLVPMVATV",
+                    cdr3b_match=True,
+                ),
+            ]
+        ),
+        withheld_species=("CMV",),
+        permutation_count=25,
+    )
+
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS
+    )
+
+    any_blood = sensitivity.loc[sensitivity["feature_id"].eq("any_blood")]
+    baseline = any_blood.loc[any_blood["withheld_species"].eq("none")].iloc[0]
+    without_cmv = any_blood.loc[any_blood["withheld_species"].eq("CMV")].iloc[0]
+
+    assert baseline["viral_neighbor_total"] == 2
+    assert without_cmv["viral_neighbor_total"] == 1
+    assert without_cmv["lost_viral_neighbor_beta_groups"] == 1
+    assert without_cmv["observed_positive"] == 1
+    assert without_cmv["exact_beta_group_total"] == 0
+
+
+def test_build_recurrent_viral_species_sensitivity_returns_empty_schema() -> None:
+    sensitivity = build_recurrent_viral_species_sensitivity(
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+
+    assert sensitivity.empty
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS
+    )
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -959,6 +1047,7 @@ def _recurrent_viral_beta_row(
     viral_epitope: str = "LLWNGPMAV",
 ) -> dict[str, object]:
     return {
+        "ls_recurrent_id": f"{sample_id}:{epitope_id}:{cdr3b}",
         "clonotype_id": f"{sample_id}_{epitope_id}",
         "epitope_id": epitope_id,
         "sample_id": sample_id,
@@ -993,6 +1082,34 @@ def _recurrent_viral_beta_row(
         "best_peptide_edit_similarity": 0.1 if neighbor_count else "",
         "best_viral_antigen_species": viral_species if neighbor_count else "",
         "best_viral_epitope": viral_epitope if neighbor_count else "",
+    }
+
+
+def _recurrent_viral_neighbor_row(
+    ls_recurrent_id: str,
+    neighbor_rank: int,
+    cdr3b: str,
+    species: str,
+    epitope: str,
+    cdr3b_match: bool = False,
+    cdr3b_edit_distance: int = 0,
+) -> dict[str, object]:
+    return {
+        "neighbor_id": f"{ls_recurrent_id}:{neighbor_rank}",
+        "ls_recurrent_id": ls_recurrent_id,
+        "neighbor_rank": neighbor_rank,
+        "ls_epitope": "RNF43-3",
+        "ls_hla": "HLA-A*02:01",
+        "ls_cdr3b": cdr3b,
+        "ls_trbv": "TRBV19",
+        "ls_trbj": "TRBJ2-7",
+        "viral_source_record": f"viral:{neighbor_rank}",
+        "cdr3b_match": cdr3b_match,
+        "viral_antigen_species": species,
+        "viral_epitope": epitope,
+        "cdr3b_edit_distance": cdr3b_edit_distance,
+        "cdr3b_edit_similarity": 1 - cdr3b_edit_distance / 10,
+        "peptide_edit_similarity": 0.1,
     }
 
 
