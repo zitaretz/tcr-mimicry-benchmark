@@ -19,6 +19,7 @@ from tcrmimicry.figures import (
     plot_clinical_source_enrichment,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
+    plot_recurrent_viral_robustness_dashboard,
     plot_recurrent_viral_species_sensitivity,
     plot_recurrent_viral_stratified_null,
     plot_recurrent_viral_target_summary,
@@ -33,6 +34,7 @@ from tcrmimicry.figures import (
     save_neighbor_figures,
     save_recurrent_viral_epitope_sensitivity_figure,
     save_recurrent_viral_feature_enrichment_figure,
+    save_recurrent_viral_robustness_dashboard_figure,
     save_recurrent_viral_species_sensitivity_figure,
     save_recurrent_viral_stratified_null_figure,
     save_recurrent_viral_target_summary_figure,
@@ -326,6 +328,26 @@ def test_plot_recurrent_viral_epitope_sensitivity_writes_png(tmp_path: Path) -> 
     out = save_recurrent_viral_epitope_sensitivity_figure(
         figure,
         tmp_path / "recurrent_viral_epitope_sensitivity.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_recurrent_viral_robustness_dashboard_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_recurrent_viral_robustness_dashboard(
+        row_null=_recurrent_viral_stratified_null(),
+        beta_group_null=_recurrent_viral_stratified_null(),
+        species_sensitivity=_recurrent_viral_species_sensitivity(),
+        epitope_sensitivity=_recurrent_viral_epitope_sensitivity(),
+    )
+
+    out = save_recurrent_viral_robustness_dashboard_figure(
+        figure,
+        tmp_path / "recurrent_viral_robustness_dashboard.png",
         dpi=72,
     )
 

@@ -68,6 +68,9 @@ RECURRENT_VIRAL_SPECIES_SENSITIVITY_FIGURE_OUTPUT = (
 RECURRENT_VIRAL_EPITOPE_SENSITIVITY_FIGURE_OUTPUT = (
     "ls_recurrent_viral_epitope_sensitivity.png"
 )
+RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = (
+    "ls_recurrent_viral_robustness_dashboard.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1319,6 +1322,135 @@ def plot_clinical_signal_dashboard(
     return figure
 
 
+def plot_recurrent_viral_robustness_dashboard(
+    row_null: pd.DataFrame,
+    beta_group_null: pd.DataFrame,
+    species_sensitivity: pd.DataFrame,
+    epitope_sensitivity: pd.DataFrame,
+) -> Figure:
+    """Plot row-collapse and leave-one-out controls for the broad LS signal."""
+    if row_null.empty:
+        raise ValueError("Cannot plot an empty row-level matched-null table.")
+    if beta_group_null.empty:
+        raise ValueError("Cannot plot an empty beta-group matched-null table.")
+    if species_sensitivity.empty:
+        raise ValueError("Cannot plot an empty viral-species sensitivity table.")
+    if epitope_sensitivity.empty:
+        raise ValueError("Cannot plot an empty LS-epitope sensitivity table.")
+
+    species_rows = _ordered_recurrent_viral_sensitivity(
+        species_sensitivity,
+        "withheld_species",
+        max_rows=12,
+    )
+    epitope_rows = _ordered_recurrent_viral_sensitivity(
+        epitope_sensitivity,
+        "withheld_epitope",
+    )
+    if species_rows.empty or epitope_rows.empty:
+        raise ValueError("Robustness dashboard requires any-blood sensitivity rows.")
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure, axes = plt.subplots(
+        2,
+        2,
+        figsize=(12.8, 8.6),
+        layout="constrained",
+        gridspec_kw={"width_ratios": [1.08, 1.0]},
+    )
+
+    null_max_fraction = _matched_null_max_fraction(row_null, beta_group_null)
+    sensitivity_max_fraction = min(
+        1.0,
+        max(
+            _recurrent_viral_sensitivity_max_fraction(species_rows),
+            _recurrent_viral_sensitivity_max_fraction(epitope_rows),
+            0.07,
+        )
+        + 0.05,
+    )
+
+    _plot_clinical_signal_null_panel(
+        axes[0, 0],
+        row_null,
+        title="A. Table S5 rows",
+        max_fraction=null_max_fraction,
+        show_y_labels=True,
+    )
+    _plot_clinical_signal_null_panel(
+        axes[1, 0],
+        beta_group_null,
+        title="B. Unique beta groups",
+        max_fraction=null_max_fraction,
+        show_y_labels=True,
+    )
+    _plot_recurrent_viral_sensitivity_panel(
+        axes[0, 1],
+        plot_df=species_rows,
+        withheld_column="withheld_species",
+        all_label="all viral species",
+        title="C. Leave out one viral species",
+        color="#2c7fb8",
+        max_fraction=sensitivity_max_fraction,
+    )
+    _plot_recurrent_viral_sensitivity_panel(
+        axes[1, 1],
+        plot_df=epitope_rows,
+        withheld_column="withheld_epitope",
+        all_label="all LS epitopes",
+        title="D. Leave out one LS epitope",
+        color="#2c7fb8",
+        max_fraction=sensitivity_max_fraction,
+    )
+
+    figure.suptitle(
+        "Robustness of the recurrent LS viral-neighbor blood signal",
+        fontsize=13,
+        fontweight="bold",
+    )
+    figure.legend(
+        handles=[
+            Line2D(
+                [0],
+                [0],
+                color="#9e9e9e",
+                linewidth=5,
+                alpha=0.7,
+                label="matched null 5-95%",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor="#525252",
+                markeredgecolor="#525252",
+                label="matched null median",
+            ),
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor="#2c7fb8",
+                markeredgecolor="white",
+                label="observed",
+            ),
+        ],
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.02),
+        frameon=False,
+        ncol=3,
+        fontsize=8,
+    )
+
+    return figure
+
+
 def plot_recurrent_viral_target_summary(
     target_summary: pd.DataFrame,
     max_targets: int = 12,
@@ -1674,6 +1806,17 @@ def save_clinical_signal_dashboard_figure(
     return out
 
 
+def save_recurrent_viral_robustness_dashboard_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the recurrent viral-neighbor robustness dashboard figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_recurrent_viral_target_summary_figure(
     figure: Figure,
     out: Path,
@@ -1844,6 +1987,79 @@ def _plot_boltz_support_funnel(axis, context: pd.DataFrame) -> None:
         axis.spines[spine].set_visible(False)
 
 
+def _plot_recurrent_viral_sensitivity_panel(
+    axis,
+    plot_df: pd.DataFrame,
+    withheld_column: str,
+    all_label: str,
+    title: str,
+    color: str,
+    max_fraction: float,
+) -> None:
+    viral_total = pd.to_numeric(
+        plot_df["viral_neighbor_total"],
+        errors="coerce",
+    ).replace(0, pd.NA)
+    observed = pd.to_numeric(
+        plot_df["observed_fraction"],
+        errors="coerce",
+    ).fillna(0)
+    null_median = (
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+    null_p05 = (
+        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+    null_p95 = (
+        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+    y_positions = list(range(len(plot_df)))
+
+    axis.hlines(
+        y_positions,
+        null_p05,
+        null_p95,
+        color="#9e9e9e",
+        linewidth=5,
+        alpha=0.7,
+        zorder=1,
+    )
+    axis.scatter(null_median, y_positions, color="#525252", s=35, zorder=2)
+    axis.scatter(
+        observed,
+        y_positions,
+        color=color,
+        edgecolor="white",
+        linewidth=0.8,
+        s=58,
+        zorder=3,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.observed_fraction) + 0.007,
+            index,
+            f"{int(row.observed_positive)}/{int(row.viral_neighbor_total)}",
+            va="center",
+            ha="left",
+            fontsize=7.5,
+        )
+
+    labels = [
+        all_label if label == "none" else f"without {label}"
+        for label in plot_df[withheld_column].astype(str)
+    ]
+    axis.set_yticks(y_positions, labels=labels)
+    axis.set_xlim(0, max_fraction)
+    axis.set_xlabel("Any-blood fraction")
+    axis.set_title(title, pad=9, weight="bold")
+    axis.grid(axis="x", alpha=0.16, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+
 def _matched_null_max_fraction(*tables: pd.DataFrame) -> float:
     maxima = []
     for table in tables:
@@ -1865,6 +2081,22 @@ def _matched_null_max_fraction(*tables: pd.DataFrame) -> float:
     return min(1.0, max(max(maxima) + 0.05, 0.12))
 
 
+def _recurrent_viral_sensitivity_max_fraction(plot_df: pd.DataFrame) -> float:
+    viral_total = pd.to_numeric(
+        plot_df["viral_neighbor_total"],
+        errors="coerce",
+    ).replace(0, pd.NA)
+    observed = pd.to_numeric(
+        plot_df["observed_fraction"],
+        errors="coerce",
+    ).fillna(0)
+    null_p95 = (
+        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+
+    return float(max(observed.max(), null_p95.max()))
+
+
 def _ordered_clinical_signal_null(null: pd.DataFrame) -> pd.DataFrame:
     order = {
         feature_id: index
@@ -1876,6 +2108,27 @@ def _ordered_clinical_signal_null(null: pd.DataFrame) -> pd.DataFrame:
         .sort_values("_order")
         .reset_index(drop=True)
     )
+
+
+def _ordered_recurrent_viral_sensitivity(
+    sensitivity: pd.DataFrame,
+    withheld_column: str,
+    feature_id: str = "any_blood",
+    max_rows: int | None = None,
+) -> pd.DataFrame:
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        return plot_df
+
+    plot_df["_baseline"] = plot_df[withheld_column].eq("none")
+    plot_df = plot_df.sort_values(
+        ["_baseline", "lost_viral_neighbor_beta_groups", withheld_column],
+        ascending=[False, False, True],
+    )
+    if max_rows is not None:
+        plot_df = plot_df.head(max_rows)
+
+    return plot_df.iloc[::-1].reset_index(drop=True)
 
 
 def _save_figures(
