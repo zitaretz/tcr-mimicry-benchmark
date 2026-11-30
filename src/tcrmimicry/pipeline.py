@@ -102,6 +102,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_recurrent_viral_sample_sensitivity.py",
     ),
     PipelineStep(
+        key="build_ls_recurrent_viral_vdjdb_sensitivity",
+        description="Raise VDJdb confidence cutoffs in the recurrent beta-group null",
+        script="scripts/build_ls_recurrent_viral_vdjdb_sensitivity.py",
+    ),
+    PipelineStep(
         key="build_ls_recurrent_viral_endpoint_readiness",
         description="Summarize clinical endpoint readiness for the recurrent scan",
         script="scripts/build_ls_recurrent_viral_endpoint_readiness.py",

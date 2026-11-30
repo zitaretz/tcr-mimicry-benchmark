@@ -398,6 +398,15 @@ RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS = (
     *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
+RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS = (
+    "min_vdjdb_score",
+    "retained_neighbor_count",
+    "lost_viral_neighbor_beta_groups",
+    "beta_group_total",
+    "exact_beta_group_total",
+    *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
+)
+
 RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS = (
     "sample_id",
     "table_s5_row_total",
@@ -1441,6 +1450,73 @@ def build_recurrent_viral_sample_sensitivity(
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS)
 
 
+def build_recurrent_viral_vdjdb_sensitivity(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    recurrent_viral_neighbors: pd.DataFrame,
+    min_vdjdb_scores: Sequence[int] = (0, 1, 2, 3),
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Rerun the beta-group matched null after raising VDJdb score cutoffs."""
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if any(score < 0 for score in min_vdjdb_scores):
+        raise ValueError("min_vdjdb_scores must be nonnegative.")
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS)
+
+    baseline_beta_groups = build_recurrent_viral_beta_group_summary(
+        recurrent_viral_clinical_summary
+    )
+    if baseline_beta_groups.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS)
+
+    score_cutoffs = tuple(sorted({int(score) for score in min_vdjdb_scores}))
+    rows = []
+    baseline_viral_total = 0
+    for score_index, min_score in enumerate(score_cutoffs):
+        neighbors = _filter_recurrent_neighbors_by_vdjdb_score(
+            recurrent_viral_neighbors,
+            min_score,
+        )
+        beta_groups = _relabel_recurrent_viral_beta_groups(
+            baseline_beta_groups,
+            neighbors,
+        )
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral_total = int(has_neighbor.sum())
+        if score_index == 0:
+            baseline_viral_total = viral_total
+
+        null = build_recurrent_viral_stratified_null(
+            recurrent_viral_clinical_summary=beta_groups,
+            permutation_count=permutation_count,
+            random_state=random_state + score_index,
+        )
+        exact_total = int(
+            beta_groups.loc[
+                has_neighbor,
+                "has_exact_viral_cdr3b_reuse",
+            ].map(_bool).sum()
+        )
+
+        for row in null.to_dict("records"):
+            rows.append(
+                {
+                    "min_vdjdb_score": min_score,
+                    "retained_neighbor_count": len(neighbors),
+                    "lost_viral_neighbor_beta_groups": (
+                        baseline_viral_total - viral_total
+                    ),
+                    "beta_group_total": len(beta_groups),
+                    "exact_beta_group_total": exact_total,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS)
+
+
 def build_recurrent_viral_sample_burden(
     recurrent_viral_clinical_summary: pd.DataFrame,
 ) -> pd.DataFrame:
@@ -2162,6 +2238,17 @@ def _withhold_viral_species(neighbors: pd.DataFrame, species: str) -> pd.DataFra
     return neighbors.loc[
         neighbors["viral_antigen_species"].map(_text).ne(species)
     ].copy()
+
+
+def _filter_recurrent_neighbors_by_vdjdb_score(
+    neighbors: pd.DataFrame,
+    min_score: int,
+) -> pd.DataFrame:
+    if neighbors.empty or "viral_vdjdb_score" not in neighbors.columns:
+        return neighbors.copy()
+
+    scores = pd.to_numeric(neighbors["viral_vdjdb_score"], errors="coerce")
+    return neighbors.loc[scores.ge(min_score)].copy()
 
 
 def _unique_neighbor_species(neighbors: pd.DataFrame) -> tuple[str, ...]:

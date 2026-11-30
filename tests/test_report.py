@@ -38,6 +38,7 @@ from tcrmimicry.report import (
     render_recurrent_viral_species_sensitivity_markdown,
     render_recurrent_viral_stratified_null_markdown,
     render_recurrent_viral_target_markdown,
+    render_recurrent_viral_vdjdb_sensitivity_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
     select_blocked_model_inputs,
@@ -841,6 +842,38 @@ def test_render_recurrent_viral_sample_sensitivity_markdown_returns_empty() -> N
     )
 
     assert "No recurrent LS sample-sensitivity rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_vdjdb_sensitivity_markdown_summarizes_rows() -> None:
+    markdown = render_recurrent_viral_vdjdb_sensitivity_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "min_vdjdb_score": 0,
+                    "retained_neighbor_count": 10,
+                    "lost_viral_neighbor_beta_groups": 0,
+                    "beta_group_total": 2,
+                    "feature_id": "any_blood",
+                    "feature_label": "Any blood",
+                    "observed_positive": 1,
+                    "viral_neighbor_total": 2,
+                    "null_median_fraction": 0.25,
+                    "empirical_p_ge": 0.2,
+                }
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Recurrent LS VDJdb confidence sensitivity")
+    assert "Baseline exact/near viral-neighbor beta groups: 2" in markdown
+    assert "![Recurrent viral VDJdb sensitivity]" in markdown
+    assert "| 0 | 10 | 2 | 0 | 1/2 | 0.250 | 0.200 |" in markdown
+
+
+def test_render_recurrent_viral_vdjdb_sensitivity_markdown_returns_empty() -> None:
+    markdown = render_recurrent_viral_vdjdb_sensitivity_markdown(pd.DataFrame())
+
+    assert "No recurrent LS VDJdb-sensitivity rows are available yet." in markdown
 
 
 def test_render_recurrent_viral_sample_burden_markdown_summarizes_rows() -> None:
