@@ -1,0 +1,2 @@
+record_id	doi	title	file_key	size_bytes	checksum_md5	url	license
+13141052	10.5281/zenodo.13141052	Genomic analysis of T cell receptors in a cohort of Lynch Syndrome carriers distinguishes pre-malignant and malignant status	AB-TCR_ALL_277_samples.zip	3550811271	f5c80d2f224ed369bfe24f567bc90ceb	https://zenodo.org/api/records/13141052/files/AB-TCR_ALL_277_samples.zip/content	cc-by-4.0
