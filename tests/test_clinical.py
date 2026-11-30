@@ -11,6 +11,7 @@ from tcrmimicry.clinical import (
     RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS,
+    RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS,
     RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
@@ -27,6 +28,7 @@ from tcrmimicry.clinical import (
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_feature_support,
     build_recurrent_viral_neighbor_clinical_summary,
+    build_recurrent_viral_sample_burden,
     build_recurrent_viral_sample_sensitivity,
     build_recurrent_viral_species_sensitivity,
     build_recurrent_viral_stratified_null,
@@ -800,6 +802,61 @@ def test_build_recurrent_viral_sample_sensitivity_returns_empty_schema() -> None
     assert list(sensitivity.columns) == list(
         RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS
     )
+
+
+def test_build_recurrent_viral_sample_burden_collapses_sample_rows() -> None:
+    burden = build_recurrent_viral_sample_burden(
+        pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSA",
+                    survivor=1,
+                    neighbor_count=1,
+                    has_exact=True,
+                    viral_species="CMV",
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3a="CAVTWO",
+                    cdr3b="CASSA",
+                    survivor=1,
+                    neighbor_count=1,
+                    has_exact=True,
+                    viral_species="YFV",
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSB",
+                    neighbor_count=0,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S1",
+                    cdr3b="CASSC",
+                    previvor=1,
+                    neighbor_count=1,
+                ),
+            ]
+        )
+    )
+
+    assert list(burden.columns) == list(RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS)
+    assert burden["sample_id"].tolist() == ["S1", "S2"]
+
+    s2 = burden.loc[burden["sample_id"].eq("S2")].iloc[0]
+    assert s2["table_s5_row_total"] == 3
+    assert s2["beta_group_total"] == 2
+    assert s2["viral_neighbor_beta_group_total"] == 1
+    assert s2["non_viral_beta_group_total"] == 1
+    assert s2["viral_neighbor_fraction"] == 0.5
+    assert s2["exact_beta_group_total"] == 1
+    assert s2["survivor_blood_beta_group_count"] == 1
+
+
+def test_build_recurrent_viral_sample_burden_returns_empty_schema() -> None:
+    burden = build_recurrent_viral_sample_burden(pd.DataFrame())
+
+    assert list(burden.columns) == list(RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS)
 
 
 def test_build_recurrent_viral_feature_support_flags_sparse_features() -> None:

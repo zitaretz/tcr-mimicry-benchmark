@@ -71,6 +71,9 @@ RECURRENT_VIRAL_EPITOPE_SENSITIVITY_FIGURE_OUTPUT = (
 RECURRENT_VIRAL_SAMPLE_SENSITIVITY_FIGURE_OUTPUT = (
     "ls_recurrent_viral_sample_sensitivity.png"
 )
+RECURRENT_VIRAL_SAMPLE_BURDEN_FIGURE_OUTPUT = (
+    "ls_recurrent_viral_sample_burden.png"
+)
 RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = (
     "ls_recurrent_viral_robustness_dashboard.png"
 )
@@ -1880,6 +1883,89 @@ def plot_recurrent_viral_sample_sensitivity(
     return figure
 
 
+def plot_recurrent_viral_sample_burden(burden: pd.DataFrame) -> Figure:
+    """Plot recurrent LS beta-group burden per discovery sample."""
+    if burden.empty:
+        raise ValueError("Cannot plot an empty recurrent viral sample-burden table.")
+
+    plot_df = burden.sort_values(
+        ["viral_neighbor_beta_group_total", "sample_id"],
+        ascending=[True, False],
+    ).copy()
+    total = pd.to_numeric(plot_df["beta_group_total"], errors="coerce").fillna(0)
+    viral = pd.to_numeric(
+        plot_df["viral_neighbor_beta_group_total"],
+        errors="coerce",
+    ).fillna(0)
+    exact = pd.to_numeric(
+        plot_df["exact_beta_group_total"],
+        errors="coerce",
+    ).fillna(0)
+    near = viral.sub(exact).clip(lower=0)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.0, 0.52 * len(plot_df) + 1.3)
+    figure, axis = plt.subplots(figsize=(8.0, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+
+    axis.barh(
+        positions,
+        total,
+        color="#d9d9d9",
+        label="all recurrent beta groups",
+        height=0.62,
+    )
+    axis.barh(
+        positions,
+        exact,
+        color="#238b45",
+        label="exact viral CDR3-beta reuse",
+        height=0.62,
+    )
+    axis.barh(
+        positions,
+        near,
+        left=exact,
+        color="#2c7fb8",
+        label="near viral neighbor",
+        height=0.62,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.beta_group_total) + max(total.max(), 1) * 0.015,
+            index,
+            (
+                f"{int(row.viral_neighbor_beta_group_total)}/"
+                f"{int(row.beta_group_total)}"
+            ),
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    max_x = max(1, float(total.max())) * 1.14
+    axis.set_yticks(positions, labels=plot_df["sample_id"].astype(str))
+    axis.set_xlim(0, max_x)
+    axis.set_xlabel("Epitope-specific TCR-beta groups")
+    axis.set_title(
+        "Recurrent viral-neighbor burden by discovery sample",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1985,6 +2071,17 @@ def save_recurrent_viral_sample_sensitivity_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the recurrent viral-sample sensitivity figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_recurrent_viral_sample_burden_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the recurrent viral-neighbor sample-burden figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

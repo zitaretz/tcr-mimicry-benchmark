@@ -238,6 +238,16 @@ python scripts/build_ls_recurrent_viral_epitope_sensitivity.py
 This writes LS-epitope withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent discovery-sample burden
+
+Collapse the broad recurrent scan to per-sample beta-group burden:
+
+```bash
+python scripts/build_ls_recurrent_viral_sample_burden.py
+```
+
+This writes sample-burden TSV, PNG, and Markdown summaries under `results/`.
+
 ## Broad recurrent discovery-sample sensitivity
 
 Rerun the beta-group matched null after withholding the discovery samples with
