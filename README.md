@@ -238,6 +238,17 @@ python scripts/build_ls_recurrent_viral_epitope_sensitivity.py
 This writes LS-epitope withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent viral-neighbor robustness dashboard
+
+Plot the row-level, beta-group, viral-species, and LS-epitope robustness checks
+in one summary figure:
+
+```bash
+python scripts/build_ls_recurrent_viral_robustness_dashboard.py
+```
+
+This writes `results/figures/ls_recurrent_viral_robustness_dashboard.png`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

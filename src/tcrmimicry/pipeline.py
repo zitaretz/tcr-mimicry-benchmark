@@ -92,6 +92,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_recurrent_viral_epitope_sensitivity.py",
     ),
     PipelineStep(
+        key="build_ls_recurrent_viral_robustness_dashboard",
+        description="Plot the recurrent viral-neighbor robustness dashboard",
+        script="scripts/build_ls_recurrent_viral_robustness_dashboard.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_negative_controls",
         description="Sample HLA-matched viral negative controls",
         script="scripts/build_ls_viral_negative_controls.py",
