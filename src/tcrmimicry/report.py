@@ -1326,6 +1326,79 @@ def render_recurrent_viral_vdjdb_sensitivity_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_target_sensitivity_markdown(
+    sensitivity: pd.DataFrame,
+    feature_id: str = "any_blood",
+    max_rows: int = 13,
+) -> str:
+    """Render the viral-target withholding sensitivity summary."""
+    lines = [
+        "# Recurrent LS viral-target sensitivity",
+        "",
+    ]
+    if sensitivity.empty:
+        lines.append("No recurrent LS viral-target sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        lines.append("No recurrent LS viral-target sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df["_baseline"] = plot_df["withheld_viral_target"].eq("none")
+    plot_df = plot_df.sort_values(
+        ["_baseline", "lost_viral_neighbor_beta_groups", "withheld_viral_target"],
+        ascending=[False, False, True],
+    )
+    baseline = plot_df.iloc[0]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Beta groups tested: {int(baseline['beta_group_total'])}",
+            (
+                f"- Baseline exact/near viral-neighbor beta groups: "
+                f"{int(baseline['viral_neighbor_total'])}"
+            ),
+            (
+                f"- Viral targets withheld: "
+                f"{int(plot_df['withheld_viral_target'].ne('none').sum())}"
+            ),
+            "",
+            (
+                "![Recurrent viral-target sensitivity]"
+                "(../figures/ls_recurrent_viral_target_sensitivity.png)"
+            ),
+            "",
+            "## Any-blood matched null",
+            "",
+            (
+                "| Withheld viral target | Retained viral targets | Viral beta "
+                "groups | Lost vs all | Observed any blood | Null median | "
+                "Empirical p |"
+            ),
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in plot_df.head(max_rows).to_dict("records"):
+        lines.append(_recurrent_target_sensitivity_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "For each row, neighbors from the withheld viral species-epitope "
+                "target were removed before relabeling every LS beta group by "
+                "its best remaining same-HLA viral neighbor."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_recurrent_viral_sample_burden_markdown(
     sample_burden: pd.DataFrame,
     max_rows: int = 12,
@@ -2230,6 +2303,23 @@ def _recurrent_epitope_sensitivity_markdown_row(row: dict[str, object]) -> str:
     )
     return (
         f"| {withheld} "
+        f"| {int(row['viral_neighbor_total'])} "
+        f"| {int(row['lost_viral_neighbor_beta_groups'])} "
+        f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "
+        f"| {_format_float(row['null_median_fraction'])} "
+        f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_target_sensitivity_markdown_row(row: dict[str, object]) -> str:
+    withheld = (
+        "none"
+        if row["withheld_viral_target"] == "none"
+        else _markdown_cell(row["withheld_viral_target"])
+    )
+    return (
+        f"| {withheld} "
+        f"| {int(row['retained_viral_target_count'])} "
         f"| {int(row['viral_neighbor_total'])} "
         f"| {int(row['lost_viral_neighbor_beta_groups'])} "
         f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "

@@ -389,6 +389,15 @@ RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS = (
     *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
+RECURRENT_VIRAL_TARGET_SENSITIVITY_COLUMNS = (
+    "withheld_viral_target",
+    "retained_viral_target_count",
+    "lost_viral_neighbor_beta_groups",
+    "beta_group_total",
+    "exact_beta_group_total",
+    *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
+)
+
 RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS = (
     "withheld_sample_id",
     "retained_sample_count",
@@ -1450,6 +1459,86 @@ def build_recurrent_viral_sample_sensitivity(
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS)
 
 
+def build_recurrent_viral_target_sensitivity(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    recurrent_viral_neighbors: pd.DataFrame,
+    withheld_targets: Sequence[str] | None = None,
+    max_withheld_targets: int | None = 12,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Rerun the beta-group matched null after withholding viral targets."""
+    if max_withheld_targets is not None and max_withheld_targets <= 0:
+        raise ValueError("max_withheld_targets must be positive or None.")
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_TARGET_SENSITIVITY_COLUMNS)
+
+    baseline_beta_groups = build_recurrent_viral_beta_group_summary(
+        recurrent_viral_clinical_summary
+    )
+    if baseline_beta_groups.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_TARGET_SENSITIVITY_COLUMNS)
+
+    targets = (
+        _ranked_viral_neighbor_targets(
+            recurrent_viral_neighbors,
+            max_targets=max_withheld_targets,
+        )
+        if withheld_targets is None
+        else tuple(
+            dict.fromkeys(_text(value) for value in withheld_targets if _text(value))
+        )
+    )
+
+    rows = []
+    baseline_viral_total = 0
+    for target_index, target_to_withhold in enumerate(("", *targets)):
+        neighbors = _withhold_viral_target(
+            recurrent_viral_neighbors,
+            target_to_withhold,
+        )
+        beta_groups = _relabel_recurrent_viral_beta_groups(
+            baseline_beta_groups,
+            neighbors,
+        )
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral_total = int(has_neighbor.sum())
+        if not target_to_withhold:
+            baseline_viral_total = viral_total
+
+        null = build_recurrent_viral_stratified_null(
+            recurrent_viral_clinical_summary=beta_groups,
+            permutation_count=permutation_count,
+            random_state=random_state + target_index,
+        )
+        exact_total = int(
+            beta_groups.loc[
+                has_neighbor,
+                "has_exact_viral_cdr3b_reuse",
+            ].map(_bool).sum()
+        )
+
+        for row in null.to_dict("records"):
+            rows.append(
+                {
+                    "withheld_viral_target": target_to_withhold or "none",
+                    "retained_viral_target_count": len(
+                        _unique_neighbor_targets(neighbors)
+                    ),
+                    "lost_viral_neighbor_beta_groups": (
+                        baseline_viral_total - viral_total
+                    ),
+                    "beta_group_total": len(beta_groups),
+                    "exact_beta_group_total": exact_total,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_TARGET_SENSITIVITY_COLUMNS)
+
+
 def build_recurrent_viral_vdjdb_sensitivity(
     recurrent_viral_clinical_summary: pd.DataFrame,
     recurrent_viral_neighbors: pd.DataFrame,
@@ -2231,6 +2320,23 @@ def _recurrent_viral_target_id(
     return f"ls_recurrent_viral_target:{digest}"
 
 
+def _viral_target_labels(neighbors: pd.DataFrame) -> pd.Series:
+    return pd.Series(
+        [
+            _viral_target_label(species, epitope)
+            for species, epitope in zip(
+                neighbors["viral_antigen_species"],
+                neighbors["viral_epitope"],
+            )
+        ],
+        index=neighbors.index,
+    )
+
+
+def _viral_target_label(species: object, epitope: object) -> str:
+    return f"{_text(species)} {_text(epitope)}".strip()
+
+
 def _withhold_viral_species(neighbors: pd.DataFrame, species: str) -> pd.DataFrame:
     if not species or neighbors.empty:
         return neighbors.copy()
@@ -2238,6 +2344,13 @@ def _withhold_viral_species(neighbors: pd.DataFrame, species: str) -> pd.DataFra
     return neighbors.loc[
         neighbors["viral_antigen_species"].map(_text).ne(species)
     ].copy()
+
+
+def _withhold_viral_target(neighbors: pd.DataFrame, target: str) -> pd.DataFrame:
+    if not target or neighbors.empty:
+        return neighbors.copy()
+
+    return neighbors.loc[_viral_target_labels(neighbors).ne(target)].copy()
 
 
 def _filter_recurrent_neighbors_by_vdjdb_score(
@@ -2257,6 +2370,18 @@ def _unique_neighbor_species(neighbors: pd.DataFrame) -> tuple[str, ...]:
 
     species = neighbors["viral_antigen_species"].map(_text)
     return tuple(sorted(species.loc[species.ne("")].unique()))
+
+
+def _unique_neighbor_targets(neighbors: pd.DataFrame) -> tuple[str, ...]:
+    if (
+        neighbors.empty
+        or "viral_antigen_species" not in neighbors.columns
+        or "viral_epitope" not in neighbors.columns
+    ):
+        return ()
+
+    targets = _viral_target_labels(neighbors)
+    return tuple(sorted(targets.loc[targets.ne("")].unique()))
 
 
 def _unique_epitopes(beta_groups: pd.DataFrame) -> tuple[str, ...]:
@@ -2296,6 +2421,39 @@ def _ranked_viral_neighbor_samples(
     if max_samples is None:
         return samples
     return samples[:max_samples]
+
+
+def _ranked_viral_neighbor_targets(
+    recurrent_viral_neighbors: pd.DataFrame,
+    max_targets: int | None,
+) -> tuple[str, ...]:
+    if (
+        recurrent_viral_neighbors.empty
+        or "viral_antigen_species" not in recurrent_viral_neighbors.columns
+        or "viral_epitope" not in recurrent_viral_neighbors.columns
+    ):
+        return ()
+
+    data = recurrent_viral_neighbors.assign(
+        _viral_target=_viral_target_labels(recurrent_viral_neighbors)
+    )
+    data = data.loc[data["_viral_target"].ne("")]
+    if data.empty:
+        return ()
+
+    target_counts = (
+        data.groupby("_viral_target", dropna=False)
+        .size()
+        .reset_index(name="neighbor_count")
+        .sort_values(
+            ["neighbor_count", "_viral_target"],
+            ascending=[False, True],
+        )
+    )
+    targets = tuple(target_counts["_viral_target"])
+    if max_targets is None:
+        return targets
+    return targets[:max_targets]
 
 
 def _withhold_ls_epitope(beta_groups: pd.DataFrame, epitope: str) -> pd.DataFrame:

@@ -20,6 +20,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_recurrent_viral_beta_groups",
         "build_ls_recurrent_viral_target_strata",
         "build_ls_recurrent_viral_species_sensitivity",
+        "build_ls_recurrent_viral_target_sensitivity",
         "build_ls_recurrent_viral_epitope_sensitivity",
         "build_ls_recurrent_viral_sample_burden",
         "build_ls_recurrent_viral_sample_sensitivity",
