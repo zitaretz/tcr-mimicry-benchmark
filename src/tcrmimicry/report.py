@@ -1112,6 +1112,72 @@ def render_recurrent_viral_species_sensitivity_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_epitope_sensitivity_markdown(
+    sensitivity: pd.DataFrame,
+    feature_id: str = "any_blood",
+    max_rows: int = 12,
+) -> str:
+    """Render the LS-epitope withholding sensitivity summary."""
+    lines = [
+        "# Recurrent LS epitope sensitivity",
+        "",
+    ]
+    if sensitivity.empty:
+        lines.append("No recurrent LS epitope-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        lines.append("No recurrent LS epitope-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df["_baseline"] = plot_df["withheld_epitope"].eq("none")
+    plot_df = plot_df.sort_values(
+        ["_baseline", "lost_viral_neighbor_beta_groups", "withheld_epitope"],
+        ascending=[False, False, True],
+    )
+    baseline = plot_df.iloc[0]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Beta groups tested: {int(baseline['beta_group_total'])}",
+            (
+                f"- Baseline exact/near viral-neighbor beta groups: "
+                f"{int(baseline['viral_neighbor_total'])}"
+            ),
+            (
+                f"- LS epitopes withheld: "
+                f"{int(plot_df['withheld_epitope'].ne('none').sum())}"
+            ),
+            "",
+            "![Recurrent viral-epitope sensitivity](../figures/ls_recurrent_viral_epitope_sensitivity.png)",
+            "",
+            "## Any-blood matched null",
+            "",
+            "| Withheld epitope | Viral beta groups | Lost vs all | Observed any blood | Null median | Empirical p |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in plot_df.head(max_rows).to_dict("records"):
+        lines.append(_recurrent_epitope_sensitivity_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "For each row, LS beta groups from the withheld neoepitope were "
+                "removed before rerunning the HLA, CDR3-beta length, and "
+                "publicness-matched null."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -1882,6 +1948,22 @@ def _recurrent_species_sensitivity_markdown_row(row: dict[str, object]) -> str:
         "none"
         if row["withheld_species"] == "none"
         else _markdown_cell(row["withheld_species"])
+    )
+    return (
+        f"| {withheld} "
+        f"| {int(row['viral_neighbor_total'])} "
+        f"| {int(row['lost_viral_neighbor_beta_groups'])} "
+        f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "
+        f"| {_format_float(row['null_median_fraction'])} "
+        f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_epitope_sensitivity_markdown_row(row: dict[str, object]) -> str:
+    withheld = (
+        "none"
+        if row["withheld_epitope"] == "none"
+        else _markdown_cell(row["withheld_epitope"])
     )
     return (
         f"| {withheld} "

@@ -183,6 +183,23 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_epitope_sensitivity",
+        Path("results/tables/ls_recurrent_viral_epitope_sensitivity.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_epitope_sensitivity_figure",
+        Path("results/figures/ls_recurrent_viral_epitope_sensitivity.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_epitope_sensitivity_report",
+        Path("results/reports/ls_recurrent_viral_epitope_sensitivity.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_viral_negative_controls",
         Path("data/processed/ls_viral_negative_controls.tsv"),
         "tsv",

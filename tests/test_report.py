@@ -30,6 +30,7 @@ from tcrmimicry.report import (
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
     render_recurrent_viral_beta_group_markdown,
+    render_recurrent_viral_epitope_sensitivity_markdown,
     render_recurrent_viral_neighbor_markdown,
     render_recurrent_viral_species_sensitivity_markdown,
     render_recurrent_viral_stratified_null_markdown,
@@ -717,6 +718,56 @@ def test_render_recurrent_viral_species_sensitivity_markdown_returns_empty() -> 
     markdown = render_recurrent_viral_species_sensitivity_markdown(pd.DataFrame())
 
     assert "No recurrent LS viral-species sensitivity rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_epitope_sensitivity_markdown_summarizes_rows() -> None:
+    markdown = render_recurrent_viral_epitope_sensitivity_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "withheld_epitope": "none",
+                    "lost_viral_neighbor_beta_groups": 0,
+                    "beta_group_total": 2,
+                    "feature_id": "any_blood",
+                    "feature_label": "Any blood",
+                    "observed_positive": 1,
+                    "viral_neighbor_total": 2,
+                    "observed_fraction": 0.5,
+                    "null_median_positive": 0,
+                    "null_p05_positive": 0,
+                    "null_p95_positive": 1,
+                    "null_median_fraction": 0.0,
+                    "empirical_p_ge": 0.1,
+                },
+                {
+                    "withheld_epitope": "RNF43-3",
+                    "lost_viral_neighbor_beta_groups": 1,
+                    "beta_group_total": 1,
+                    "feature_id": "any_blood",
+                    "feature_label": "Any blood",
+                    "observed_positive": 1,
+                    "viral_neighbor_total": 1,
+                    "observed_fraction": 1.0,
+                    "null_median_positive": 0,
+                    "null_p05_positive": 0,
+                    "null_p95_positive": 1,
+                    "null_median_fraction": 0.0,
+                    "empirical_p_ge": 0.2,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Recurrent LS epitope sensitivity")
+    assert "Baseline exact/near viral-neighbor beta groups: 2" in markdown
+    assert "![Recurrent viral-epitope sensitivity]" in markdown
+    assert "| RNF43-3 | 1 | 1 | 1/1 | 0.000 | 0.200 |" in markdown
+
+
+def test_render_recurrent_viral_epitope_sensitivity_markdown_returns_empty() -> None:
+    markdown = render_recurrent_viral_epitope_sensitivity_markdown(pd.DataFrame())
+
+    assert "No recurrent LS epitope-sensitivity rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:
