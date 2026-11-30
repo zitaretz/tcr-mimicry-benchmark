@@ -360,6 +360,7 @@ def test_plot_recurrent_viral_robustness_dashboard_writes_png(
         beta_group_null=_recurrent_viral_stratified_null(),
         species_sensitivity=_recurrent_viral_species_sensitivity(),
         epitope_sensitivity=_recurrent_viral_epitope_sensitivity(),
+        sample_sensitivity=_recurrent_viral_sample_sensitivity(),
     )
 
     out = save_recurrent_viral_robustness_dashboard_figure(
