@@ -261,6 +261,17 @@ python scripts/build_ls_recurrent_viral_sample_sensitivity.py
 This writes sample-withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent clinical endpoint readiness
+
+Summarize which clinical claims are source annotations in the current scan and
+which still need donor-matched outcome data:
+
+```bash
+python scripts/build_ls_recurrent_viral_endpoint_readiness.py
+```
+
+This writes endpoint-readiness TSV and Markdown summaries under `results/`.
+
 ## Broad recurrent viral-neighbor robustness dashboard
 
 Plot the row-level, beta-group, viral-species, LS-epitope, and discovery-sample

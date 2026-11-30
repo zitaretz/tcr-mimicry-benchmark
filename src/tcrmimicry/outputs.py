@@ -239,6 +239,17 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_endpoint_readiness",
+        Path("results/tables/ls_recurrent_viral_endpoint_readiness.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_endpoint_readiness_report",
+        Path("results/reports/ls_recurrent_viral_endpoint_readiness.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_recurrent_viral_robustness_dashboard",
         Path("results/figures/ls_recurrent_viral_robustness_dashboard.png"),
         "png",

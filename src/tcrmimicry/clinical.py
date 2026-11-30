@@ -435,10 +435,101 @@ RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS = (
     "support_status",
 )
 
+RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS = (
+    "endpoint_id",
+    "endpoint_label",
+    "clinical_question",
+    "analysis_unit",
+    "available_sample_total",
+    "entry_total",
+    "feature_positive_total",
+    "viral_neighbor_total",
+    "viral_neighbor_positive",
+    "support_status",
+    "endpoint_status",
+    "current_readout",
+    "needed_next",
+)
+
 RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES = tuple(
     feature
     for feature in RECURRENT_VIRAL_FEATURES
     if feature[0] not in {"public", "expanded"}
+)
+
+RECURRENT_VIRAL_ENDPOINT_FEATURES = (
+    (
+        "any_blood",
+        "source_any_blood",
+        "Any blood source annotation",
+        "Do exact/near viral-neighbor beta groups concentrate in blood-derived LS TCRs?",
+        "Pair donor-level TCR repertoires with follow-up and CRC incidence.",
+    ),
+    (
+        "survivor_blood",
+        "source_survivor_blood",
+        "Survivor blood source annotation",
+        "Do exact/near viral-neighbor beta groups concentrate in survivor blood?",
+        "Separate survivor sampling from post-cancer treatment and survival effects.",
+    ),
+    (
+        "previvor_blood",
+        "source_previvor_blood",
+        "Previvor blood source annotation",
+        "Do exact/near viral-neighbor beta groups concentrate in previvor blood?",
+        "Add longitudinal unaffected LS carriers with person-time and CRC outcomes.",
+    ),
+    (
+        "adca_or_ta",
+        "source_tumor_or_ta",
+        "Tumor or TA source annotation",
+        "Do exact/near viral-neighbor beta groups concentrate in tumors or adenomas?",
+        "Add enough tumor and adenoma TCRs to support a source-stratified null.",
+    ),
+    (
+        "mmrd_crc",
+        "mmrd_crc_overlap",
+        "MMRd CRC overlap annotation",
+        "Do exact/near viral-neighbor beta groups overlap MMRd CRC-associated TCRs?",
+        "Add MMRd CRC cohorts with donor-level clone counts and outcome metadata.",
+    ),
+    (
+        "dual_reactive",
+        "dual_reactive_annotation",
+        "Dual-reactive LS annotation",
+        "Do exact/near viral-neighbor beta groups concentrate in dual-reactive LS TCRs?",
+        "Add independent functional cross-reactivity assays for each candidate TCR.",
+    ),
+)
+
+RECURRENT_VIRAL_MISSING_ENDPOINTS = (
+    (
+        "future_crc_incidence",
+        "Future CRC incidence",
+        "Do carriers of viral-like LS TCRs have lower future CRC incidence?",
+        "donors",
+        (
+            "Pair baseline blood TCR repertoires with age, HLA, surveillance, "
+            "person-time, and future CRC outcomes."
+        ),
+    ),
+    (
+        "relapse_free_survival",
+        "Relapse-free survival",
+        "Do viral-like LS TCRs associate with relapse-free survival?",
+        "donors",
+        "Pair tumor or blood TCR repertoires with treatment, stage, relapse dates, and censoring.",
+    ),
+    (
+        "viral_exposure_history",
+        "Viral exposure history",
+        "Are viral-like LS TCRs explained by matched viral exposure or vaccination history?",
+        "donors",
+        (
+            "Add donor viral serology, vaccine history, infection history, or "
+            "virus-specific tetramer panels."
+        ),
+    ),
 )
 
 
@@ -1483,6 +1574,94 @@ def build_recurrent_viral_feature_support(
             )
 
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS)
+
+
+def build_recurrent_viral_endpoint_readiness(
+    sample_burden: pd.DataFrame,
+    feature_support: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize which clinical endpoint claims the current LS scan can support."""
+    if feature_support.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS)
+
+    sample_total = (
+        _nonempty_nunique(sample_burden["sample_id"])
+        if not sample_burden.empty and "sample_id" in sample_burden.columns
+        else 0
+    )
+    support_rows = {
+        _text(row["feature_id"]): row
+        for row in feature_support.loc[
+            feature_support["table_level"].map(_text).eq("beta_groups")
+        ].to_dict("records")
+    }
+
+    rows = []
+    for (
+        feature_id,
+        endpoint_id,
+        endpoint_label,
+        question,
+        needed_next,
+    ) in RECURRENT_VIRAL_ENDPOINT_FEATURES:
+        support = support_rows.get(feature_id)
+        if support is None:
+            continue
+
+        viral_positive = int(support["viral_neighbor_positive"])
+        viral_total = int(support["viral_neighbor_total"])
+        support_status = _text(support["support_status"])
+        rows.append(
+            {
+                "endpoint_id": endpoint_id,
+                "endpoint_label": endpoint_label,
+                "clinical_question": question,
+                "analysis_unit": "source-annotated beta groups",
+                "available_sample_total": sample_total,
+                "entry_total": int(support["entry_total"]),
+                "feature_positive_total": int(support["feature_positive_total"]),
+                "viral_neighbor_total": viral_total,
+                "viral_neighbor_positive": viral_positive,
+                "support_status": support_status,
+                "endpoint_status": (
+                    "source_annotation_supported"
+                    if support_status == "ok"
+                    else "source_annotation_low_support"
+                ),
+                "current_readout": (
+                    f"{viral_positive}/{viral_total} exact/near viral-neighbor "
+                    f"beta groups have this source annotation."
+                ),
+                "needed_next": needed_next,
+            }
+        )
+
+    rows.extend(
+        {
+            "endpoint_id": endpoint_id,
+            "endpoint_label": endpoint_label,
+            "clinical_question": question,
+            "analysis_unit": analysis_unit,
+            "available_sample_total": sample_total,
+            "entry_total": 0,
+            "feature_positive_total": 0,
+            "viral_neighbor_total": 0,
+            "viral_neighbor_positive": 0,
+            "support_status": "missing",
+            "endpoint_status": "missing_outcome_data",
+            "current_readout": "No donor-outcome-matched endpoint is available.",
+            "needed_next": needed_next,
+        }
+        for (
+            endpoint_id,
+            endpoint_label,
+            question,
+            analysis_unit,
+            needed_next,
+        ) in RECURRENT_VIRAL_MISSING_ENDPOINTS
+    )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS)
 
 
 def build_structure_clinical_metrics(

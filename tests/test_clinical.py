@@ -8,6 +8,7 @@ from tcrmimicry.clinical import (
     CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_BETA_GROUP_COLUMNS,
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
+    RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS,
     RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS,
@@ -24,6 +25,7 @@ from tcrmimicry.clinical import (
     build_clinical_overlap_report,
     build_clinical_source_enrichment,
     build_recurrent_viral_beta_group_summary,
+    build_recurrent_viral_endpoint_readiness,
     build_recurrent_viral_epitope_sensitivity,
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_feature_support,
@@ -903,6 +905,54 @@ def test_build_recurrent_viral_feature_support_returns_empty_schema() -> None:
     assert list(support.columns) == list(RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS)
 
 
+def test_build_recurrent_viral_endpoint_readiness_lists_current_and_missing() -> None:
+    readiness = build_recurrent_viral_endpoint_readiness(
+        sample_burden=pd.DataFrame({"sample_id": ["P5", "S2"]}),
+        feature_support=pd.DataFrame(
+            [
+                _recurrent_feature_support_row(
+                    feature_id="any_blood",
+                    feature_label="Any blood",
+                    support_status="ok",
+                ),
+                _recurrent_feature_support_row(
+                    feature_id="dual_reactive",
+                    feature_label="Dual-reactive",
+                    viral_neighbor_positive=1,
+                    support_status="low_support",
+                ),
+            ]
+        ),
+    )
+
+    assert list(readiness.columns) == list(RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS)
+    assert readiness["endpoint_id"].tolist() == [
+        "source_any_blood",
+        "dual_reactive_annotation",
+        "future_crc_incidence",
+        "relapse_free_survival",
+        "viral_exposure_history",
+    ]
+
+    any_blood = readiness.set_index("endpoint_id").loc["source_any_blood"]
+    assert any_blood["available_sample_total"] == 2
+    assert any_blood["viral_neighbor_positive"] == 5
+    assert any_blood["endpoint_status"] == "source_annotation_supported"
+
+    future_crc = readiness.set_index("endpoint_id").loc["future_crc_incidence"]
+    assert future_crc["support_status"] == "missing"
+    assert future_crc["endpoint_status"] == "missing_outcome_data"
+
+
+def test_build_recurrent_viral_endpoint_readiness_returns_empty_schema() -> None:
+    readiness = build_recurrent_viral_endpoint_readiness(
+        sample_burden=pd.DataFrame(),
+        feature_support=pd.DataFrame(),
+    )
+
+    assert list(readiness.columns) == list(RECURRENT_VIRAL_ENDPOINT_READINESS_COLUMNS)
+
+
 def _candidate_shortlist() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -1352,6 +1402,30 @@ def _recurrent_viral_neighbor_row(
         "cdr3b_edit_distance": cdr3b_edit_distance,
         "cdr3b_edit_similarity": 1 - cdr3b_edit_distance / 10,
         "peptide_edit_similarity": 0.1,
+    }
+
+
+def _recurrent_feature_support_row(
+    feature_id: str,
+    feature_label: str,
+    viral_neighbor_positive: int = 5,
+    support_status: str = "ok",
+) -> dict[str, object]:
+    return {
+        "table_level": "beta_groups",
+        "feature_id": feature_id,
+        "feature_label": feature_label,
+        "entry_total": 20,
+        "feature_positive_total": 7,
+        "viral_neighbor_total": 10,
+        "viral_neighbor_positive": viral_neighbor_positive,
+        "feature_positive_fraction": 0.35,
+        "viral_neighbor_fraction": viral_neighbor_positive / 10,
+        "null_median_positive": 3,
+        "null_p05_positive": 1,
+        "null_p95_positive": 6,
+        "empirical_p_ge": 0.1,
+        "support_status": support_status,
     }
 
 
