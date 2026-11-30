@@ -227,6 +227,18 @@ python scripts/build_ls_recurrent_viral_species_sensitivity.py
 This writes viral-species withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent viral-target sensitivity
+
+Rerun the beta-group matched null after withholding the dominant viral
+species-epitope targets:
+
+```bash
+python scripts/build_ls_recurrent_viral_target_sensitivity.py
+```
+
+This writes viral-target withholding TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Broad recurrent LS-epitope sensitivity
 
 Rerun the beta-group matched null after withholding each LS neoepitope:
