@@ -30,6 +30,7 @@ from tcrmimicry.report import (
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
     render_recurrent_viral_beta_group_markdown,
+    render_recurrent_viral_endpoint_readiness_markdown,
     render_recurrent_viral_epitope_sensitivity_markdown,
     render_recurrent_viral_neighbor_markdown,
     render_recurrent_viral_sample_burden_markdown,
@@ -869,6 +870,41 @@ def test_render_recurrent_viral_sample_burden_markdown_returns_empty() -> None:
     markdown = render_recurrent_viral_sample_burden_markdown(pd.DataFrame())
 
     assert "No recurrent LS sample-burden rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_endpoint_readiness_markdown_summarizes_rows() -> None:
+    markdown = render_recurrent_viral_endpoint_readiness_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "endpoint_label": "Any blood source annotation",
+                    "endpoint_status": "source_annotation_supported",
+                    "analysis_unit": "source-annotated beta groups",
+                    "viral_neighbor_positive": 5,
+                    "needed_next": "Pair TCRs with future CRC outcomes.",
+                },
+                {
+                    "endpoint_label": "Future CRC incidence",
+                    "endpoint_status": "missing_outcome_data",
+                    "analysis_unit": "donors",
+                    "viral_neighbor_positive": 0,
+                    "needed_next": "Add longitudinal follow-up.",
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Recurrent LS clinical endpoint readiness")
+    assert "Source-annotation endpoints tested: 1" in markdown
+    assert "Missing donor-outcome endpoints: 1" in markdown
+    assert "| Future CRC incidence | missing_outcome_data | donors | 0 |" in markdown
+    assert "not donor-matched incidence" in markdown
+
+
+def test_render_recurrent_viral_endpoint_readiness_markdown_returns_empty() -> None:
+    markdown = render_recurrent_viral_endpoint_readiness_markdown(pd.DataFrame())
+
+    assert "No recurrent LS clinical endpoint-readiness rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:

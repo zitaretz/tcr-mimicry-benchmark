@@ -1317,6 +1317,60 @@ def render_recurrent_viral_sample_burden_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_endpoint_readiness_markdown(
+    readiness: pd.DataFrame,
+) -> str:
+    """Render current and missing clinical endpoint support for the LS scan."""
+    lines = [
+        "# Recurrent LS clinical endpoint readiness",
+        "",
+    ]
+    if readiness.empty:
+        lines.append("No recurrent LS clinical endpoint-readiness rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    available = readiness.loc[
+        readiness["endpoint_status"].map(str).str.startswith("source_annotation")
+    ]
+    missing = readiness.loc[
+        readiness["endpoint_status"].map(str).eq("missing_outcome_data")
+    ]
+    supported = available.loc[
+        available["endpoint_status"].eq("source_annotation_supported")
+    ]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Source-annotation endpoints tested: {len(available)}",
+            f"- Well-supported source-annotation endpoints: {len(supported)}",
+            f"- Missing donor-outcome endpoints: {len(missing)}",
+            "",
+            "## Readiness table",
+            "",
+            "| Endpoint | Status | Current unit | Viral-neighbor positives | Needed next |",
+            "| --- | --- | --- | ---: | --- |",
+        ]
+    )
+
+    for row in readiness.to_dict("records"):
+        lines.append(_recurrent_endpoint_readiness_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "Rows marked `source_annotation_*` are beta-group summaries from "
+                "the Duzagac recurrent TCR tables. They are not donor-matched "
+                "incidence, relapse, survival, or viral-exposure endpoints."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -2154,6 +2208,16 @@ def _recurrent_sample_burden_markdown_row(row: dict[str, object]) -> str:
         f"| {int(row['exact_beta_group_total'])} "
         f"| {_markdown_cell(row['top_ls_epitope'])} "
         f"| {_markdown_cell(row['top_viral_species'])} |"
+    )
+
+
+def _recurrent_endpoint_readiness_markdown_row(row: dict[str, object]) -> str:
+    return (
+        f"| {_markdown_cell(row['endpoint_label'])} "
+        f"| {_markdown_cell(row['endpoint_status'])} "
+        f"| {_markdown_cell(row['analysis_unit'])} "
+        f"| {int(row['viral_neighbor_positive'])} "
+        f"| {_markdown_cell(row['needed_next'])} |"
     )
 
 

@@ -23,6 +23,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_recurrent_viral_epitope_sensitivity",
         "build_ls_recurrent_viral_sample_burden",
         "build_ls_recurrent_viral_sample_sensitivity",
+        "build_ls_recurrent_viral_endpoint_readiness",
         "build_ls_recurrent_viral_robustness_dashboard",
         "build_ls_viral_negative_controls",
         "build_ls_viral_benchmark",
