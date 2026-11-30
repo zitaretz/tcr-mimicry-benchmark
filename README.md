@@ -87,6 +87,28 @@ python scripts/fetch_ls_supplements.py
 This writes cached workbooks under `data/raw/supplements/duzagac_2026/` and
 the parsed workbook/sheet inventory under `results/tables/`.
 
+## Deng/Vilar bulk LS TCRseq
+
+Fetch the Zenodo file manifest for the large Deng/Vilar bulk TCR-beta archive:
+
+```bash
+python scripts/fetch_deng_cohort.py
+```
+
+This writes `data/references/deng_zenodo.tsv`. Add `--download` to cache the
+3.55 GB `AB-TCR_ALL_277_samples.zip` under `data/raw/deng_2025/`.
+
+After the ZIP is cached, inspect its sample members and normalize productive
+Adaptive immunoSEQ beta-chain rows:
+
+```bash
+python scripts/build_deng_archive_inventory.py
+python scripts/normalize_deng_tcr_beta.py
+```
+
+These write one-row-per-sample and archive-member inventories, plus
+`data/processed/deng_tcr_beta.tsv` for downstream LS-viral beta-burden scoring.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
