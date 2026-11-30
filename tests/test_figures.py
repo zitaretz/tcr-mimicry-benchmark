@@ -421,17 +421,16 @@ def _positive_viral_species() -> pd.DataFrame:
 def _baseline_leaderboard() -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "rank": [1, 2, 3],
+            "rank": [1, 2],
             "score_name": [
-                "score_cdr3b_edit_similarity",
-                "score_cdr3_mean_similarity",
+                "score_peptide_identity",
                 "score_peptide_edit_similarity",
             ],
-            "average_precision": [1.0, 0.44, 0.004],
-            "roc_auc": [1.0, 0.96, 0.35],
-            "precision_at_positives": [1, 0.5, 0],
-            "positive_median": [1, 0.57, 0.09],
-            "negative_median": [0.47, 0.34, 0.11],
+            "average_precision": [0.01, 0.004],
+            "roc_auc": [0.52, 0.35],
+            "precision_at_positives": [0, 0],
+            "positive_median": [0, 0.09],
+            "negative_median": [0, 0.11],
         }
     )
 

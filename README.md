@@ -284,7 +284,7 @@ python scripts/build_ls_viral_negative_controls.py
 This writes `data/processed/ls_viral_negative_controls.tsv` with viral rows
 that match the LS HLA but do not exactly reuse the LS CDR3-beta sequence.
 
-## Labeled benchmark
+## Descriptive exact-reuse benchmark
 
 Stack exact CDR3-beta reuse hits with HLA-matched controls:
 
@@ -293,7 +293,9 @@ python scripts/build_ls_viral_benchmark.py
 ```
 
 This writes `data/processed/ls_viral_benchmark.tsv` with `label = 1` for exact
-TCR-reuse hits and `label = 0` for sampled viral controls.
+TCR-reuse hits and `label = 0` for sampled viral controls. The label is defined
+from exact CDR3-beta reuse, so this table is a descriptive sanity-check input,
+not an independent cross-reactivity benchmark.
 
 ## Benchmark summary
 
@@ -316,7 +318,9 @@ python scripts/build_benchmark_features.py
 
 This writes `data/processed/ls_viral_benchmark_features.tsv` with numeric HLA,
 TCR-gene, CDR3 edit-distance, and peptide-similarity features for each labeled
-benchmark row.
+benchmark row. TCR-side similarities are label-definitional diagnostics because
+the positive class is exact TCR reuse; the report leaderboard therefore ranks
+only peptide-side scores.
 
 ## LS-vs-viral near-neighbor signal
 
@@ -720,16 +724,18 @@ python scripts/build_ls_viral_candidate_figures.py
 
 This writes `candidate_shortlist.png` under `results/figures/`.
 
-## Baseline scores
+## Diagnostic benchmark scores
 
-Score the labeled benchmark with untrained single-feature baselines:
+Score the exact-reuse benchmark with untrained single-feature diagnostics:
 
 ```bash
 python scripts/build_baseline_scores.py
 ```
 
 This writes per-example scores under `data/processed/` and score-level ranking
-metrics under `results/tables/`.
+metrics under `results/tables/`. The scores table still includes TCR-side
+identity diagnostics, but those are intentionally excluded from the ranked
+report because benchmark positives are defined by exact CDR3-beta reuse.
 
 ## Benchmark report
 
@@ -740,8 +746,8 @@ metrics:
 python scripts/build_benchmark_report.py
 ```
 
-This writes overview, positive-clone, positive-viral-species, and baseline
-leaderboard TSVs under `results/tables/`.
+This writes overview, positive-clone, positive-viral-species, and peptide-only
+sanity-score TSVs under `results/tables/`.
 
 ## Benchmark figures
 
@@ -751,7 +757,7 @@ Plot the compact v0.1 report tables:
 python scripts/build_benchmark_figures.py
 ```
 
-This writes positive-clone, positive-viral-species, and baseline-leaderboard
+This writes positive-clone, positive-viral-species, and peptide-only sanity-score
 PNGs under `results/figures/`.
 
 ## Literature cases

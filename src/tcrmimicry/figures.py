@@ -2474,7 +2474,7 @@ def plot_positive_viral_species(positive_viral_species: pd.DataFrame) -> Figure:
 
 
 def plot_baseline_leaderboard(baseline_leaderboard: pd.DataFrame) -> Figure:
-    """Plot average precision by untrained baseline score."""
+    """Plot average precision by non-TCR benchmark score."""
     plot_df = baseline_leaderboard.sort_values(
         ["average_precision", "score_name"],
         ascending=[True, False],
@@ -2486,7 +2486,7 @@ def plot_baseline_leaderboard(baseline_leaderboard: pd.DataFrame) -> Figure:
         labels=labels,
         color="#756bb1",
         xlabel="Average precision",
-        title="Untrained baseline ranking scores",
+        title="Peptide-only benchmark sanity scores",
         annotate=lambda value: f"{value:.3f}",
         xmax=1.05,
     )
