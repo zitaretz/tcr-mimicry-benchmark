@@ -39,6 +39,12 @@ def main() -> None:
         help="LS-epitope leave-one-out sensitivity TSV.",
     )
     parser.add_argument(
+        "--sample-sensitivity",
+        type=Path,
+        default=Path("results/tables/ls_recurrent_viral_sample_sensitivity.tsv"),
+        help="Discovery-sample leave-one-out sensitivity TSV.",
+    )
+    parser.add_argument(
         "--out",
         type=Path,
         default=Path("results/figures/ls_recurrent_viral_robustness_dashboard.png"),
@@ -51,6 +57,7 @@ def main() -> None:
         beta_group_null=read_table(args.beta_group_null),
         species_sensitivity=read_table(args.species_sensitivity),
         epitope_sensitivity=read_table(args.epitope_sensitivity),
+        sample_sensitivity=read_table(args.sample_sensitivity),
     )
     save_recurrent_viral_robustness_dashboard_figure(figure, args.out)
 

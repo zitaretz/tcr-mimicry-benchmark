@@ -1330,8 +1330,9 @@ def plot_recurrent_viral_robustness_dashboard(
     beta_group_null: pd.DataFrame,
     species_sensitivity: pd.DataFrame,
     epitope_sensitivity: pd.DataFrame,
+    sample_sensitivity: pd.DataFrame,
 ) -> Figure:
-    """Plot row-collapse and leave-one-out controls for the broad LS signal."""
+    """Plot row-collapse and withholding controls for the broad LS signal."""
     if row_null.empty:
         raise ValueError("Cannot plot an empty row-level matched-null table.")
     if beta_group_null.empty:
@@ -1340,6 +1341,8 @@ def plot_recurrent_viral_robustness_dashboard(
         raise ValueError("Cannot plot an empty viral-species sensitivity table.")
     if epitope_sensitivity.empty:
         raise ValueError("Cannot plot an empty LS-epitope sensitivity table.")
+    if sample_sensitivity.empty:
+        raise ValueError("Cannot plot an empty sample-sensitivity table.")
 
     species_rows = _ordered_recurrent_viral_sensitivity(
         species_sensitivity,
@@ -1350,7 +1353,11 @@ def plot_recurrent_viral_robustness_dashboard(
         epitope_sensitivity,
         "withheld_epitope",
     )
-    if species_rows.empty or epitope_rows.empty:
+    sample_rows = _ordered_recurrent_viral_sensitivity(
+        sample_sensitivity,
+        "withheld_sample_id",
+    )
+    if species_rows.empty or epitope_rows.empty or sample_rows.empty:
         raise ValueError("Robustness dashboard requires any-blood sensitivity rows.")
 
     _use_matplotlib_agg()
@@ -1358,12 +1365,15 @@ def plot_recurrent_viral_robustness_dashboard(
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    figure, axes = plt.subplots(
-        2,
-        2,
-        figsize=(12.8, 8.6),
+    figure, axes = plt.subplot_mosaic(
+        [
+            ["rows", "beta"],
+            ["species", "epitope"],
+            ["sample", "sample"],
+        ],
+        figsize=(12.8, 10.6),
         layout="constrained",
-        gridspec_kw={"width_ratios": [1.08, 1.0]},
+        gridspec_kw={"height_ratios": [1.0, 1.32, 0.92]},
     )
 
     null_max_fraction = _matched_null_max_fraction(row_null, beta_group_null)
@@ -1372,27 +1382,28 @@ def plot_recurrent_viral_robustness_dashboard(
         max(
             _recurrent_viral_sensitivity_max_fraction(species_rows),
             _recurrent_viral_sensitivity_max_fraction(epitope_rows),
+            _recurrent_viral_sensitivity_max_fraction(sample_rows),
             0.07,
         )
         + 0.05,
     )
 
     _plot_clinical_signal_null_panel(
-        axes[0, 0],
+        axes["rows"],
         row_null,
         title="A. Table S5 rows",
         max_fraction=null_max_fraction,
         show_y_labels=True,
     )
     _plot_clinical_signal_null_panel(
-        axes[1, 0],
+        axes["beta"],
         beta_group_null,
         title="B. Unique beta groups",
         max_fraction=null_max_fraction,
         show_y_labels=True,
     )
     _plot_recurrent_viral_sensitivity_panel(
-        axes[0, 1],
+        axes["species"],
         plot_df=species_rows,
         withheld_column="withheld_species",
         all_label="all viral species",
@@ -1401,11 +1412,20 @@ def plot_recurrent_viral_robustness_dashboard(
         max_fraction=sensitivity_max_fraction,
     )
     _plot_recurrent_viral_sensitivity_panel(
-        axes[1, 1],
+        axes["epitope"],
         plot_df=epitope_rows,
         withheld_column="withheld_epitope",
         all_label="all LS epitopes",
         title="D. Leave out one LS epitope",
+        color="#2c7fb8",
+        max_fraction=sensitivity_max_fraction,
+    )
+    _plot_recurrent_viral_sensitivity_panel(
+        axes["sample"],
+        plot_df=sample_rows,
+        withheld_column="withheld_sample_id",
+        all_label="all discovery samples",
+        title="E. Leave out one discovery sample",
         color="#2c7fb8",
         max_fraction=sensitivity_max_fraction,
     )

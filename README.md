@@ -253,8 +253,8 @@ This writes sample-withholding TSV, PNG, and Markdown summaries under
 
 ## Broad recurrent viral-neighbor robustness dashboard
 
-Plot the row-level, beta-group, viral-species, and LS-epitope robustness checks
-in one summary figure:
+Plot the row-level, beta-group, viral-species, LS-epitope, and discovery-sample
+robustness checks in one summary figure:
 
 ```bash
 python scripts/build_ls_recurrent_viral_robustness_dashboard.py
