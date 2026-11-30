@@ -1262,6 +1262,70 @@ def render_recurrent_viral_sample_sensitivity_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_vdjdb_sensitivity_markdown(
+    sensitivity: pd.DataFrame,
+    feature_id: str = "any_blood",
+) -> str:
+    """Render the VDJdb-confidence sensitivity summary."""
+    lines = [
+        "# Recurrent LS VDJdb confidence sensitivity",
+        "",
+    ]
+    if sensitivity.empty:
+        lines.append("No recurrent LS VDJdb-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        lines.append("No recurrent LS VDJdb-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df = plot_df.sort_values("min_vdjdb_score")
+    baseline = plot_df.iloc[0]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Beta groups tested: {int(baseline['beta_group_total'])}",
+            (
+                f"- Baseline exact/near viral-neighbor beta groups: "
+                f"{int(baseline['viral_neighbor_total'])}"
+            ),
+            f"- VDJdb score cutoffs tested: {len(plot_df)}",
+            "",
+            (
+                "![Recurrent viral VDJdb sensitivity]"
+                "(../figures/ls_recurrent_viral_vdjdb_sensitivity.png)"
+            ),
+            "",
+            "## Any-blood matched null",
+            "",
+            (
+                "| Minimum VDJdb score | Retained viral neighbors | Viral beta groups | "
+                "Lost vs all | Observed any blood | Null median | Empirical p |"
+            ),
+            "| ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in plot_df.to_dict("records"):
+        lines.append(_recurrent_vdjdb_sensitivity_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "For each cutoff, viral TCR records below the VDJdb score were "
+                "removed before relabeling every LS beta group by its best "
+                "remaining same-HLA viral neighbor."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_recurrent_viral_sample_burden_markdown(
     sample_burden: pd.DataFrame,
     max_rows: int = 12,
@@ -2182,6 +2246,18 @@ def _recurrent_sample_sensitivity_markdown_row(row: dict[str, object]) -> str:
     )
     return (
         f"| {withheld} "
+        f"| {int(row['viral_neighbor_total'])} "
+        f"| {int(row['lost_viral_neighbor_beta_groups'])} "
+        f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "
+        f"| {_format_float(row['null_median_fraction'])} "
+        f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_vdjdb_sensitivity_markdown_row(row: dict[str, object]) -> str:
+    return (
+        f"| {int(row['min_vdjdb_score'])} "
+        f"| {int(row['retained_neighbor_count'])} "
         f"| {int(row['viral_neighbor_total'])} "
         f"| {int(row['lost_viral_neighbor_beta_groups'])} "
         f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "

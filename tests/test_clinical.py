@@ -17,6 +17,7 @@ from tcrmimicry.clinical import (
     RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
     RECURRENT_VIRAL_TARGET_COLUMNS,
+    RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS,
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
@@ -35,6 +36,7 @@ from tcrmimicry.clinical import (
     build_recurrent_viral_species_sensitivity,
     build_recurrent_viral_stratified_null,
     build_recurrent_viral_target_summary,
+    build_recurrent_viral_vdjdb_sensitivity,
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
@@ -806,6 +808,68 @@ def test_build_recurrent_viral_sample_sensitivity_returns_empty_schema() -> None
     )
 
 
+def test_build_recurrent_viral_vdjdb_sensitivity_relabels_after_cutoff() -> None:
+    sensitivity = build_recurrent_viral_vdjdb_sensitivity(
+        recurrent_viral_clinical_summary=pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    sample_id="S1",
+                    cdr3b="CASSIRSSYEQYF",
+                    survivor=1,
+                    neighbor_count=1,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSIRSSYEQFF",
+                    previvor=1,
+                    neighbor_count=1,
+                ),
+            ]
+        ),
+        recurrent_viral_neighbors=pd.DataFrame(
+            [
+                _recurrent_viral_neighbor_row(
+                    "S1:RNF43-3:CASSIRSSYEQYF",
+                    1,
+                    "CASSIRSSYEQYF",
+                    "YFV",
+                    "LLWNGPMAV",
+                    cdr3b_match=True,
+                    vdjdb_score=0,
+                ),
+                _recurrent_viral_neighbor_row(
+                    "S2:RNF43-3:CASSIRSSYEQFF",
+                    1,
+                    "CASSIRSSYEQFF",
+                    "CMV",
+                    "NLVPMVATV",
+                    cdr3b_match=True,
+                    vdjdb_score=1,
+                ),
+            ]
+        ),
+        min_vdjdb_scores=(0, 1),
+        permutation_count=5,
+    )
+
+    any_blood = sensitivity.loc[sensitivity["feature_id"].eq("any_blood")]
+
+    assert list(sensitivity.columns) == list(RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS)
+    assert any_blood["min_vdjdb_score"].tolist() == [0, 1]
+    assert any_blood["retained_neighbor_count"].tolist() == [2, 1]
+    assert any_blood["viral_neighbor_total"].tolist() == [2, 1]
+    assert any_blood["lost_viral_neighbor_beta_groups"].tolist() == [0, 1]
+
+
+def test_build_recurrent_viral_vdjdb_sensitivity_returns_empty_schema() -> None:
+    sensitivity = build_recurrent_viral_vdjdb_sensitivity(
+        recurrent_viral_clinical_summary=pd.DataFrame(),
+        recurrent_viral_neighbors=pd.DataFrame(),
+    )
+
+    assert list(sensitivity.columns) == list(RECURRENT_VIRAL_VDJDB_SENSITIVITY_COLUMNS)
+
+
 def test_build_recurrent_viral_sample_burden_collapses_sample_rows() -> None:
     burden = build_recurrent_viral_sample_burden(
         pd.DataFrame(
@@ -1385,6 +1449,7 @@ def _recurrent_viral_neighbor_row(
     epitope: str,
     cdr3b_match: bool = False,
     cdr3b_edit_distance: int = 0,
+    vdjdb_score: int = 1,
 ) -> dict[str, object]:
     return {
         "neighbor_id": f"{ls_recurrent_id}:{neighbor_rank}",
@@ -1399,6 +1464,7 @@ def _recurrent_viral_neighbor_row(
         "cdr3b_match": cdr3b_match,
         "viral_antigen_species": species,
         "viral_epitope": epitope,
+        "viral_vdjdb_score": vdjdb_score,
         "cdr3b_edit_distance": cdr3b_edit_distance,
         "cdr3b_edit_similarity": 1 - cdr3b_edit_distance / 10,
         "peptide_edit_similarity": 0.1,

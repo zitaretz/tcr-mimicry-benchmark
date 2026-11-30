@@ -261,6 +261,17 @@ python scripts/build_ls_recurrent_viral_sample_sensitivity.py
 This writes sample-withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent VDJdb confidence sensitivity
+
+Rerun the beta-group matched null after dropping low-confidence VDJdb records:
+
+```bash
+python scripts/build_ls_recurrent_viral_vdjdb_sensitivity.py
+```
+
+This writes VDJdb score-cutoff TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Broad recurrent clinical endpoint readiness
 
 Summarize which clinical claims are source annotations in the current scan and

@@ -239,6 +239,23 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_vdjdb_sensitivity",
+        Path("results/tables/ls_recurrent_viral_vdjdb_sensitivity.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_vdjdb_sensitivity_figure",
+        Path("results/figures/ls_recurrent_viral_vdjdb_sensitivity.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_vdjdb_sensitivity_report",
+        Path("results/reports/ls_recurrent_viral_vdjdb_sensitivity.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_recurrent_viral_endpoint_readiness",
         Path("results/tables/ls_recurrent_viral_endpoint_readiness.tsv"),
         "tsv",

@@ -25,6 +25,7 @@ from tcrmimicry.figures import (
     plot_recurrent_viral_species_sensitivity,
     plot_recurrent_viral_stratified_null,
     plot_recurrent_viral_target_summary,
+    plot_recurrent_viral_vdjdb_sensitivity,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
@@ -42,6 +43,7 @@ from tcrmimicry.figures import (
     save_recurrent_viral_species_sensitivity_figure,
     save_recurrent_viral_stratified_null_figure,
     save_recurrent_viral_target_summary_figure,
+    save_recurrent_viral_vdjdb_sensitivity_figure,
     save_report_figures,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
@@ -354,6 +356,21 @@ def test_plot_recurrent_viral_sample_sensitivity_writes_png(tmp_path: Path) -> N
     figure.clf()
 
 
+def test_plot_recurrent_viral_vdjdb_sensitivity_writes_png(tmp_path: Path) -> None:
+    figure = plot_recurrent_viral_vdjdb_sensitivity(
+        _recurrent_viral_vdjdb_sensitivity()
+    )
+
+    out = save_recurrent_viral_vdjdb_sensitivity_figure(
+        figure,
+        tmp_path / "recurrent_viral_vdjdb_sensitivity.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def test_plot_recurrent_viral_sample_burden_writes_png(tmp_path: Path) -> None:
     figure = plot_recurrent_viral_sample_burden(_recurrent_viral_sample_burden())
 
@@ -633,6 +650,32 @@ def _recurrent_viral_sample_sensitivity() -> pd.DataFrame:
             "empirical_p_ge": [0.001, 0.01, 0.001],
             "stratum_count": [30, 30, 30],
             "variable_stratum_count": [10, 10, 10],
+            "permutation_count": [1000, 1000, 1000],
+        }
+    )
+
+
+def _recurrent_viral_vdjdb_sensitivity() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "min_vdjdb_score": [0, 1, 2],
+            "retained_neighbor_count": [1000, 700, 120],
+            "lost_viral_neighbor_beta_groups": [0, 80, 600],
+            "beta_group_total": [2544, 2544, 2544],
+            "exact_beta_group_total": [52, 40, 10],
+            "feature_id": ["any_blood", "any_blood", "any_blood"],
+            "feature_label": ["Any blood", "Any blood", "Any blood"],
+            "observed_positive": [283, 260, 120],
+            "viral_neighbor_total": [957, 877, 357],
+            "observed_fraction": [0.296, 0.296, 0.336],
+            "null_mean_positive": [232.1, 210.0, 90.0],
+            "null_median_positive": [233, 210, 90],
+            "null_p05_positive": [215, 190, 72],
+            "null_p95_positive": [250, 230, 110],
+            "null_median_fraction": [0.243, 0.239, 0.252],
+            "empirical_p_ge": [0.001, 0.001, 0.02],
+            "stratum_count": [30, 30, 24],
+            "variable_stratum_count": [10, 10, 7],
             "permutation_count": [1000, 1000, 1000],
         }
     )
