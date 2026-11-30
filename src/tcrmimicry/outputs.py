@@ -200,6 +200,23 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_recurrent_viral_sample_burden",
+        Path("results/tables/ls_recurrent_viral_sample_burden.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_sample_burden_figure",
+        Path("results/figures/ls_recurrent_viral_sample_burden.png"),
+        "png",
+        min_bytes=1_000,
+    ),
+    RebuiltOutput(
+        "ls_recurrent_viral_sample_burden_report",
+        Path("results/reports/ls_recurrent_viral_sample_burden.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
         "ls_recurrent_viral_sample_sensitivity",
         Path("results/tables/ls_recurrent_viral_sample_sensitivity.tsv"),
         "tsv",

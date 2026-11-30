@@ -20,6 +20,7 @@ from tcrmimicry.figures import (
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_robustness_dashboard,
+    plot_recurrent_viral_sample_burden,
     plot_recurrent_viral_sample_sensitivity,
     plot_recurrent_viral_species_sensitivity,
     plot_recurrent_viral_stratified_null,
@@ -36,6 +37,7 @@ from tcrmimicry.figures import (
     save_recurrent_viral_epitope_sensitivity_figure,
     save_recurrent_viral_feature_enrichment_figure,
     save_recurrent_viral_robustness_dashboard_figure,
+    save_recurrent_viral_sample_burden_figure,
     save_recurrent_viral_sample_sensitivity_figure,
     save_recurrent_viral_species_sensitivity_figure,
     save_recurrent_viral_stratified_null_figure,
@@ -352,6 +354,19 @@ def test_plot_recurrent_viral_sample_sensitivity_writes_png(tmp_path: Path) -> N
     figure.clf()
 
 
+def test_plot_recurrent_viral_sample_burden_writes_png(tmp_path: Path) -> None:
+    figure = plot_recurrent_viral_sample_burden(_recurrent_viral_sample_burden())
+
+    out = save_recurrent_viral_sample_burden_figure(
+        figure,
+        tmp_path / "recurrent_viral_sample_burden.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def test_plot_recurrent_viral_robustness_dashboard_writes_png(
     tmp_path: Path,
 ) -> None:
@@ -620,6 +635,30 @@ def _recurrent_viral_sample_sensitivity() -> pd.DataFrame:
             "stratum_count": [30, 30, 30],
             "variable_stratum_count": [10, 10, 10],
             "permutation_count": [1000, 1000, 1000],
+        }
+    )
+
+
+def _recurrent_viral_sample_burden() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["P5", "S2", "S10"],
+            "table_s5_row_total": [1485, 735, 842],
+            "beta_group_total": [1198, 626, 635],
+            "viral_neighbor_beta_group_total": [577, 213, 142],
+            "non_viral_beta_group_total": [621, 413, 493],
+            "viral_neighbor_fraction": [0.482, 0.340, 0.224],
+            "exact_beta_group_total": [29, 15, 8],
+            "unique_ls_epitope_total": [2, 1, 2],
+            "unique_viral_species_total": [10, 8, 7],
+            "top_ls_epitope": ["RNF43-3", "RNF43-3", "TGFBR2-4"],
+            "top_ls_epitope_beta_group_count": [475, 213, 140],
+            "top_viral_species": ["CMV", "CMV", "CMV"],
+            "top_viral_species_beta_group_count": [253, 84, 107],
+            "survivor_blood_beta_group_count": [44, 31, 46],
+            "previvor_blood_beta_group_count": [89, 64, 95],
+            "tumor_or_ta_beta_group_count": [2, 1, 7],
+            "mmrd_crc_beta_group_count": [0, 0, 1],
         }
     )
 

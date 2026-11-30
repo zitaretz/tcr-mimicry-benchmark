@@ -1260,6 +1260,61 @@ def render_recurrent_viral_sample_sensitivity_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_sample_burden_markdown(
+    sample_burden: pd.DataFrame,
+    max_rows: int = 12,
+) -> str:
+    """Render the discovery-sample recurrent viral-neighbor burden summary."""
+    lines = [
+        "# Recurrent LS sample burden",
+        "",
+    ]
+    if sample_burden.empty:
+        lines.append("No recurrent LS sample-burden rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    sample_burden = sample_burden.sort_values(
+        ["viral_neighbor_beta_group_total", "sample_id"],
+        ascending=[False, True],
+    )
+    total_beta_groups = int(sample_burden["beta_group_total"].sum())
+    viral_beta_groups = int(sample_burden["viral_neighbor_beta_group_total"].sum())
+    exact_beta_groups = int(sample_burden["exact_beta_group_total"].sum())
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Discovery samples: {len(sample_burden)}",
+            f"- Sample-level recurrent beta groups: {total_beta_groups}",
+            f"- Sample-level exact/near viral-neighbor beta groups: {viral_beta_groups}",
+            f"- Sample-level exact viral CDR3-beta reuse groups: {exact_beta_groups}",
+            "",
+            "![Recurrent viral sample burden](../figures/ls_recurrent_viral_sample_burden.png)",
+            "",
+            "## Sample burden",
+            "",
+            "| Sample | Beta groups | Viral neighbors | Exact reuse | Top LS epitope | Top viral species |",
+            "| --- | ---: | ---: | ---: | --- | --- |",
+        ]
+    )
+
+    for row in sample_burden.head(max_rows).to_dict("records"):
+        lines.append(_recurrent_sample_burden_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "Sample rows are still discovery-sample summaries, not "
+                "longitudinal clinical-outcome records."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -2080,6 +2135,17 @@ def _recurrent_feature_support_markdown_row(row: dict[str, object]) -> str:
         f"| {int(row['feature_positive_total'])}/{int(row['entry_total'])} "
         f"| {int(row['viral_neighbor_positive'])}/{int(row['viral_neighbor_total'])} "
         f"| {_markdown_cell(row['support_status'])} |"
+    )
+
+
+def _recurrent_sample_burden_markdown_row(row: dict[str, object]) -> str:
+    return (
+        f"| {_markdown_cell(row['sample_id'])} "
+        f"| {int(row['beta_group_total'])} "
+        f"| {int(row['viral_neighbor_beta_group_total'])} "
+        f"| {int(row['exact_beta_group_total'])} "
+        f"| {_markdown_cell(row['top_ls_epitope'])} "
+        f"| {_markdown_cell(row['top_viral_species'])} |"
     )
 
 

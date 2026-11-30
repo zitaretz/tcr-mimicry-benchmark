@@ -92,6 +92,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_recurrent_viral_epitope_sensitivity.py",
     ),
     PipelineStep(
+        key="build_ls_recurrent_viral_sample_burden",
+        description="Summarize recurrent viral-neighbor burden by discovery sample",
+        script="scripts/build_ls_recurrent_viral_sample_burden.py",
+    ),
+    PipelineStep(
         key="build_ls_recurrent_viral_sample_sensitivity",
         description="Withhold discovery samples from the recurrent beta-group null",
         script="scripts/build_ls_recurrent_viral_sample_sensitivity.py",

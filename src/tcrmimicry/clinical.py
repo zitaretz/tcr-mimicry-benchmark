@@ -398,6 +398,26 @@ RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS = (
     *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
+RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS = (
+    "sample_id",
+    "table_s5_row_total",
+    "beta_group_total",
+    "viral_neighbor_beta_group_total",
+    "non_viral_beta_group_total",
+    "viral_neighbor_fraction",
+    "exact_beta_group_total",
+    "unique_ls_epitope_total",
+    "unique_viral_species_total",
+    "top_ls_epitope",
+    "top_ls_epitope_beta_group_count",
+    "top_viral_species",
+    "top_viral_species_beta_group_count",
+    "survivor_blood_beta_group_count",
+    "previvor_blood_beta_group_count",
+    "tumor_or_ta_beta_group_count",
+    "mmrd_crc_beta_group_count",
+)
+
 RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS = (
     "table_level",
     "feature_id",
@@ -1330,6 +1350,82 @@ def build_recurrent_viral_sample_sensitivity(
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS)
 
 
+def build_recurrent_viral_sample_burden(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse recurrent LS viral-neighbor rows to discovery-sample burdens."""
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS)
+
+    data = recurrent_viral_clinical_summary.copy()
+    data["sample_id"] = data["sample_id"].map(_text)
+    data = data.loc[data["sample_id"].ne("")]
+    if data.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS)
+
+    rows = []
+    for sample_id, sample_rows in data.groupby("sample_id", sort=True):
+        beta_groups = build_recurrent_viral_beta_group_summary(sample_rows)
+        if beta_groups.empty:
+            continue
+
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral = beta_groups.loc[has_neighbor]
+        top_viral_species, top_viral_species_count = _top_text_count(
+            viral["best_viral_antigen_species"]
+        )
+        top_ls_epitope, top_ls_epitope_count = _top_text_count(viral["epitope_id"])
+        exact_total = int(
+            viral["has_exact_viral_cdr3b_reuse"].map(_bool).sum()
+        )
+
+        rows.append(
+            {
+                "sample_id": sample_id,
+                "table_s5_row_total": len(sample_rows),
+                "beta_group_total": len(beta_groups),
+                "viral_neighbor_beta_group_total": len(viral),
+                "non_viral_beta_group_total": len(beta_groups) - len(viral),
+                "viral_neighbor_fraction": len(viral) / len(beta_groups),
+                "exact_beta_group_total": exact_total,
+                "unique_ls_epitope_total": _nonempty_nunique(
+                    beta_groups["epitope_id"]
+                ),
+                "unique_viral_species_total": _nonempty_nunique(
+                    viral["best_viral_antigen_species"]
+                ),
+                "top_ls_epitope": top_ls_epitope,
+                "top_ls_epitope_beta_group_count": top_ls_epitope_count,
+                "top_viral_species": top_viral_species,
+                "top_viral_species_beta_group_count": top_viral_species_count,
+                "survivor_blood_beta_group_count": int(
+                    _recurrent_feature_mask(beta_groups, "survivor_blood").sum()
+                ),
+                "previvor_blood_beta_group_count": int(
+                    _recurrent_feature_mask(beta_groups, "previvor_blood").sum()
+                ),
+                "tumor_or_ta_beta_group_count": int(
+                    _recurrent_feature_mask(beta_groups, "adca_or_ta").sum()
+                ),
+                "mmrd_crc_beta_group_count": int(
+                    _recurrent_feature_mask(beta_groups, "mmrd_crc").sum()
+                ),
+            }
+        )
+
+    return (
+        pd.DataFrame(rows, columns=RECURRENT_VIRAL_SAMPLE_BURDEN_COLUMNS)
+        .sort_values(
+            [
+                "viral_neighbor_beta_group_total",
+                "sample_id",
+            ],
+            ascending=[False, True],
+        )
+        .reset_index(drop=True)
+    )
+
+
 def build_recurrent_viral_feature_support(
     row_summary: pd.DataFrame,
     row_null: pd.DataFrame,
@@ -2081,6 +2177,17 @@ def _nonempty_nunique(series: pd.Series) -> int:
 
 def _joined_unique_text(series: pd.Series) -> str:
     return ";".join(sorted(set(series.map(_text).loc[lambda values: values.ne("")])))
+
+
+def _top_text_count(series: pd.Series) -> tuple[str, int]:
+    values = series.map(_text)
+    counts = values.loc[values.ne("")].value_counts(sort=False)
+    if counts.empty:
+        return "", 0
+
+    top_count = int(counts.max())
+    top_value = min(counts.loc[counts.eq(top_count)].index)
+    return top_value, top_count
 
 
 def _max_int(df: pd.DataFrame, column: str) -> int:

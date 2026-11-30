@@ -32,6 +32,7 @@ from tcrmimicry.report import (
     render_recurrent_viral_beta_group_markdown,
     render_recurrent_viral_epitope_sensitivity_markdown,
     render_recurrent_viral_neighbor_markdown,
+    render_recurrent_viral_sample_burden_markdown,
     render_recurrent_viral_sample_sensitivity_markdown,
     render_recurrent_viral_species_sensitivity_markdown,
     render_recurrent_viral_stratified_null_markdown,
@@ -839,6 +840,35 @@ def test_render_recurrent_viral_sample_sensitivity_markdown_returns_empty() -> N
     )
 
     assert "No recurrent LS sample-sensitivity rows are available yet." in markdown
+
+
+def test_render_recurrent_viral_sample_burden_markdown_summarizes_rows() -> None:
+    markdown = render_recurrent_viral_sample_burden_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "sample_id": "P5",
+                    "beta_group_total": 3,
+                    "viral_neighbor_beta_group_total": 2,
+                    "exact_beta_group_total": 1,
+                    "top_ls_epitope": "RNF43-3",
+                    "top_viral_species": "CMV",
+                }
+            ]
+        )
+    )
+
+    assert markdown.startswith("# Recurrent LS sample burden")
+    assert "Discovery samples: 1" in markdown
+    assert "![Recurrent viral sample burden]" in markdown
+    assert "| P5 | 3 | 2 | 1 | RNF43-3 | CMV |" in markdown
+    assert "not longitudinal clinical-outcome records" in markdown
+
+
+def test_render_recurrent_viral_sample_burden_markdown_returns_empty() -> None:
+    markdown = render_recurrent_viral_sample_burden_markdown(pd.DataFrame())
+
+    assert "No recurrent LS sample-burden rows are available yet." in markdown
 
 
 def test_render_clinical_overlap_markdown_summarizes_top_rows() -> None:
