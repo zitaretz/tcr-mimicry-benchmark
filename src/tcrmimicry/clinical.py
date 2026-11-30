@@ -380,6 +380,15 @@ RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS = (
     *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
+RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS = (
+    "withheld_epitope",
+    "retained_epitope_count",
+    "lost_viral_neighbor_beta_groups",
+    "beta_group_total",
+    "exact_beta_group_total",
+    *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
+)
+
 RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES = tuple(
     feature
     for feature in RECURRENT_VIRAL_FEATURES
@@ -1077,6 +1086,67 @@ def build_recurrent_viral_species_sensitivity(
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS)
 
 
+def build_recurrent_viral_epitope_sensitivity(
+    beta_group_summary: pd.DataFrame,
+    withheld_epitopes: Sequence[str] | None = None,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Rerun the beta-group matched null after withholding LS neoepitopes."""
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if beta_group_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS)
+
+    epitopes = (
+        _unique_epitopes(beta_group_summary)
+        if withheld_epitopes is None
+        else tuple(
+            dict.fromkeys(_text(value) for value in withheld_epitopes if _text(value))
+        )
+    )
+
+    rows = []
+    baseline_viral_total = 0
+    for epitope_index, epitope_to_withhold in enumerate(("", *epitopes)):
+        beta_groups = _withhold_ls_epitope(beta_group_summary, epitope_to_withhold)
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral_total = int(has_neighbor.sum())
+        if not epitope_to_withhold:
+            baseline_viral_total = viral_total
+
+        null = build_recurrent_viral_stratified_null(
+            recurrent_viral_clinical_summary=beta_groups,
+            permutation_count=permutation_count,
+            random_state=random_state + epitope_index,
+        )
+        retained_epitopes = beta_groups["epitope_id"].map(_text)
+        exact_total = int(
+            beta_groups.loc[
+                has_neighbor,
+                "has_exact_viral_cdr3b_reuse",
+            ].map(_bool).sum()
+        )
+
+        for row in null.to_dict("records"):
+            rows.append(
+                {
+                    "withheld_epitope": epitope_to_withhold or "none",
+                    "retained_epitope_count": int(
+                        retained_epitopes.loc[retained_epitopes.ne("")].nunique()
+                    ),
+                    "lost_viral_neighbor_beta_groups": (
+                        baseline_viral_total - viral_total
+                    ),
+                    "beta_group_total": len(beta_groups),
+                    "exact_beta_group_total": exact_total,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS)
+
+
 def build_structure_clinical_metrics(
     pair_geometry: pd.DataFrame,
     contact_overlap: pd.DataFrame,
@@ -1583,6 +1653,21 @@ def _unique_neighbor_species(neighbors: pd.DataFrame) -> tuple[str, ...]:
 
     species = neighbors["viral_antigen_species"].map(_text)
     return tuple(sorted(species.loc[species.ne("")].unique()))
+
+
+def _unique_epitopes(beta_groups: pd.DataFrame) -> tuple[str, ...]:
+    if beta_groups.empty or "epitope_id" not in beta_groups.columns:
+        return ()
+
+    epitopes = beta_groups["epitope_id"].map(_text)
+    return tuple(sorted(epitopes.loc[epitopes.ne("")].unique()))
+
+
+def _withhold_ls_epitope(beta_groups: pd.DataFrame, epitope: str) -> pd.DataFrame:
+    if not epitope or beta_groups.empty:
+        return beta_groups.copy()
+
+    return beta_groups.loc[beta_groups["epitope_id"].map(_text).ne(epitope)].copy()
 
 
 def _summarize_recurrent_beta_neighbors(

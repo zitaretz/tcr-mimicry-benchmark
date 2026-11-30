@@ -227,6 +227,17 @@ python scripts/build_ls_recurrent_viral_species_sensitivity.py
 This writes viral-species withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent LS-epitope sensitivity
+
+Rerun the beta-group matched null after withholding each LS neoepitope:
+
+```bash
+python scripts/build_ls_recurrent_viral_epitope_sensitivity.py
+```
+
+This writes LS-epitope withholding TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Viral negative controls
 
 Sample deterministic HLA-matched VDJdb viral controls for each validated Lynch

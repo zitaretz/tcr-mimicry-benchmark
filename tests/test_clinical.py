@@ -8,6 +8,7 @@ from tcrmimicry.clinical import (
     CLINICAL_SOURCE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_BETA_GROUP_COLUMNS,
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
+    RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
     RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
@@ -20,6 +21,7 @@ from tcrmimicry.clinical import (
     build_clinical_overlap_report,
     build_clinical_source_enrichment,
     build_recurrent_viral_beta_group_summary,
+    build_recurrent_viral_epitope_sensitivity,
     build_recurrent_viral_feature_enrichment,
     build_recurrent_viral_neighbor_clinical_summary,
     build_recurrent_viral_species_sensitivity,
@@ -658,6 +660,64 @@ def test_build_recurrent_viral_species_sensitivity_returns_empty_schema() -> Non
     assert sensitivity.empty
     assert list(sensitivity.columns) == list(
         RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS
+    )
+
+
+def test_build_recurrent_viral_epitope_sensitivity_retests_after_holdout() -> None:
+    sensitivity = build_recurrent_viral_epitope_sensitivity(
+        beta_group_summary=pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    epitope_id="RNF43-3",
+                    cdr3b="CASSA",
+                    survivor=1,
+                    neighbor_count=2,
+                    nearest_distance=0,
+                    best_similarity=1.0,
+                    has_exact=True,
+                ),
+                _recurrent_viral_beta_row(
+                    epitope_id="TGFBR2-4",
+                    cdr3b="CASSB",
+                    previvor=1,
+                    neighbor_count=1,
+                    nearest_distance=1,
+                    best_similarity=0.9,
+                ),
+                _recurrent_viral_beta_row(
+                    epitope_id="MSH3",
+                    cdr3b="CASSC",
+                ),
+            ]
+        ),
+        withheld_epitopes=("RNF43-3",),
+        permutation_count=25,
+    )
+
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS
+    )
+
+    any_blood = sensitivity.loc[sensitivity["feature_id"].eq("any_blood")]
+    baseline = any_blood.loc[any_blood["withheld_epitope"].eq("none")].iloc[0]
+    without_rnf43 = any_blood.loc[
+        any_blood["withheld_epitope"].eq("RNF43-3")
+    ].iloc[0]
+
+    assert baseline["viral_neighbor_total"] == 2
+    assert without_rnf43["beta_group_total"] == 2
+    assert without_rnf43["viral_neighbor_total"] == 1
+    assert without_rnf43["lost_viral_neighbor_beta_groups"] == 1
+    assert without_rnf43["observed_positive"] == 1
+    assert without_rnf43["exact_beta_group_total"] == 0
+
+
+def test_build_recurrent_viral_epitope_sensitivity_returns_empty_schema() -> None:
+    sensitivity = build_recurrent_viral_epitope_sensitivity(pd.DataFrame())
+
+    assert sensitivity.empty
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS
     )
 
 
