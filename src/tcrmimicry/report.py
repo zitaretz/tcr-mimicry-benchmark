@@ -1178,6 +1178,88 @@ def render_recurrent_viral_epitope_sensitivity_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_recurrent_viral_sample_sensitivity_markdown(
+    sensitivity: pd.DataFrame,
+    feature_support: pd.DataFrame,
+    feature_id: str = "any_blood",
+    max_rows: int = 12,
+) -> str:
+    """Render the sample-withholding sensitivity summary."""
+    lines = [
+        "# Recurrent LS sample sensitivity",
+        "",
+    ]
+    if sensitivity.empty:
+        lines.append("No recurrent LS sample-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        lines.append("No recurrent LS sample-sensitivity rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    plot_df["_baseline"] = plot_df["withheld_sample_id"].eq("none")
+    plot_df = plot_df.sort_values(
+        ["_baseline", "lost_viral_neighbor_beta_groups", "withheld_sample_id"],
+        ascending=[False, False, True],
+    )
+    baseline = plot_df.iloc[0]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Beta groups tested: {int(baseline['beta_group_total'])}",
+            (
+                f"- Baseline exact/near viral-neighbor beta groups: "
+                f"{int(baseline['viral_neighbor_total'])}"
+            ),
+            (
+                f"- Discovery samples withheld: "
+                f"{int(plot_df['withheld_sample_id'].ne('none').sum())}"
+            ),
+            "",
+            "![Recurrent viral-sample sensitivity](../figures/ls_recurrent_viral_sample_sensitivity.png)",
+            "",
+            "## Any-blood matched null",
+            "",
+            "| Withheld sample | Viral beta groups | Lost vs all | Observed any blood | Null median | Empirical p |",
+            "| --- | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in plot_df.head(max_rows).to_dict("records"):
+        lines.append(_recurrent_sample_sensitivity_markdown_row(row))
+
+    if not feature_support.empty:
+        lines.extend(
+            [
+                "",
+                "## Clinical feature support",
+                "",
+                "| Table | Feature | Positive entries | Viral-neighbor positives | Support |",
+                "| --- | --- | ---: | ---: | --- |",
+            ]
+        )
+        support = feature_support.sort_values(["table_level", "feature_id"])
+        for row in support.to_dict("records"):
+            lines.append(_recurrent_feature_support_markdown_row(row))
+
+    lines.extend(
+        [
+            "",
+            (
+                "For each sample-withholding row, Table S5 rows from that discovery "
+                "sample were removed before collapsing to epitope-specific "
+                "TCR-beta groups and rerunning the HLA, CDR3-beta length, and "
+                "publicness-matched null."
+            ),
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def build_model_input_report(model_inputs: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Build compact inspection tables for TCR-pMHC model inputs."""
     return {
@@ -1972,6 +2054,32 @@ def _recurrent_epitope_sensitivity_markdown_row(row: dict[str, object]) -> str:
         f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "
         f"| {_format_float(row['null_median_fraction'])} "
         f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_sample_sensitivity_markdown_row(row: dict[str, object]) -> str:
+    withheld = (
+        "none"
+        if row["withheld_sample_id"] == "none"
+        else _markdown_cell(row["withheld_sample_id"])
+    )
+    return (
+        f"| {withheld} "
+        f"| {int(row['viral_neighbor_total'])} "
+        f"| {int(row['lost_viral_neighbor_beta_groups'])} "
+        f"| {int(row['observed_positive'])}/{int(row['viral_neighbor_total'])} "
+        f"| {_format_float(row['null_median_fraction'])} "
+        f"| {_format_float(row['empirical_p_ge'])} |"
+    )
+
+
+def _recurrent_feature_support_markdown_row(row: dict[str, object]) -> str:
+    return (
+        f"| {_markdown_cell(row['table_level'])} "
+        f"| {_markdown_cell(row['feature_label'])} "
+        f"| {int(row['feature_positive_total'])}/{int(row['entry_total'])} "
+        f"| {int(row['viral_neighbor_positive'])}/{int(row['viral_neighbor_total'])} "
+        f"| {_markdown_cell(row['support_status'])} |"
     )
 
 

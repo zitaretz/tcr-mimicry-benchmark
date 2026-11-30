@@ -389,6 +389,32 @@ RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS = (
     *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
 )
 
+RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS = (
+    "withheld_sample_id",
+    "retained_sample_count",
+    "lost_viral_neighbor_beta_groups",
+    "beta_group_total",
+    "exact_beta_group_total",
+    *RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
+)
+
+RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS = (
+    "table_level",
+    "feature_id",
+    "feature_label",
+    "entry_total",
+    "feature_positive_total",
+    "viral_neighbor_total",
+    "viral_neighbor_positive",
+    "feature_positive_fraction",
+    "viral_neighbor_fraction",
+    "null_median_positive",
+    "null_p05_positive",
+    "null_p95_positive",
+    "empirical_p_ge",
+    "support_status",
+)
+
 RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES = tuple(
     feature
     for feature in RECURRENT_VIRAL_FEATURES
@@ -836,78 +862,159 @@ def build_recurrent_viral_beta_group_summary(
     if data.empty:
         return pd.DataFrame(columns=RECURRENT_VIRAL_BETA_GROUP_COLUMNS)
 
-    rows = []
-    for group_key, group in data.groupby(list(group_columns), dropna=False, sort=True):
-        epitope_id, hla, cdr3b, trbv, trbj = map(_text, group_key)
-        best = _best_recurrent_viral_beta_group_row(group)
-        has_neighbor = group["has_viral_neighbor"].map(_bool)
-        has_exact = group["has_exact_viral_cdr3b_reuse"].map(_bool)
+    data["_beta_group_id"] = [
+        _recurrent_viral_beta_group_id(group_key)
+        for group_key in data.loc[:, group_columns].itertuples(index=False, name=None)
+    ]
 
-        rows.append(
-            {
-                "beta_group_id": _recurrent_viral_beta_group_id(group_key),
-                "epitope_id": epitope_id,
-                "hla": hla,
-                "cdr3b": cdr3b,
-                "trbv": trbv,
-                "trbj": trbj,
-                "representative_cdr3a": best["cdr3a"],
-                "representative_trav": best["trav"],
-                "representative_traj": best["traj"],
-                "recurrent_row_count": len(group),
-                "sample_count": _nonempty_nunique(group["sample_id"]),
-                "unique_cdr3a_count": _nonempty_nunique(group["cdr3a"]),
-                "survivor_blood_count": _max_int(group, "survivor_blood_count"),
-                "previvor_blood_count": _max_int(group, "previvor_blood_count"),
-                "tumor_adca_count": _max_int(group, "tumor_adca_count"),
-                "premalignant_ta_count": _max_int(group, "premalignant_ta_count"),
-                "mmrd_crc_overlap_count": _max_int(group, "mmrd_crc_overlap_count"),
-                "present_in_survivors": group["present_in_survivors"].map(_bool).any(),
-                "present_in_previvors": group["present_in_previvors"].map(_bool).any(),
-                "is_public": group["is_public"].map(_bool).any(),
-                "is_dual_reactive": group["is_dual_reactive"].map(_bool).any(),
-                "dual_reactive_count": _max_int(group, "dual_reactive_count"),
-                "frequency": _max_float(group, "frequency"),
-                "proportion": _max_float(group, "proportion"),
-                "expansion_category": _joined_unique_text(group["expansion_category"]),
-                "has_viral_neighbor": has_neighbor.any(),
-                "viral_neighbor_count": _max_int(group, "viral_neighbor_count"),
-                "exact_viral_cdr3b_reuse_count": _max_int(
-                    group,
-                    "exact_viral_cdr3b_reuse_count",
-                ),
-                "has_exact_viral_cdr3b_reuse": has_exact.any(),
-                "unique_viral_species": _max_int(group, "unique_viral_species"),
-                "nearest_cdr3b_edit_distance": (
-                    best["nearest_cdr3b_edit_distance"] if has_neighbor.any() else ""
-                ),
-                "best_cdr3b_edit_similarity": (
-                    best["best_cdr3b_edit_similarity"] if has_neighbor.any() else ""
-                ),
-                "best_peptide_edit_similarity": (
-                    best["best_peptide_edit_similarity"] if has_neighbor.any() else ""
-                ),
-                "best_viral_antigen_species": (
-                    best["best_viral_antigen_species"] if has_neighbor.any() else ""
-                ),
-                "best_viral_epitope": best["best_viral_epitope"]
-                if has_neighbor.any()
-                else "",
-            }
-        )
+    for column in ("cdr3a", "sample_id", "expansion_category"):
+        data[column] = data[column].map(_text)
+
+    for column in (
+        "present_in_survivors",
+        "present_in_previvors",
+        "is_public",
+        "is_dual_reactive",
+        "has_viral_neighbor",
+        "has_exact_viral_cdr3b_reuse",
+    ):
+        data[f"_{column}"] = data[column].map(_bool)
+
+    for column in (
+        "survivor_blood_count",
+        "previvor_blood_count",
+        "tumor_adca_count",
+        "premalignant_ta_count",
+        "mmrd_crc_overlap_count",
+        "dual_reactive_count",
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "unique_viral_species",
+    ):
+        data[f"_{column}"] = pd.to_numeric(
+            data[column],
+            errors="coerce",
+        ).fillna(0)
+
+    for column in ("frequency", "proportion"):
+        data[f"_{column}"] = pd.to_numeric(
+            data[column],
+            errors="coerce",
+        ).fillna(0)
+
+    data["_nearest"] = pd.to_numeric(
+        data["nearest_cdr3b_edit_distance"],
+        errors="coerce",
+    ).fillna(np.inf)
+    data["_cdr3b_similarity"] = pd.to_numeric(
+        data["best_cdr3b_edit_similarity"],
+        errors="coerce",
+    ).fillna(-np.inf)
+    data["_peptide_similarity"] = pd.to_numeric(
+        data["best_peptide_edit_similarity"],
+        errors="coerce",
+    ).fillna(-np.inf)
+
+    ranked = data.sort_values(
+        [
+            "_has_viral_neighbor",
+            "_nearest",
+            "_cdr3b_similarity",
+            "_peptide_similarity",
+            "clonotype_id",
+            "sample_id",
+        ],
+        ascending=[False, True, False, False, True, True],
+    )
+    best = ranked.drop_duplicates(list(group_columns)).set_index(list(group_columns))
+
+    grouped = data.groupby(list(group_columns), dropna=False, sort=True)
+    summary = grouped.agg(
+        beta_group_id=("_beta_group_id", "first"),
+        recurrent_row_count=("clonotype_id", "size"),
+        sample_count=("sample_id", _nonempty_nunique),
+        unique_cdr3a_count=("cdr3a", _nonempty_nunique),
+        survivor_blood_count=("_survivor_blood_count", "max"),
+        previvor_blood_count=("_previvor_blood_count", "max"),
+        tumor_adca_count=("_tumor_adca_count", "max"),
+        premalignant_ta_count=("_premalignant_ta_count", "max"),
+        mmrd_crc_overlap_count=("_mmrd_crc_overlap_count", "max"),
+        present_in_survivors=("_present_in_survivors", "max"),
+        present_in_previvors=("_present_in_previvors", "max"),
+        is_public=("_is_public", "max"),
+        is_dual_reactive=("_is_dual_reactive", "max"),
+        dual_reactive_count=("_dual_reactive_count", "max"),
+        frequency=("_frequency", "max"),
+        proportion=("_proportion", "max"),
+        expansion_category=("expansion_category", _joined_unique_text),
+        has_viral_neighbor=("_has_viral_neighbor", "max"),
+        viral_neighbor_count=("_viral_neighbor_count", "max"),
+        exact_viral_cdr3b_reuse_count=(
+            "_exact_viral_cdr3b_reuse_count",
+            "max",
+        ),
+        has_exact_viral_cdr3b_reuse=("_has_exact_viral_cdr3b_reuse", "max"),
+        unique_viral_species=("_unique_viral_species", "max"),
+    )
+    for source, target in (
+        ("cdr3a", "representative_cdr3a"),
+        ("trav", "representative_trav"),
+        ("traj", "representative_traj"),
+        ("nearest_cdr3b_edit_distance", "nearest_cdr3b_edit_distance"),
+        ("best_cdr3b_edit_similarity", "best_cdr3b_edit_similarity"),
+        ("best_peptide_edit_similarity", "best_peptide_edit_similarity"),
+        ("best_viral_antigen_species", "best_viral_antigen_species"),
+        ("best_viral_epitope", "best_viral_epitope"),
+    ):
+        summary[target] = best[source]
+
+    no_neighbor = ~summary["has_viral_neighbor"]
+    for column in (
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ):
+        summary[column] = summary[column].astype(object)
+        summary.loc[no_neighbor, column] = ""
+
+    for column in (
+        "survivor_blood_count",
+        "previvor_blood_count",
+        "tumor_adca_count",
+        "premalignant_ta_count",
+        "mmrd_crc_overlap_count",
+        "dual_reactive_count",
+        "viral_neighbor_count",
+        "exact_viral_cdr3b_reuse_count",
+        "unique_viral_species",
+    ):
+        summary[column] = summary[column].astype(int)
 
     return (
-        pd.DataFrame(rows, columns=RECURRENT_VIRAL_BETA_GROUP_COLUMNS)
+        summary.reset_index()
+        .assign(
+            _nearest_sort=lambda df: pd.to_numeric(
+                df["nearest_cdr3b_edit_distance"],
+                errors="coerce",
+            ).fillna(np.inf),
+            _cdr3b_similarity_sort=lambda df: pd.to_numeric(
+                df["best_cdr3b_edit_similarity"],
+                errors="coerce",
+            ).fillna(-np.inf),
+        )
         .sort_values(
             [
                 "has_viral_neighbor",
-                "nearest_cdr3b_edit_distance",
-                "best_cdr3b_edit_similarity",
+                "_nearest_sort",
+                "_cdr3b_similarity_sort",
                 "epitope_id",
                 "cdr3b",
             ],
             ascending=[False, True, False, True, True],
         )
+        .loc[:, RECURRENT_VIRAL_BETA_GROUP_COLUMNS]
         .reset_index(drop=True)
     )
 
@@ -1145,6 +1252,141 @@ def build_recurrent_viral_epitope_sensitivity(
             )
 
     return pd.DataFrame(rows, columns=RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS)
+
+
+def build_recurrent_viral_sample_sensitivity(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    withheld_samples: Sequence[str] | None = None,
+    max_withheld_samples: int | None = 12,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+) -> pd.DataFrame:
+    """Rerun the beta-group matched null after withholding discovery samples."""
+    if max_withheld_samples is not None and max_withheld_samples <= 0:
+        raise ValueError("max_withheld_samples must be positive or None.")
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if recurrent_viral_clinical_summary.empty:
+        return pd.DataFrame(columns=RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS)
+
+    samples = (
+        _ranked_viral_neighbor_samples(
+            recurrent_viral_clinical_summary,
+            max_samples=max_withheld_samples,
+        )
+        if withheld_samples is None
+        else tuple(
+            dict.fromkeys(_text(value) for value in withheld_samples if _text(value))
+        )
+    )
+
+    rows = []
+    baseline_viral_total = 0
+    for sample_index, sample_to_withhold in enumerate(("", *samples)):
+        retained_clinical_summary = _withhold_sample(
+            recurrent_viral_clinical_summary,
+            sample_to_withhold,
+        )
+        beta_groups = build_recurrent_viral_beta_group_summary(
+            retained_clinical_summary
+        )
+        if beta_groups.empty:
+            continue
+
+        retained_samples = retained_clinical_summary["sample_id"].map(_text)
+        has_neighbor = beta_groups["has_viral_neighbor"].map(_bool)
+        viral_total = int(has_neighbor.sum())
+        if not sample_to_withhold:
+            baseline_viral_total = viral_total
+
+        null = build_recurrent_viral_stratified_null(
+            recurrent_viral_clinical_summary=beta_groups,
+            permutation_count=permutation_count,
+            random_state=random_state + sample_index,
+        )
+        exact_total = int(
+            beta_groups.loc[
+                has_neighbor,
+                "has_exact_viral_cdr3b_reuse",
+            ].map(_bool).sum()
+        )
+
+        for row in null.to_dict("records"):
+            rows.append(
+                {
+                    "withheld_sample_id": sample_to_withhold or "none",
+                    "retained_sample_count": int(
+                        retained_samples.loc[retained_samples.ne("")].nunique()
+                    ),
+                    "lost_viral_neighbor_beta_groups": (
+                        baseline_viral_total - viral_total
+                    ),
+                    "beta_group_total": len(beta_groups),
+                    "exact_beta_group_total": exact_total,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS)
+
+
+def build_recurrent_viral_feature_support(
+    row_summary: pd.DataFrame,
+    row_null: pd.DataFrame,
+    beta_group_summary: pd.DataFrame,
+    beta_group_null: pd.DataFrame,
+    min_feature_positive: int = 50,
+    min_viral_positive: int = 50,
+) -> pd.DataFrame:
+    """Count clinical-feature support for row-level and beta-group nulls."""
+    if min_feature_positive <= 0:
+        raise ValueError("min_feature_positive must be positive.")
+    if min_viral_positive <= 0:
+        raise ValueError("min_viral_positive must be positive.")
+
+    rows = []
+    for table_level, summary, null in (
+        ("table_s5_rows", row_summary, row_null),
+        ("beta_groups", beta_group_summary, beta_group_null),
+    ):
+        if summary.empty or null.empty:
+            continue
+
+        has_neighbor = summary["has_viral_neighbor"].map(_bool)
+        feature_totals = {
+            feature_id: int(_recurrent_feature_mask(summary, feature_id).sum())
+            for feature_id, _ in RECURRENT_VIRAL_STRATIFIED_NULL_FEATURES
+        }
+        for row in null.to_dict("records"):
+            feature_id = _text(row["feature_id"])
+            feature_positive = feature_totals[feature_id]
+            viral_positive = int(row["observed_positive"])
+            support_status = (
+                "ok"
+                if feature_positive >= min_feature_positive
+                and viral_positive >= min_viral_positive
+                else "low_support"
+            )
+            rows.append(
+                {
+                    "table_level": table_level,
+                    "feature_id": feature_id,
+                    "feature_label": row["feature_label"],
+                    "entry_total": len(summary),
+                    "feature_positive_total": feature_positive,
+                    "viral_neighbor_total": int(has_neighbor.sum()),
+                    "viral_neighbor_positive": viral_positive,
+                    "feature_positive_fraction": feature_positive / len(summary),
+                    "viral_neighbor_fraction": float(row["observed_fraction"]),
+                    "null_median_positive": float(row["null_median_positive"]),
+                    "null_p05_positive": float(row["null_p05_positive"]),
+                    "null_p95_positive": float(row["null_p95_positive"]),
+                    "empirical_p_ge": float(row["empirical_p_ge"]),
+                    "support_status": support_status,
+                }
+            )
+
+    return pd.DataFrame(rows, columns=RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS)
 
 
 def build_structure_clinical_metrics(
@@ -1663,11 +1905,54 @@ def _unique_epitopes(beta_groups: pd.DataFrame) -> tuple[str, ...]:
     return tuple(sorted(epitopes.loc[epitopes.ne("")].unique()))
 
 
+def _ranked_viral_neighbor_samples(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    max_samples: int | None,
+) -> tuple[str, ...]:
+    if (
+        recurrent_viral_clinical_summary.empty
+        or "sample_id" not in recurrent_viral_clinical_summary.columns
+        or "has_viral_neighbor" not in recurrent_viral_clinical_summary.columns
+    ):
+        return ()
+
+    has_neighbor = recurrent_viral_clinical_summary["has_viral_neighbor"].map(_bool)
+    sample_counts = (
+        recurrent_viral_clinical_summary.loc[has_neighbor, "sample_id"]
+        .map(_text)
+        .loc[lambda series: series.ne("")]
+        .value_counts(sort=False)
+        .rename("row_count")
+        .rename_axis("sample_id")
+        .reset_index()
+        .sort_values(
+            ["row_count", "sample_id"],
+            ascending=[False, True],
+        )
+    )
+    samples = tuple(sample_counts["sample_id"])
+    if max_samples is None:
+        return samples
+    return samples[:max_samples]
+
+
 def _withhold_ls_epitope(beta_groups: pd.DataFrame, epitope: str) -> pd.DataFrame:
     if not epitope or beta_groups.empty:
         return beta_groups.copy()
 
     return beta_groups.loc[beta_groups["epitope_id"].map(_text).ne(epitope)].copy()
+
+
+def _withhold_sample(
+    recurrent_viral_clinical_summary: pd.DataFrame,
+    sample_id: str,
+) -> pd.DataFrame:
+    if not sample_id or recurrent_viral_clinical_summary.empty:
+        return recurrent_viral_clinical_summary.copy()
+
+    return recurrent_viral_clinical_summary.loc[
+        recurrent_viral_clinical_summary["sample_id"].map(_text).ne(sample_id)
+    ].copy()
 
 
 def _summarize_recurrent_beta_neighbors(
