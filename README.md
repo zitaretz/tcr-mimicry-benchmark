@@ -238,6 +238,19 @@ python scripts/build_ls_recurrent_viral_epitope_sensitivity.py
 This writes LS-epitope withholding TSV, PNG, and Markdown summaries under
 `results/`.
 
+## Broad recurrent discovery-sample sensitivity
+
+Rerun the beta-group matched null after withholding the discovery samples with
+the most viral-neighbor rows, then summarize which clinical labels are
+well-supported:
+
+```bash
+python scripts/build_ls_recurrent_viral_sample_sensitivity.py
+```
+
+This writes sample-withholding TSV, PNG, and Markdown summaries under
+`results/`.
+
 ## Broad recurrent viral-neighbor robustness dashboard
 
 Plot the row-level, beta-group, viral-species, and LS-epitope robustness checks

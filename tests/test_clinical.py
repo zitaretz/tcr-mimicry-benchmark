@@ -10,6 +10,8 @@ from tcrmimicry.clinical import (
     RECURRENT_VIRAL_CLINICAL_COLUMNS,
     RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_FEATURE_ENRICHMENT_COLUMNS,
+    RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS,
+    RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_SPECIES_SENSITIVITY_COLUMNS,
     RECURRENT_VIRAL_STRATIFIED_NULL_COLUMNS,
     RECURRENT_VIRAL_TARGET_COLUMNS,
@@ -23,7 +25,9 @@ from tcrmimicry.clinical import (
     build_recurrent_viral_beta_group_summary,
     build_recurrent_viral_epitope_sensitivity,
     build_recurrent_viral_feature_enrichment,
+    build_recurrent_viral_feature_support,
     build_recurrent_viral_neighbor_clinical_summary,
+    build_recurrent_viral_sample_sensitivity,
     build_recurrent_viral_species_sensitivity,
     build_recurrent_viral_stratified_null,
     build_recurrent_viral_target_summary,
@@ -719,6 +723,127 @@ def test_build_recurrent_viral_epitope_sensitivity_returns_empty_schema() -> Non
     assert list(sensitivity.columns) == list(
         RECURRENT_VIRAL_EPITOPE_SENSITIVITY_COLUMNS
     )
+
+
+def test_build_recurrent_viral_sample_sensitivity_retests_after_holdout() -> None:
+    sensitivity = build_recurrent_viral_sample_sensitivity(
+        pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(
+                    sample_id="S1",
+                    survivor=1,
+                    neighbor_count=1,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSIRSSYEQFF",
+                    neighbor_count=1,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S3",
+                    survivor=1,
+                    cdr3b="CASSIRSSYEQYV",
+                    neighbor_count=0,
+                ),
+            ]
+        ),
+        withheld_samples=("S1",),
+        permutation_count=5,
+        random_state=1,
+    )
+
+    withheld = sensitivity.loc[
+        sensitivity["withheld_sample_id"].eq("S1")
+        & sensitivity["feature_id"].eq("any_blood")
+    ].iloc[0]
+
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS
+    )
+    assert withheld["viral_neighbor_total"] == 1
+    assert withheld["observed_positive"] == 0
+    assert withheld["retained_sample_count"] == 2
+    assert withheld["lost_viral_neighbor_beta_groups"] == 1
+
+
+def test_build_recurrent_viral_sample_sensitivity_limits_ranked_holdouts() -> None:
+    sensitivity = build_recurrent_viral_sample_sensitivity(
+        pd.DataFrame(
+            [
+                _recurrent_viral_beta_row(sample_id="S1", neighbor_count=1),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSIRSSYEQFF",
+                    neighbor_count=1,
+                ),
+                _recurrent_viral_beta_row(
+                    sample_id="S2",
+                    cdr3b="CASSIRSSYEQYV",
+                    neighbor_count=1,
+                ),
+            ]
+        ),
+        max_withheld_samples=1,
+        permutation_count=5,
+        random_state=1,
+    )
+
+    assert sensitivity.loc[
+        sensitivity["feature_id"].eq("any_blood"),
+        "withheld_sample_id",
+    ].tolist() == ["none", "S2"]
+
+
+def test_build_recurrent_viral_sample_sensitivity_returns_empty_schema() -> None:
+    sensitivity = build_recurrent_viral_sample_sensitivity(pd.DataFrame())
+
+    assert list(sensitivity.columns) == list(
+        RECURRENT_VIRAL_SAMPLE_SENSITIVITY_COLUMNS
+    )
+
+
+def test_build_recurrent_viral_feature_support_flags_sparse_features() -> None:
+    beta_groups = pd.DataFrame(
+        [
+            _recurrent_viral_beta_row(survivor=1, neighbor_count=1),
+            _recurrent_viral_beta_row(
+                cdr3b="CASSIRSSYEQFF",
+                neighbor_count=1,
+            ),
+        ]
+    )
+    support = build_recurrent_viral_feature_support(
+        row_summary=_recurrent_viral_null_summary(),
+        row_null=build_recurrent_viral_stratified_null(
+            _recurrent_viral_null_summary(),
+            permutation_count=5,
+        ),
+        beta_group_summary=beta_groups,
+        beta_group_null=build_recurrent_viral_stratified_null(
+            beta_groups,
+            permutation_count=5,
+        ),
+        min_feature_positive=2,
+        min_viral_positive=2,
+    )
+
+    assert list(support.columns) == list(RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS)
+    assert support["table_level"].tolist()[:2] == [
+        "table_s5_rows",
+        "table_s5_rows",
+    ]
+    assert "low_support" in set(support["support_status"])
+
+
+def test_build_recurrent_viral_feature_support_returns_empty_schema() -> None:
+    support = build_recurrent_viral_feature_support(
+        row_summary=pd.DataFrame(),
+        row_null=pd.DataFrame(),
+        beta_group_summary=pd.DataFrame(),
+        beta_group_null=pd.DataFrame(),
+    )
+
+    assert list(support.columns) == list(RECURRENT_VIRAL_FEATURE_SUPPORT_COLUMNS)
 
 
 def _candidate_shortlist() -> pd.DataFrame:
