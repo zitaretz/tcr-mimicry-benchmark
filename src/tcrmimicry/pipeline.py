@@ -82,6 +82,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_recurrent_viral_target_strata.py",
     ),
     PipelineStep(
+        key="build_ls_recurrent_viral_species_sensitivity",
+        description="Withhold viral species from the recurrent beta-group null",
+        script="scripts/build_ls_recurrent_viral_species_sensitivity.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_negative_controls",
         description="Sample HLA-matched viral negative controls",
         script="scripts/build_ls_viral_negative_controls.py",

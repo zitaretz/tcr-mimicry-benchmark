@@ -62,6 +62,9 @@ CLINICAL_SIGNAL_DASHBOARD_FIGURE_OUTPUT = (
     "ls_viral_clinical_signal_dashboard.png"
 )
 RECURRENT_VIRAL_TARGET_FIGURE_OUTPUT = "ls_recurrent_viral_target_summary.png"
+RECURRENT_VIRAL_SPECIES_SENSITIVITY_FIGURE_OUTPUT = (
+    "ls_recurrent_viral_species_sensitivity.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1396,6 +1399,117 @@ def plot_recurrent_viral_target_summary(
     return figure
 
 
+def plot_recurrent_viral_species_sensitivity(
+    sensitivity: pd.DataFrame,
+    feature_id: str = "any_blood",
+    max_species: int = 12,
+) -> Figure:
+    """Plot a matched-null feature after withholding viral species."""
+    if sensitivity.empty:
+        raise ValueError("Cannot plot an empty recurrent viral-species table.")
+
+    plot_df = sensitivity.loc[sensitivity["feature_id"].eq(feature_id)].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot an empty recurrent viral-species table.")
+
+    plot_df["_baseline"] = plot_df["withheld_species"].eq("none")
+    plot_df = (
+        plot_df.sort_values(
+            ["_baseline", "lost_viral_neighbor_beta_groups", "withheld_species"],
+            ascending=[False, False, True],
+        )
+        .head(max_species)
+        .iloc[::-1]
+    )
+    viral_total = pd.to_numeric(
+        plot_df["viral_neighbor_total"],
+        errors="coerce",
+    ).replace(0, pd.NA)
+    observed = pd.to_numeric(
+        plot_df["observed_fraction"],
+        errors="coerce",
+    ).fillna(0)
+    null_median = (
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+    null_p05 = (
+        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+    null_p95 = (
+        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
+    ).fillna(0)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.6, 0.5 * len(plot_df) + 1.4)
+    figure, axis = plt.subplots(figsize=(8.0, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+
+    axis.hlines(
+        positions,
+        null_p05,
+        null_p95,
+        color="#bdbdbd",
+        linewidth=5,
+        label="matched null 5-95%",
+    )
+    axis.scatter(
+        null_median,
+        positions,
+        color="#525252",
+        s=45,
+        label="matched null median",
+        zorder=3,
+    )
+    axis.scatter(
+        observed,
+        positions,
+        color="#238b45",
+        edgecolor="white",
+        linewidth=0.8,
+        s=70,
+        label="observed",
+        zorder=4,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.observed_fraction) + 0.012,
+            index,
+            f"{int(row.observed_positive)}/{int(row.viral_neighbor_total)}",
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    y_labels = [
+        "all species"
+        if row.withheld_species == "none"
+        else f"without {row.withheld_species}"
+        for row in plot_df.itertuples()
+    ]
+    max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
+    title_feature = str(plot_df["feature_label"].iloc[-1]).lower()
+    axis.set_yticks(positions, labels=y_labels)
+    axis.set_xlim(0, min(1.0, max_x))
+    axis.set_xlabel("Fraction among exact/near viral-neighbor beta groups")
+    axis.set_title(
+        f"{title_feature.capitalize()} signal after viral-species withholding",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower left", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -1457,6 +1571,17 @@ def save_recurrent_viral_target_summary_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the recurrent viral-target summary figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_recurrent_viral_species_sensitivity_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the recurrent viral-species sensitivity figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
