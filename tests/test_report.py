@@ -89,8 +89,8 @@ def test_summarize_overview_builds_one_row_snapshot() -> None:
     assert row["positive_viral_species"] == 2
     assert row["positive_peptide_edit_similarity_median"] == pytest.approx(0.1)
     assert row["control_peptide_edit_similarity_median"] == pytest.approx(0.3)
-    assert row["best_baseline_score"] == "score_cdr3b_edit_similarity"
-    assert row["best_average_precision"] == 1.0
+    assert row["best_baseline_score"] == "score_peptide_identity"
+    assert row["best_average_precision"] == 0.6
 
 
 def test_summarize_positive_clones_filters_and_sorts_hits() -> None:
@@ -111,13 +111,13 @@ def test_summarize_positive_viral_species_filters_and_sorts_hits() -> None:
     assert positive_species["positive_count"].tolist() == [2, 1]
 
 
-def test_build_baseline_leaderboard_ranks_average_precision() -> None:
+def test_build_baseline_leaderboard_ranks_peptide_scores_only() -> None:
     leaderboard = build_baseline_leaderboard(_baseline_metrics())
 
     assert list(leaderboard.columns) == list(REPORT_BASELINE_LEADERBOARD_COLUMNS)
     assert leaderboard["rank"].tolist() == [1, 2]
     assert leaderboard["score_name"].tolist() == [
-        "score_cdr3b_edit_similarity",
+        "score_peptide_identity",
         "score_peptide_edit_similarity",
     ]
 
@@ -1664,6 +1664,7 @@ def _baseline_metrics() -> pd.DataFrame:
     return pd.DataFrame(
         [
             _baseline_metric("score_peptide_edit_similarity", average_precision=0.4),
+            _baseline_metric("score_peptide_identity", average_precision=0.6),
             _baseline_metric("score_cdr3b_edit_similarity", average_precision=1.0),
         ]
     )

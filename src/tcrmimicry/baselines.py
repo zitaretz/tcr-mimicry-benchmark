@@ -28,6 +28,21 @@ BASELINE_SCORE_VALUE_COLUMNS = (
     "score_hla_gene_peptide_mean",
 )
 
+LABEL_DEFINITIONAL_SCORE_COLUMNS = frozenset(
+    {
+        "score_tcr_gene_match_fraction",
+        "score_cdr3a_edit_similarity",
+        "score_cdr3b_edit_similarity",
+        "score_cdr3_mean_similarity",
+        "score_hla_gene_peptide_mean",
+    }
+)
+
+BENCHMARK_LEADERBOARD_SCORE_COLUMNS = (
+    "score_peptide_identity",
+    "score_peptide_edit_similarity",
+)
+
 BASELINE_SCORE_COLUMNS = (
     *BASELINE_SCORE_ID_COLUMNS,
     *BASELINE_SCORE_VALUE_COLUMNS,
@@ -56,7 +71,7 @@ TCR_GENE_MATCH_COLUMNS = (
 
 
 def build_baseline_scores(features: pd.DataFrame) -> pd.DataFrame:
-    """Build untrained baseline scores from benchmark features."""
+    """Build untrained diagnostic scores from benchmark features."""
     if features.empty:
         return pd.DataFrame(columns=BASELINE_SCORE_COLUMNS)
 
@@ -65,7 +80,7 @@ def build_baseline_scores(features: pd.DataFrame) -> pd.DataFrame:
 
 
 def summarize_baseline_scores(scores: pd.DataFrame) -> pd.DataFrame:
-    """Summarize how well each baseline score ranks positive examples."""
+    """Summarize how each diagnostic score ranks positive examples."""
     if scores.empty:
         return pd.DataFrame(columns=BASELINE_METRIC_COLUMNS)
 

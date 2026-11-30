@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from tcrmimicry.baselines import BENCHMARK_LEADERBOARD_SCORE_COLUMNS
+
 REPORT_OVERVIEW_COLUMNS = (
     "ls_clones",
     "positive_ls_clones",
@@ -1587,12 +1589,18 @@ def summarize_positive_viral_species(
 
 
 def build_baseline_leaderboard(baseline_metrics: pd.DataFrame) -> pd.DataFrame:
-    """Rank baseline scores by average precision."""
+    """Rank peptide-only benchmark scores by average precision."""
     if baseline_metrics.empty:
         return pd.DataFrame(columns=REPORT_BASELINE_LEADERBOARD_COLUMNS)
 
+    leaderboard_scores = baseline_metrics.loc[
+        baseline_metrics["score_name"].isin(BENCHMARK_LEADERBOARD_SCORE_COLUMNS)
+    ]
+    if leaderboard_scores.empty:
+        return pd.DataFrame(columns=REPORT_BASELINE_LEADERBOARD_COLUMNS)
+
     leaderboard = (
-        baseline_metrics.sort_values(
+        leaderboard_scores.sort_values(
             ["average_precision", "roc_auc", "score_name"],
             ascending=[False, False, True],
         )
