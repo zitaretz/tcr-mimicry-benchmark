@@ -7,18 +7,24 @@ import pandas as pd
 
 from tcrmimicry.deng import (
     DENG_ARCHIVE_FILE_COLUMNS,
+    DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS,
+    DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
+    DENG_SAMPLE_METADATA_COLUMNS,
     DENG_TCR_BETA_COLUMNS,
+    annotate_deng_beta_atlas_sample_burden,
     build_archive_file_inventory,
     build_deng_beta_atlas,
+    build_deng_beta_atlas_cohort_summary,
     build_deng_beta_atlas_sample_burden,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
     build_zenodo_file_manifest,
     normalize_adaptive_tcr_gene,
     normalize_archive_member,
+    normalize_deng_sample_metadata,
     normalize_immunoseq_beta_table,
     parse_archive_member,
 )
@@ -97,6 +103,41 @@ def test_build_sample_inventory_keeps_one_row_per_archive_member() -> None:
 
     assert list(samples.columns) == list(DENG_SAMPLE_COLUMNS)
     assert samples["sample_id"].tolist() == ["P_ABDL85", "S_ABDL121"]
+
+
+def test_normalize_deng_sample_metadata_cleans_supplement_statuses() -> None:
+    metadata = normalize_deng_sample_metadata(
+        pd.DataFrame(
+            {
+                "Sample ID": ["S_ABDL1", "C_ABDL2", ""],
+                "Input material": [" Blood ", "PBMCs", "PBMCs"],
+                "Institution": ["MDACC", "DFCI", "DFCI"],
+                "Age": ["61", "", "70"],
+                "Status MMRd Cancer": [" Survivor ", "Control ", "Previvor"],
+                "MMRd Cancer type": ["CRC", pd.NA, ""],
+                "Gender": ["F", "M", "F"],
+                "Race": ["C", "AA", "C"],
+                "MMRgene": ["MSH2", "", ""],
+                "DNA Mutation": ["c.1del", "", ""],
+                "Vital Status (Alive/Deceased)": ["Alive", "Alive", "Alive"],
+                "HLA-A* Allele 1": ["A*02:01:01", "A*01:01:01", ""],
+            }
+        )
+    )
+
+    assert list(metadata.columns) == list(DENG_SAMPLE_METADATA_COLUMNS)
+    assert metadata["sample_id"].tolist() == ["C_ABDL2", "S_ABDL1"]
+
+    survivor = metadata.loc[metadata["sample_id"].eq("S_ABDL1")].iloc[0]
+    assert survivor["sample_prefix"] == "S"
+    assert survivor["input_material"] == "Blood"
+    assert survivor["age"] == 61
+    assert survivor["cohort_status"] == "Survivor"
+    assert survivor["hla_a_1"] == "A*02:01:01"
+
+    control = metadata.loc[metadata["sample_id"].eq("C_ABDL2")].iloc[0]
+    assert control["cohort_status"] == "Control"
+    assert pd.isna(control["age"])
 
 
 def test_normalize_immunoseq_beta_table_keeps_productive_rows() -> None:
@@ -276,3 +317,81 @@ def test_build_deng_beta_atlas_sample_burden_scores_chunked_matches() -> None:
     c_sample = burden.loc[burden["sample_id"].eq("C_ABDL11")].iloc[0]
     assert c_sample["productive_beta_rows"] == 0
     assert c_sample["recurrent_ls_beta_rows_per_million"] == 0.0
+
+
+def test_annotate_deng_beta_atlas_sample_burden_attaches_true_status() -> None:
+    annotated = annotate_deng_beta_atlas_sample_burden(
+        pd.DataFrame(
+            {
+                "sample_id": ["S_ABDL1"],
+                "sample_prefix": ["S"],
+                "productive_beta_rows": [100],
+                "productive_templates": [120],
+                "productive_seq_reads": [0],
+                "recurrent_ls_beta_rows": [2],
+                "recurrent_ls_beta_templates": [2],
+                "recurrent_ls_beta_groups": [2],
+                "recurrent_ls_epitopes": [1],
+                "recurrent_ls_beta_rows_per_million": [20000.0],
+                "recurrent_ls_beta_template_fraction": [0.0167],
+                "viral_neighbor_ls_beta_rows": [1],
+                "viral_neighbor_ls_beta_templates": [1],
+                "viral_neighbor_ls_beta_groups": [1],
+                "viral_neighbor_ls_epitopes": [1],
+                "viral_neighbor_ls_beta_rows_per_million": [10000.0],
+                "viral_neighbor_ls_beta_template_fraction": [0.0083],
+                "exact_viral_reuse_ls_beta_rows": [1],
+                "exact_viral_reuse_ls_beta_templates": [1],
+                "exact_viral_reuse_ls_beta_groups": [1],
+                "exact_viral_reuse_ls_epitopes": [1],
+                "exact_viral_reuse_ls_beta_rows_per_million": [10000.0],
+                "exact_viral_reuse_ls_beta_template_fraction": [0.0083],
+                "vdjdb_viral_beta_rows": [5],
+                "vdjdb_viral_beta_templates": [5],
+                "vdjdb_viral_beta_rows_per_million": [50000.0],
+                "vdjdb_viral_beta_template_fraction": [0.0417],
+            }
+        ),
+        pd.DataFrame(
+            {
+                **{column: [""] for column in DENG_SAMPLE_METADATA_COLUMNS},
+                "sample_id": ["S_ABDL1"],
+                "sample_prefix": ["S"],
+                "input_material": ["Blood"],
+                "age": [61],
+                "cohort_status": ["Previvor"],
+            }
+        ),
+    )
+
+    assert list(annotated.columns) == list(DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS)
+    assert annotated["sample_id"].tolist() == ["S_ABDL1"]
+    assert annotated["cohort_status"].tolist() == ["Previvor"]
+
+
+def test_build_deng_beta_atlas_cohort_summary_groups_status_and_material() -> None:
+    summary = build_deng_beta_atlas_cohort_summary(
+        pd.DataFrame(
+            {
+                "sample_id": ["C1", "C2", "P1", "S1"],
+                "cohort_status": ["Control", "Control", "Previvor", "Survivor"],
+                "input_material": ["Blood", "Blood", "PBMCs", "Blood"],
+                "recurrent_ls_beta_rows": [0, 3, 5, 7],
+                "viral_neighbor_ls_beta_rows": [0, 2, 4, 6],
+                "exact_viral_reuse_ls_beta_rows": [0, 1, 0, 2],
+                "recurrent_ls_beta_rows_per_million": [0.0, 30.0, 50.0, 70.0],
+                "viral_neighbor_ls_beta_rows_per_million": [0.0, 20.0, 40.0, 60.0],
+                "exact_viral_reuse_ls_beta_rows_per_million": [0.0, 10.0, 0.0, 20.0],
+                "vdjdb_viral_beta_rows_per_million": [1000.0, 1200.0, 900.0, 800.0],
+            }
+        )
+    )
+
+    assert list(summary.columns) == list(DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS)
+
+    control = summary.loc[summary["cohort_status"].eq("Control")].iloc[0]
+    assert control["sample_count"] == 2
+    assert control["viral_neighbor_ls_positive_samples"] == 1
+    assert control["exact_viral_reuse_ls_positive_samples"] == 1
+    assert control["viral_neighbor_ls_beta_rows"] == 2
+    assert control["viral_neighbor_ls_beta_rows_per_million_median"] == 10.0

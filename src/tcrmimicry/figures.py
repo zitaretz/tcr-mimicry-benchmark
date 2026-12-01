@@ -84,6 +84,9 @@ RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = (
     "ls_recurrent_viral_robustness_dashboard.png"
 )
 DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_sample_burden.png"
+DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = (
+    "deng_beta_atlas_cohort_burden.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2274,6 +2277,105 @@ def plot_deng_beta_atlas_sample_burden(
     return figure
 
 
+def plot_deng_beta_atlas_cohort_burden(
+    annotated_burden: pd.DataFrame,
+    metric: str = "viral_neighbor_ls_beta_rows_per_million",
+) -> Figure:
+    """Plot exact LS-viral beta burden by Deng/Vilar cohort status."""
+    if annotated_burden.empty:
+        raise ValueError("Cannot plot an empty Deng beta-atlas cohort table.")
+
+    plot_df = annotated_burden.copy()
+    plot_df["cohort_status"] = plot_df["cohort_status"].astype(str)
+    plot_df["input_material"] = plot_df["input_material"].astype(str)
+    plot_df[metric] = pd.to_numeric(plot_df[metric], errors="coerce").fillna(0)
+    plot_df = plot_df.loc[
+        plot_df["cohort_status"].ne("") & plot_df["input_material"].ne("")
+    ]
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng samples without cohort metadata.")
+
+    statuses = ["Control", "Previvor", "Survivor"]
+    materials = ["Blood", "PBMCs"]
+    colors = {"Blood": "#2c7fb8", "PBMCs": "#238b45"}
+    offsets = {"Blood": -0.16, "PBMCs": 0.16}
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    figure, axis = plt.subplots(figsize=(7.1, 4.6), layout="constrained")
+    for status_index, status in enumerate(statuses):
+        for material in materials:
+            values = (
+                plot_df.loc[
+                    plot_df["cohort_status"].eq(status)
+                    & plot_df["input_material"].eq(material),
+                    metric,
+                ]
+                .sort_values()
+                .tolist()
+            )
+            if not values:
+                continue
+            center = status_index + offsets[material]
+            count = len(values)
+            jitter = [
+                center + (index - (count - 1) / 2) * min(0.018, 0.24 / count)
+                for index in range(count)
+            ]
+            axis.scatter(
+                jitter,
+                values,
+                color=colors[material],
+                s=24,
+                alpha=0.76,
+                edgecolor="white",
+                linewidth=0.4,
+            )
+            median = pd.Series(values).median()
+            axis.plot(
+                [center - 0.1, center + 0.1],
+                [median, median],
+                color="#252525",
+                linewidth=1.5,
+            )
+
+    axis.set_xticks(range(len(statuses)), labels=statuses)
+    axis.set_xlim(-0.55, len(statuses) - 0.45)
+    axis.set_ylabel("Exact viral-neighbor LS beta matches per million")
+    axis.set_title(
+        "Exact LS-viral beta burden by Deng/Vilar cohort status",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        handles=[
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                linestyle="",
+                markerfacecolor=colors[material],
+                markeredgecolor="white",
+                label=material,
+            )
+            for material in materials
+        ],
+        loc="upper right",
+        frameon=False,
+        fontsize=8,
+    )
+
+    for spine in ("top", "right"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -2423,6 +2525,17 @@ def save_deng_beta_atlas_sample_burden_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar beta-atlas sample-burden figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_beta_atlas_cohort_burden_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar beta-atlas cohort-burden figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

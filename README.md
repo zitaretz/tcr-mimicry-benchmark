@@ -119,6 +119,17 @@ python scripts/build_deng_beta_atlas_score.py
 This streams the normalized 35M-row beta table in chunks and writes a compact
 per-sample burden TSV and PNG under `results/`.
 
+Fetch the Deng/Vilar Supplementary Data 12 metadata and attach true cohort
+status and PBMC/whole-blood material labels to the exact beta-burden rows:
+
+```bash
+python scripts/fetch_deng_sample_metadata.py
+python scripts/build_deng_beta_atlas_cohort_report.py
+```
+
+These write normalized metadata under `data/processed/` and cohort-level beta
+burden tables and plots under `results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

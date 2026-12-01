@@ -45,6 +45,43 @@ DENG_SAMPLE_COLUMNS = (
     "uncompressed_size_bytes",
 )
 
+DENG_SAMPLE_METADATA_URL = (
+    "https://static-content.springer.com/esm/"
+    "art%3A10.1038%2Fs41467-026-71243-z/MediaObjects/"
+    "41467_2026_71243_MOESM14_ESM.xlsx"
+)
+
+DENG_SAMPLE_METADATA_SHEET = "Supplementary Data 12"
+
+DENG_SAMPLE_METADATA_COLUMNS = (
+    "sample_id",
+    "sample_prefix",
+    "input_material",
+    "institution",
+    "age",
+    "cohort_status",
+    "mmrd_cancer_type",
+    "gender",
+    "race",
+    "mmr_gene",
+    "dna_mutation",
+    "vital_status",
+    "hla_a_1",
+    "hla_a_2",
+    "hla_b_1",
+    "hla_b_2",
+    "hla_c_1",
+    "hla_c_2",
+    "hla_dqa1_1",
+    "hla_dqa1_2",
+    "hla_dqb1_1",
+    "hla_dqb1_2",
+    "hla_dpa1_1",
+    "hla_dpa1_2",
+    "hla_dpb1_1",
+    "hla_dpb1_2",
+)
+
 DENG_TCR_BETA_COLUMNS = (
     "sample_id",
     "cdr3b",
@@ -99,6 +136,27 @@ DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS = (
     "vdjdb_viral_beta_templates",
     "vdjdb_viral_beta_rows_per_million",
     "vdjdb_viral_beta_template_fraction",
+)
+
+DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS = (
+    *DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
+    *DENG_SAMPLE_METADATA_COLUMNS[2:],
+)
+
+DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS = (
+    "cohort_status",
+    "input_material",
+    "sample_count",
+    "recurrent_ls_positive_samples",
+    "viral_neighbor_ls_positive_samples",
+    "exact_viral_reuse_ls_positive_samples",
+    "recurrent_ls_beta_rows",
+    "viral_neighbor_ls_beta_rows",
+    "exact_viral_reuse_ls_beta_rows",
+    "recurrent_ls_beta_rows_per_million_median",
+    "viral_neighbor_ls_beta_rows_per_million_median",
+    "exact_viral_reuse_ls_beta_rows_per_million_median",
+    "vdjdb_viral_beta_rows_per_million_median",
 )
 
 IMMUNOSEQ_USECOLS = (
@@ -198,6 +256,51 @@ def build_sample_inventory(archive_files: pd.DataFrame) -> pd.DataFrame:
 
     return (
         archive_files.loc[:, DENG_SAMPLE_COLUMNS]
+        .sort_values(["sample_prefix", "sample_id"])
+        .reset_index(drop=True)
+    )
+
+
+def read_deng_sample_metadata_workbook(workbook_path: Path) -> pd.DataFrame:
+    """Read the Deng/Vilar Supplementary Data 12 sample workbook."""
+    return pd.read_excel(
+        workbook_path,
+        sheet_name=DENG_SAMPLE_METADATA_SHEET,
+        header=2,
+    )
+
+
+def normalize_deng_sample_metadata(table: pd.DataFrame) -> pd.DataFrame:
+    """Normalize Deng/Vilar PBMC and whole-blood sample metadata."""
+    if table.empty:
+        return pd.DataFrame(columns=DENG_SAMPLE_METADATA_COLUMNS)
+
+    data = table.rename(columns=_DENG_SAMPLE_METADATA_COLUMN_MAP)
+    normalized = pd.DataFrame(index=data.index)
+    for column in DENG_SAMPLE_METADATA_COLUMNS:
+        if column == "sample_prefix":
+            continue
+        normalized[column] = data.get(column, "")
+
+    for column in normalized.columns:
+        if column != "age":
+            normalized[column] = normalized[column].map(_text)
+
+    normalized = normalized.loc[normalized["sample_id"].ne("")]
+    normalized["sample_prefix"] = normalized["sample_id"].str.extract(
+        r"^([A-Z]+)_",
+        expand=False,
+    ).fillna("")
+    normalized["cohort_status"] = normalized["cohort_status"].str.strip()
+    normalized["input_material"] = normalized["input_material"].str.strip()
+    normalized["age"] = pd.to_numeric(
+        normalized["age"],
+        errors="coerce",
+    ).astype("Int64")
+
+    return (
+        normalized.loc[:, DENG_SAMPLE_METADATA_COLUMNS]
+        .drop_duplicates("sample_id")
         .sort_values(["sample_prefix", "sample_id"])
         .reset_index(drop=True)
     )
@@ -380,6 +483,116 @@ def build_deng_beta_atlas_sample_burden(
     )
 
 
+def annotate_deng_beta_atlas_sample_burden(
+    burden: pd.DataFrame,
+    metadata: pd.DataFrame,
+) -> pd.DataFrame:
+    """Attach true Deng/Vilar cohort metadata to exact beta-burden rows."""
+    if burden.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS)
+
+    metadata = metadata.loc[:, DENG_SAMPLE_METADATA_COLUMNS].drop_duplicates(
+        "sample_id"
+    )
+    annotated = burden.merge(
+        metadata.drop(columns="sample_prefix"),
+        on="sample_id",
+        how="left",
+        validate="one_to_one",
+    )
+
+    for column in DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS:
+        if column not in annotated:
+            annotated[column] = ""
+        if column != "age":
+            annotated[column] = annotated[column].fillna("")
+
+    annotated["age"] = pd.to_numeric(
+        annotated["age"],
+        errors="coerce",
+    ).astype("Int64")
+
+    return annotated.loc[:, DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS]
+
+
+def build_deng_beta_atlas_cohort_summary(
+    annotated_burden: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Deng/Vilar LS beta-burden rows by true cohort and material."""
+    if annotated_burden.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS)
+
+    data = annotated_burden.copy()
+    data["cohort_status"] = data["cohort_status"].map(_text)
+    data["input_material"] = data["input_material"].map(_text)
+    data = data.loc[
+        data["cohort_status"].ne("") & data["input_material"].ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS)
+
+    for column in (
+        "recurrent_ls_beta_rows",
+        "viral_neighbor_ls_beta_rows",
+        "exact_viral_reuse_ls_beta_rows",
+        "recurrent_ls_beta_rows_per_million",
+        "viral_neighbor_ls_beta_rows_per_million",
+        "exact_viral_reuse_ls_beta_rows_per_million",
+        "vdjdb_viral_beta_rows_per_million",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    grouped = data.groupby(["cohort_status", "input_material"], sort=True)
+    summary = grouped.agg(
+        sample_count=("sample_id", "nunique"),
+        recurrent_ls_positive_samples=(
+            "recurrent_ls_beta_rows",
+            _positive_count,
+        ),
+        viral_neighbor_ls_positive_samples=(
+            "viral_neighbor_ls_beta_rows",
+            _positive_count,
+        ),
+        exact_viral_reuse_ls_positive_samples=(
+            "exact_viral_reuse_ls_beta_rows",
+            _positive_count,
+        ),
+        recurrent_ls_beta_rows=("recurrent_ls_beta_rows", "sum"),
+        viral_neighbor_ls_beta_rows=("viral_neighbor_ls_beta_rows", "sum"),
+        exact_viral_reuse_ls_beta_rows=(
+            "exact_viral_reuse_ls_beta_rows",
+            "sum",
+        ),
+        recurrent_ls_beta_rows_per_million_median=(
+            "recurrent_ls_beta_rows_per_million",
+            "median",
+        ),
+        viral_neighbor_ls_beta_rows_per_million_median=(
+            "viral_neighbor_ls_beta_rows_per_million",
+            "median",
+        ),
+        exact_viral_reuse_ls_beta_rows_per_million_median=(
+            "exact_viral_reuse_ls_beta_rows_per_million",
+            "median",
+        ),
+        vdjdb_viral_beta_rows_per_million_median=(
+            "vdjdb_viral_beta_rows_per_million",
+            "median",
+        ),
+    )
+
+    return (
+        summary.reset_index()
+        .assign(
+            _status_order=lambda df: df["cohort_status"].map(_DENG_STATUS_ORDER),
+            _material_order=lambda df: df["input_material"].map(_DENG_MATERIAL_ORDER),
+        )
+        .sort_values(["_status_order", "_material_order", "cohort_status"])
+        .loc[:, DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -431,6 +644,45 @@ def normalize_adaptive_tcr_gene(value: str) -> str:
     normalized = normalize_tcr_gene(value)
     return re.sub(r"(?<=\D)0+(?=\d)", "", normalized)
 
+
+_DENG_SAMPLE_METADATA_COLUMN_MAP = {
+    "Sample ID": "sample_id",
+    "Input material": "input_material",
+    "Institution": "institution",
+    "Age": "age",
+    "Status MMRd Cancer": "cohort_status",
+    "MMRd Cancer type": "mmrd_cancer_type",
+    "Gender": "gender",
+    "Race": "race",
+    "MMRgene": "mmr_gene",
+    "DNA Mutation": "dna_mutation",
+    "Vital Status (Alive/Deceased)": "vital_status",
+    "HLA-A* Allele 1": "hla_a_1",
+    "HLA-A* Allele 2": "hla_a_2",
+    "HLA-B* Allele 1": "hla_b_1",
+    "HLA-B* Allele 2": "hla_b_2",
+    "HLA-C* Allele 1": "hla_c_1",
+    "HLA-C* Allele 2": "hla_c_2",
+    "HLA-DQA1* Allele 1": "hla_dqa1_1",
+    "HLA-DQA1* Allele 2": "hla_dqa1_2",
+    "HLA-DQB1* Allele 1": "hla_dqb1_1",
+    "HLA-DQB1* Allele 2": "hla_dqb1_2",
+    "HLA-DPA1* Allele 1": "hla_dpa1_1",
+    "HLA-DPA1* Allele 2": "hla_dpa1_2",
+    "HLA-DPB1* Allele 1": "hla_dpb1_1",
+    "HLA-DPB1* Allele 2": "hla_dpb1_2",
+}
+
+_DENG_STATUS_ORDER = {
+    "Control": 0,
+    "Previvor": 1,
+    "Survivor": 2,
+}
+
+_DENG_MATERIAL_ORDER = {
+    "Blood": 0,
+    "PBMCs": 1,
+}
 
 _DENG_BETA_ATLAS_COUNT_COLUMNS = (
     "productive_beta_rows",
@@ -659,6 +911,10 @@ def _normalize_beta_keys(table: pd.DataFrame) -> None:
     table["cdr3b"] = table["cdr3b"].map(_text).map(normalize_cdr3)
     table["trbv"] = table["trbv"].map(_text).map(normalize_adaptive_tcr_gene)
     table["trbj"] = table["trbj"].map(_text).map(normalize_adaptive_tcr_gene)
+
+
+def _positive_count(values: pd.Series) -> int:
+    return int(pd.to_numeric(values, errors="coerce").fillna(0).gt(0).sum())
 
 
 def _valid_md5(path: Path, expected: str) -> bool:

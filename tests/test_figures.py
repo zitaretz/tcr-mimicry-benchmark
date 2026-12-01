@@ -5,6 +5,7 @@ import pandas as pd
 from tcrmimicry.figures import (
     CANDIDATE_FIGURE_OUTPUTS,
     CLINICAL_FIGURE_OUTPUTS,
+    DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
@@ -18,6 +19,7 @@ from tcrmimicry.figures import (
     build_report_figures,
     plot_clinical_signal_dashboard,
     plot_clinical_source_enrichment,
+    plot_deng_beta_atlas_cohort_burden,
     plot_deng_beta_atlas_sample_burden,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -35,6 +37,7 @@ from tcrmimicry.figures import (
     save_clinical_figures,
     save_clinical_signal_dashboard_figure,
     save_clinical_source_enrichment_figure,
+    save_deng_beta_atlas_cohort_burden_figure,
     save_deng_beta_atlas_sample_burden_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -410,6 +413,21 @@ def test_plot_deng_beta_atlas_sample_burden_writes_png(tmp_path: Path) -> None:
     out = save_deng_beta_atlas_sample_burden_figure(
         figure,
         tmp_path / DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_beta_atlas_cohort_burden_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_beta_atlas_cohort_burden(
+        _deng_beta_atlas_sample_cohort_burden()
+    )
+
+    out = save_deng_beta_atlas_cohort_burden_figure(
+        figure,
+        tmp_path / DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -800,6 +818,13 @@ def _deng_beta_atlas_sample_burden() -> pd.DataFrame:
             "vdjdb_viral_beta_template_fraction": [0.000917, 0.001, 0.000915],
         }
     )
+
+
+def _deng_beta_atlas_sample_cohort_burden() -> pd.DataFrame:
+    burden = _deng_beta_atlas_sample_burden()
+    burden["input_material"] = ["Blood", "PBMCs", "Blood"]
+    burden["cohort_status"] = ["Previvor", "Survivor", "Control"]
+    return burden
 
 
 def _literature_pair_scores() -> pd.DataFrame:
