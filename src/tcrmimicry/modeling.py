@@ -267,6 +267,21 @@ BOLTZ_RUN_SUMMARY_COLUMNS = (
     "pae_npz",
 )
 
+DENG_PRIORITY_BOLTZ_RUN_SUMMARY_PREFIX_COLUMNS = (
+    "structure_priority_rank",
+    "priority_tier",
+    "structure_priority_score",
+    "priority_reason",
+    "sample_count",
+    "hla_compatible_match_rows",
+    "beta_group_id",
+)
+
+DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS = (
+    *DENG_PRIORITY_BOLTZ_RUN_SUMMARY_PREFIX_COLUMNS,
+    *BOLTZ_RUN_SUMMARY_COLUMNS,
+)
+
 BOLTZ_DECOY_RUN_SUMMARY_PREFIX_COLUMNS = (
     "submit_rank",
     "decoy_rank",
@@ -1077,6 +1092,38 @@ def build_boltz_run_summary(
         .assign(_context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER))
         .sort_values(["selection_rank", "_context_order"])
         .drop(columns="_context_order")
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_priority_boltz_run_summary(
+    deng_priority_batch: pd.DataFrame,
+    experiments_dir: Path,
+) -> pd.DataFrame:
+    """Summarize Deng-prioritized Boltz runs with cohort support metadata."""
+    if deng_priority_batch.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS)
+
+    rows = []
+    for row in deng_priority_batch.to_dict("records"):
+        rows.append(
+            {
+                **{
+                    column: row[column]
+                    for column in DENG_PRIORITY_BOLTZ_RUN_SUMMARY_PREFIX_COLUMNS
+                },
+                **_boltz_run_summary_row(row, Path(experiments_dir)),
+            }
+        )
+
+    return (
+        pd.DataFrame(rows, columns=DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS)
+        .assign(
+            _selection_rank=lambda df: pd.to_numeric(df["selection_rank"]),
+            _context_order=lambda df: df["target_context"].map(MODEL_CONTEXT_ORDER),
+        )
+        .sort_values(["_selection_rank", "_context_order"])
+        .drop(columns=["_selection_rank", "_context_order"])
         .reset_index(drop=True)
     )
 

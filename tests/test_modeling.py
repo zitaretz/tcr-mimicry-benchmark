@@ -12,6 +12,7 @@ from tcrmimicry.modeling import (
     BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
     DENG_PRIORITY_BOLTZ_BATCH_COLUMNS,
+    DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
     STRUCTURE_MODEL_PLAN_COLUMNS,
     STRUCTURE_READINESS_COLUMNS,
@@ -31,6 +32,7 @@ from tcrmimicry.modeling import (
     build_boltz_run_summary,
     build_boltz_structure_batch,
     build_deng_priority_boltz_batch,
+    build_deng_priority_boltz_run_summary,
     build_structure_model_inputs,
     build_structure_model_plan,
     build_structure_readiness,
@@ -634,48 +636,9 @@ def test_build_boltz_structure_batch_selects_first_batch_rows() -> None:
 
 
 def test_build_deng_priority_boltz_batch_selects_ready_unmodeled_pairs() -> None:
-    priority = pd.DataFrame(
-        {
-            "candidate_id": ["candidate:clean", "candidate:cmv", "candidate:old"],
-            "structure_priority_rank": [1, 2, 3],
-            "priority_tier": [
-                "ready_non_cmv",
-                "ready_public_cmv",
-                "already_modeled",
-            ],
-            "ready_for_new_boltz": [True, True, False],
-            "structure_priority_score": [10.0, 7.0, 4.0],
-            "priority_reason": ["clean", "cmv", "old"],
-            "sample_count": [3, 2, 1],
-            "hla_compatible_match_rows": [5, 4, 2],
-            "beta_group_id": ["group-a", "group-b", "group-c"],
-        }
-    )
-    ready = pd.DataFrame(
-        {
-            "candidate_id": [
-                "candidate:clean",
-                "candidate:clean",
-                "candidate:cmv",
-                "candidate:cmv",
-                "candidate:old",
-                "candidate:old",
-            ],
-            "model_input_id": [
-                "clean_ls",
-                "clean_viral",
-                "cmv_ls",
-                "cmv_viral",
-                "old_ls",
-                "old_viral",
-            ],
-            "target_context": ["ls", "viral", "ls", "viral", "ls", "viral"],
-        }
-    )
-
     batch = build_deng_priority_boltz_batch(
-        priority,
-        ready,
+        _deng_priority_queue(),
+        _deng_priority_ready_model_inputs(),
         _deng_priority_model_inputs(),
         max_non_cmv=1,
         max_public_cmv=1,
@@ -702,6 +665,47 @@ def test_build_deng_priority_boltz_batch_selects_ready_unmodeled_pairs() -> None
         "boltz_deng_priority/cmv_ls.json",
         "boltz_deng_priority/cmv_viral.json",
     ]
+
+
+def test_build_deng_priority_boltz_run_summary_keeps_priority_metadata(
+    tmp_path: Path,
+) -> None:
+    batch = build_deng_priority_boltz_batch(
+        _deng_priority_queue(),
+        _deng_priority_ready_model_inputs(),
+        _deng_priority_model_inputs(),
+        max_non_cmv=1,
+        max_public_cmv=1,
+    )
+    _write_boltz_run(tmp_path, batch.iloc[0]["boltz_run_name"])
+
+    summary = build_deng_priority_boltz_run_summary(batch, tmp_path)
+
+    assert list(summary.columns) == list(DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS)
+    assert summary["model_input_id"].tolist() == [
+        "clean_ls",
+        "clean_viral",
+        "cmv_ls",
+        "cmv_viral",
+    ]
+    assert summary["structure_priority_rank"].tolist() == [1, 1, 2, 2]
+    assert summary["priority_tier"].tolist() == [
+        "ready_non_cmv",
+        "ready_non_cmv",
+        "ready_public_cmv",
+        "ready_public_cmv",
+    ]
+
+    completed = summary.iloc[0]
+    assert completed["priority_reason"] == "clean"
+    assert completed["sample_count"] == 3
+    assert completed["hla_compatible_match_rows"] == 5
+    assert completed["beta_group_id"] == "group-a"
+    assert completed["download_status"] == "downloaded"
+    assert completed["iptm"] == 0.94
+
+    missing = summary.iloc[1]
+    assert missing["download_status"] == "missing_run_dir"
 
 
 def test_build_boltz_cross_dock_batch_swaps_tcrs_and_pmhcs() -> None:
@@ -858,6 +862,15 @@ def test_build_deng_priority_boltz_batch_rejects_invalid_limits() -> None:
             pd.DataFrame(),
             max_public_cmv=-1,
         )
+
+
+def test_build_deng_priority_boltz_run_summary_returns_empty_schema_without_rows(
+    tmp_path: Path,
+) -> None:
+    summary = build_deng_priority_boltz_run_summary(pd.DataFrame(), tmp_path)
+
+    assert summary.empty
+    assert list(summary.columns) == list(DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS)
 
 
 def test_build_boltz_run_summary_reads_downloaded_metrics(tmp_path: Path) -> None:
@@ -1277,6 +1290,50 @@ def _top_ready_model_input(
         "selection_rank": selection_rank,
         "batch_name": batch_name,
     }
+
+
+def _deng_priority_queue() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "candidate_id": ["candidate:clean", "candidate:cmv", "candidate:old"],
+            "structure_priority_rank": [1, 2, 3],
+            "priority_tier": [
+                "ready_non_cmv",
+                "ready_public_cmv",
+                "already_modeled",
+            ],
+            "ready_for_new_boltz": [True, True, False],
+            "structure_priority_score": [10.0, 7.0, 4.0],
+            "priority_reason": ["clean", "cmv", "old"],
+            "sample_count": [3, 2, 1],
+            "hla_compatible_match_rows": [5, 4, 2],
+            "beta_group_id": ["group-a", "group-b", "group-c"],
+        }
+    )
+
+
+def _deng_priority_ready_model_inputs() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "candidate_id": [
+                "candidate:clean",
+                "candidate:clean",
+                "candidate:cmv",
+                "candidate:cmv",
+                "candidate:old",
+                "candidate:old",
+            ],
+            "model_input_id": [
+                "clean_ls",
+                "clean_viral",
+                "cmv_ls",
+                "cmv_viral",
+                "old_ls",
+                "old_viral",
+            ],
+            "target_context": ["ls", "viral", "ls", "viral", "ls", "viral"],
+        }
+    )
 
 
 def _deng_priority_model_inputs() -> pd.DataFrame:
