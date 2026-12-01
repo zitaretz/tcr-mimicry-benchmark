@@ -130,6 +130,17 @@ python scripts/build_deng_beta_atlas_cohort_report.py
 These write normalized metadata under `data/processed/` and cohort-level beta
 burden tables and plots under `results/`.
 
+To keep exact beta-chain reuse separate from antigen-presentation plausibility,
+rescore the Deng/Vilar beta rows against each donor's HLA-A and HLA-B calls:
+
+```bash
+python scripts/build_deng_hla_compatible_beta_burden.py
+```
+
+This writes HLA-compatible exact-match burdens, a compact table of matched LS
+epitopes with `donor_has_hla` flags, and a cohort-stratified PNG under
+`results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

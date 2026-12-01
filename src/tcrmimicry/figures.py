@@ -2280,6 +2280,8 @@ def plot_deng_beta_atlas_sample_burden(
 def plot_deng_beta_atlas_cohort_burden(
     annotated_burden: pd.DataFrame,
     metric: str = "viral_neighbor_ls_beta_rows_per_million",
+    ylabel: str = "Exact viral-neighbor LS beta matches per million",
+    title: str = "Exact LS-viral beta burden by Deng/Vilar cohort status",
 ) -> Figure:
     """Plot exact LS-viral beta burden by Deng/Vilar cohort status."""
     if annotated_burden.empty:
@@ -2344,12 +2346,8 @@ def plot_deng_beta_atlas_cohort_burden(
 
     axis.set_xticks(range(len(statuses)), labels=statuses)
     axis.set_xlim(-0.55, len(statuses) - 0.45)
-    axis.set_ylabel("Exact viral-neighbor LS beta matches per million")
-    axis.set_title(
-        "Exact LS-viral beta burden by Deng/Vilar cohort status",
-        pad=12,
-        weight="bold",
-    )
+    axis.set_ylabel(ylabel)
+    axis.set_title(title, pad=12, weight="bold")
     axis.grid(axis="y", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
     axis.legend(
