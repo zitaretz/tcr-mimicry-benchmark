@@ -115,6 +115,34 @@ BOLTZ_STRUCTURE_BATCH_COLUMNS = (
     "multichain_fasta",
 )
 
+DENG_PRIORITY_BOLTZ_BATCH_COLUMNS = (
+    "selection_rank",
+    "structure_priority_rank",
+    "priority_tier",
+    "structure_priority_score",
+    "priority_reason",
+    "sample_count",
+    "hla_compatible_match_rows",
+    "beta_group_id",
+    "batch_name",
+    "model_input_id",
+    "model_id",
+    "candidate_id",
+    "target_context",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "target_label",
+    "peptide",
+    "hla",
+    "boltz_run_name",
+    "boltz_json",
+    "alphafold3_json",
+    "multichain_fasta",
+)
+
 BOLTZ_CROSS_DOCK_BATCH_COLUMNS = (
     "selection_rank",
     "batch_name",
@@ -753,6 +781,70 @@ def build_boltz_structure_batch(
     )
 
 
+def build_deng_priority_boltz_batch(
+    priority_queue: pd.DataFrame,
+    ready_model_inputs: pd.DataFrame,
+    structure_model_inputs: pd.DataFrame,
+    max_non_cmv: int = 1,
+    max_public_cmv: int = 2,
+    batch_name: str = "deng_priority_boltz",
+    boltz_json_dir: str = "boltz_deng_priority",
+) -> pd.DataFrame:
+    """Build native Boltz rows for the top Deng-supported unmodeled pairs."""
+    if max_non_cmv < 0:
+        raise ValueError("max_non_cmv must be non-negative.")
+    if max_public_cmv < 0:
+        raise ValueError("max_public_cmv must be non-negative.")
+    if priority_queue.empty or ready_model_inputs.empty or structure_model_inputs.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_BATCH_COLUMNS)
+
+    selected_pairs = _select_deng_priority_pairs(
+        priority_queue,
+        max_non_cmv=max_non_cmv,
+        max_public_cmv=max_public_cmv,
+    )
+    if selected_pairs.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_BATCH_COLUMNS)
+
+    ready_inputs = _select_deng_priority_ready_model_inputs(
+        selected_pairs,
+        ready_model_inputs,
+        batch_name,
+    )
+    if ready_inputs.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_BATCH_COLUMNS)
+
+    batch = build_boltz_structure_batch(ready_inputs, structure_model_inputs)
+    if batch.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_BATCH_COLUMNS)
+
+    priority_columns = (
+        "candidate_id",
+        "structure_priority_rank",
+        "priority_tier",
+        "structure_priority_score",
+        "priority_reason",
+        "sample_count",
+        "hla_compatible_match_rows",
+        "beta_group_id",
+    )
+    return (
+        batch.assign(
+            boltz_json=lambda df: (
+                boltz_json_dir.rstrip("/") + "/" + df["model_input_id"] + ".json"
+            )
+        )
+        .merge(
+            selected_pairs.loc[:, priority_columns],
+            on="candidate_id",
+            how="left",
+            validate="many_to_one",
+        )
+        .loc[:, DENG_PRIORITY_BOLTZ_BATCH_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def build_boltz_cross_dock_batch(
     native_batch: pd.DataFrame,
     structure_model_inputs: pd.DataFrame,
@@ -908,6 +1000,62 @@ def build_boltz_decoy_submit_batch(
     return submit_batch.assign(
         submit_rank=range(1, len(submit_batch) + 1),
     ).loc[:, list(BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)]
+
+
+def _select_deng_priority_pairs(
+    priority_queue: pd.DataFrame,
+    max_non_cmv: int,
+    max_public_cmv: int,
+) -> pd.DataFrame:
+    ready = priority_queue.loc[priority_queue["ready_for_new_boltz"].map(_bool)].copy()
+    if ready.empty:
+        return ready
+
+    ready["structure_priority_rank"] = pd.to_numeric(
+        ready["structure_priority_rank"],
+        errors="coerce",
+    )
+    ready = ready.sort_values(["structure_priority_rank", "candidate_id"])
+    non_cmv = ready.loc[ready["priority_tier"].eq("ready_non_cmv")].head(max_non_cmv)
+    public_cmv = ready.loc[ready["priority_tier"].eq("ready_public_cmv")].head(
+        max_public_cmv
+    )
+    selected = pd.concat([non_cmv, public_cmv], ignore_index=True)
+    if selected.empty:
+        return selected
+
+    return selected.sort_values(
+        ["structure_priority_rank", "candidate_id"]
+    ).reset_index(drop=True)
+
+
+def _select_deng_priority_ready_model_inputs(
+    selected_pairs: pd.DataFrame,
+    ready_model_inputs: pd.DataFrame,
+    batch_name: str,
+) -> pd.DataFrame:
+    selected = selected_pairs.loc[:, ["candidate_id"]].assign(
+        selection_rank=lambda df: range(1, len(df) + 1),
+        batch_name=batch_name,
+    )
+    model_inputs = ready_model_inputs.merge(
+        selected,
+        on="candidate_id",
+        how="inner",
+        validate="many_to_one",
+    )
+    complete_candidates = set(
+        model_inputs.groupby("candidate_id")["target_context"]
+        .agg(lambda values: {"ls", "viral"}.issubset(set(values)))
+        .loc[lambda values: values]
+        .index
+    )
+    model_inputs = model_inputs.loc[
+        model_inputs["candidate_id"].isin(complete_candidates)
+        & model_inputs["target_context"].isin(["ls", "viral"])
+    ]
+
+    return model_inputs.loc[:, ["model_input_id", "selection_rank", "batch_name"]]
 
 
 def build_boltz_run_summary(

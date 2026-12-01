@@ -171,6 +171,17 @@ python scripts/build_deng_structure_priority_queue.py
 This writes `results/tables/deng_structure_priority_queue.tsv` and
 `results/figures/deng_structure_priority_queue.png`.
 
+Build ready Boltz JSON payloads for the top Deng-supported unmodeled native
+LS/viral structures:
+
+```bash
+python scripts/build_deng_boltz_append_batch.py
+```
+
+By default this writes `results/tables/deng_boltz_append_batch.tsv` and
+payloads under `results/model_inputs/ls_viral_tcr_pmhc/boltz_deng_priority/`
+for the top non-CMV pair and the top two public-CMV controls.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
