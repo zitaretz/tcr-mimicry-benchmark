@@ -109,6 +109,16 @@ python scripts/normalize_deng_tcr_beta.py
 These write one-row-per-sample and archive-member inventories, plus
 `data/processed/deng_tcr_beta.tsv` for downstream LS-viral beta-burden scoring.
 
+After broad recurrent viral-neighbor beta groups are built, score the 277
+Deng/Vilar blood samples against exact LS and public-viral CDR3-beta/V/J keys:
+
+```bash
+python scripts/build_deng_beta_atlas_score.py
+```
+
+This streams the normalized 35M-row beta table in chunks and writes a compact
+per-sample burden TSV and PNG under `results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

@@ -83,6 +83,7 @@ RECURRENT_VIRAL_SAMPLE_BURDEN_FIGURE_OUTPUT = (
 RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = (
     "ls_recurrent_viral_robustness_dashboard.png"
 )
+DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_sample_burden.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2175,6 +2176,104 @@ def plot_recurrent_viral_sample_burden(burden: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_deng_beta_atlas_sample_burden(
+    burden: pd.DataFrame,
+    max_samples: int = 40,
+) -> Figure:
+    """Plot Deng/Vilar blood samples with exact recurrent LS beta matches."""
+    if burden.empty:
+        raise ValueError("Cannot plot an empty Deng beta-atlas sample-burden table.")
+
+    plot_df = burden.copy()
+    for column in (
+        "recurrent_ls_beta_rows",
+        "viral_neighbor_ls_beta_rows",
+        "exact_viral_reuse_ls_beta_rows",
+        "recurrent_ls_beta_rows_per_million",
+        "viral_neighbor_ls_beta_rows_per_million",
+        "exact_viral_reuse_ls_beta_rows_per_million",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0)
+
+    plot_df = plot_df.sort_values(
+        [
+            "viral_neighbor_ls_beta_rows_per_million",
+            "recurrent_ls_beta_rows_per_million",
+            "sample_id",
+        ],
+        ascending=[False, False, True],
+    ).head(max_samples)
+
+    exact = plot_df["exact_viral_reuse_ls_beta_rows_per_million"]
+    viral = plot_df["viral_neighbor_ls_beta_rows_per_million"]
+    total = plot_df["recurrent_ls_beta_rows_per_million"]
+    near = viral.sub(exact).clip(lower=0)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(4.0, 0.22 * len(plot_df) + 1.6)
+    figure, axis = plt.subplots(figsize=(8.4, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+
+    axis.barh(
+        positions,
+        total,
+        color="#d9d9d9",
+        label="exact recurrent LS beta",
+        height=0.68,
+    )
+    axis.barh(
+        positions,
+        exact,
+        color="#238b45",
+        label="exact viral reuse subset",
+        height=0.68,
+    )
+    axis.barh(
+        positions,
+        near,
+        left=exact,
+        color="#2c7fb8",
+        label="near viral-neighbor subset",
+        height=0.68,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        x = float(row.recurrent_ls_beta_rows_per_million)
+        axis.text(
+            x + max(float(total.max()), 1.0) * 0.015,
+            index,
+            (
+                f"{int(row.viral_neighbor_ls_beta_rows)}/"
+                f"{int(row.recurrent_ls_beta_rows)}"
+            ),
+            va="center",
+            ha="left",
+            fontsize=7,
+        )
+
+    max_x = max(1.0, float(total.max())) * 1.22
+    axis.set_yticks(positions, labels=plot_df["sample_id"].astype(str))
+    axis.invert_yaxis()
+    axis.set_xlim(0, max_x)
+    axis.set_xlabel("Exact V/J/CDR3-beta matches per million productive beta rows")
+    axis.set_title(
+        "Deng/Vilar bulk blood matches to recurrent LS beta groups",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -2313,6 +2412,17 @@ def save_recurrent_viral_sample_burden_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the recurrent viral-neighbor sample-burden figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_beta_atlas_sample_burden_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar beta-atlas sample-burden figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
