@@ -87,6 +87,9 @@ DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_sample_burden.png
 DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = (
     "deng_beta_atlas_cohort_burden.png"
 )
+DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = (
+    "deng_beta_atlas_hla_epitope_summary.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2374,6 +2377,137 @@ def plot_deng_beta_atlas_cohort_burden(
     return figure
 
 
+def plot_deng_beta_atlas_hla_epitope_summary(
+    epitope_summary: pd.DataFrame,
+    cohort_epitope_summary: pd.DataFrame,
+    max_epitopes: int = 12,
+) -> Figure:
+    """Plot HLA-compatible Deng/Vilar beta hits by LS epitope and cohort."""
+    if epitope_summary.empty:
+        raise ValueError("Cannot plot an empty Deng HLA epitope summary.")
+
+    plot_df = epitope_summary.copy()
+    for column in ("hla_compatible_match_rows", "viral_neighbor_match_rows"):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0)
+    plot_df = (
+        plot_df.sort_values(
+            ["viral_neighbor_match_rows", "hla_compatible_match_rows", "epitope_id"],
+            ascending=[False, False, True],
+        )
+        .head(max_epitopes)
+        .reset_index(drop=True)
+    )
+    plot_df["epitope_label"] = plot_df["epitope_id"] + "\n" + plot_df["hla"]
+
+    cohort_df = cohort_epitope_summary.copy()
+    if cohort_df.empty:
+        cohort_df = pd.DataFrame(
+            columns=(
+                "epitope_id",
+                "hla",
+                "cohort_status",
+                "input_material",
+                "viral_neighbor_match_rows",
+            )
+        )
+    cohort_df["epitope_key"] = cohort_df["epitope_id"] + "|" + cohort_df["hla"]
+    cohort_df["viral_neighbor_match_rows"] = pd.to_numeric(
+        cohort_df["viral_neighbor_match_rows"],
+        errors="coerce",
+    ).fillna(0)
+    plot_df["epitope_key"] = plot_df["epitope_id"] + "|" + plot_df["hla"]
+
+    categories = (
+        ("Control", "Blood", "#9ecae1"),
+        ("Control", "PBMCs", "#3182bd"),
+        ("Previvor", "Blood", "#a1d99b"),
+        ("Previvor", "PBMCs", "#31a354"),
+        ("Survivor", "Blood", "#fdae6b"),
+        ("Survivor", "PBMCs", "#e6550d"),
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(4.0, 0.34 * len(plot_df) + 1.7)
+    figure, (axis_total, axis_cohort) = plt.subplots(
+        1,
+        2,
+        figsize=(10.2, figure_height),
+        layout="constrained",
+        sharey=True,
+        width_ratios=(0.95, 1.35),
+    )
+    positions = list(range(len(plot_df)))
+
+    axis_total.barh(
+        positions,
+        plot_df["hla_compatible_match_rows"],
+        color="#d9d9d9",
+        height=0.68,
+        label="all compatible",
+    )
+    axis_total.barh(
+        positions,
+        plot_df["viral_neighbor_match_rows"],
+        color="#238b45",
+        height=0.68,
+        label="viral-neighbor subset",
+    )
+    axis_total.set_yticks(positions, labels=plot_df["epitope_label"])
+    axis_total.invert_yaxis()
+    axis_total.set_xlabel("Exact match rows")
+    axis_total.set_title("All HLA-compatible hits", fontsize=10, weight="bold")
+    axis_total.legend(loc="lower right", frameon=False, fontsize=8)
+
+    left = [0.0] * len(plot_df)
+    for status, material, color in categories:
+        values = _cohort_epitope_values(cohort_df, plot_df, status, material)
+        axis_cohort.barh(
+            positions,
+            values,
+            left=left,
+            color=color,
+            height=0.68,
+            label=f"{status} {material}",
+        )
+        left = [old + value for old, value in zip(left, values)]
+
+    axis_cohort.set_xlabel("Viral-neighbor match rows")
+    axis_cohort.set_title("Cohort/material source", fontsize=10, weight="bold")
+    axis_cohort.legend(loc="lower right", frameon=False, fontsize=7, ncol=2)
+
+    for axis in (axis_total, axis_cohort):
+        axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        for spine in ("top", "right", "left"):
+            axis.spines[spine].set_visible(False)
+
+    figure.suptitle(
+        "HLA-compatible Deng/Vilar exact beta hits by LS epitope",
+        weight="bold",
+        y=1.02,
+    )
+    return figure
+
+
+def _cohort_epitope_values(
+    cohort_df: pd.DataFrame,
+    plot_df: pd.DataFrame,
+    status: str,
+    material: str,
+) -> list[float]:
+    subset = cohort_df.loc[
+        cohort_df["cohort_status"].eq(status)
+        & cohort_df["input_material"].eq(material)
+    ]
+    values = subset.groupby("epitope_key", sort=False)[
+        "viral_neighbor_match_rows"
+    ].sum()
+    return [float(values.get(key, 0.0)) for key in plot_df["epitope_key"]]
+
+
 def save_structure_decoy_clinical_figure(
     figure: Figure,
     out: Path,
@@ -2534,6 +2668,17 @@ def save_deng_beta_atlas_cohort_burden_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar beta-atlas cohort-burden figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_beta_atlas_hla_epitope_summary_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar HLA-compatible epitope-summary figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
