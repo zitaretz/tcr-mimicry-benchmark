@@ -159,6 +159,68 @@ DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS = (
     "vdjdb_viral_beta_rows_per_million_median",
 )
 
+DENG_BETA_ATLAS_HLA_MATCH_COLUMNS = (
+    "sample_id",
+    "input_material",
+    "cohort_status",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "templates",
+    "seq_reads",
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "donor_has_hla",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "hla_a_1",
+    "hla_a_2",
+    "hla_b_1",
+    "hla_b_2",
+)
+
+DENG_BETA_ATLAS_HLA_COMPATIBLE_COLUMNS = (
+    "hla_compatible_recurrent_ls_beta_rows",
+    "hla_compatible_recurrent_ls_beta_templates",
+    "hla_compatible_recurrent_ls_beta_groups",
+    "hla_compatible_recurrent_ls_epitopes",
+    "hla_compatible_recurrent_ls_beta_rows_per_million",
+    "hla_compatible_recurrent_ls_beta_template_fraction",
+    "hla_compatible_viral_neighbor_ls_beta_rows",
+    "hla_compatible_viral_neighbor_ls_beta_templates",
+    "hla_compatible_viral_neighbor_ls_beta_groups",
+    "hla_compatible_viral_neighbor_ls_epitopes",
+    "hla_compatible_viral_neighbor_ls_beta_rows_per_million",
+    "hla_compatible_viral_neighbor_ls_beta_template_fraction",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows",
+    "hla_compatible_exact_viral_reuse_ls_beta_templates",
+    "hla_compatible_exact_viral_reuse_ls_beta_groups",
+    "hla_compatible_exact_viral_reuse_ls_epitopes",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million",
+    "hla_compatible_exact_viral_reuse_ls_beta_template_fraction",
+)
+
+DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS = (
+    *DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS[:23],
+    *DENG_BETA_ATLAS_HLA_COMPATIBLE_COLUMNS,
+    *DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS[23:],
+    *DENG_SAMPLE_METADATA_COLUMNS[2:],
+)
+
+DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS = (
+    *DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS,
+    "hla_compatible_recurrent_ls_positive_samples",
+    "hla_compatible_viral_neighbor_ls_positive_samples",
+    "hla_compatible_exact_viral_reuse_ls_positive_samples",
+    "hla_compatible_recurrent_ls_beta_rows",
+    "hla_compatible_viral_neighbor_ls_beta_rows",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows",
+    "hla_compatible_recurrent_ls_beta_rows_per_million_median",
+    "hla_compatible_viral_neighbor_ls_beta_rows_per_million_median",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million_median",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -483,6 +545,112 @@ def build_deng_beta_atlas_sample_burden(
     )
 
 
+def build_deng_beta_atlas_hla_compatible_burden(
+    deng_betas: pd.DataFrame | Iterable[pd.DataFrame],
+    samples: pd.DataFrame,
+    metadata: pd.DataFrame,
+    beta_atlas: pd.DataFrame,
+    viral_beta_reference: pd.DataFrame | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Score Deng/Vilar beta rows against LS keys and donor HLA-A/B alleles."""
+    donor_hlas = _donor_class_i_hlas_by_sample(metadata)
+    match_metadata = _deng_hla_match_metadata(metadata)
+    chunks = [deng_betas] if isinstance(deng_betas, pd.DataFrame) else deng_betas
+    scored: pd.DataFrame | None = None
+    matches = []
+    count_columns = (
+        *_DENG_BETA_ATLAS_COUNT_COLUMNS,
+        *_DENG_BETA_ATLAS_HLA_COMPATIBLE_COUNT_COLUMNS,
+    )
+
+    for chunk in chunks:
+        if chunk.empty:
+            continue
+
+        normalized = _normalize_deng_beta_chunk(chunk)
+        atlas_matches = _match_deng_beta_atlas(normalized, beta_atlas)
+        _add_donor_hla_compatibility(atlas_matches, donor_hlas)
+
+        partial = _score_deng_beta_normalized_chunk(
+            normalized,
+            atlas_matches,
+            viral_beta_reference,
+        )
+        _add_atlas_match_counts(
+            partial,
+            atlas_matches.loc[atlas_matches["donor_has_hla"].map(_bool)],
+            "hla_compatible_recurrent_ls",
+        )
+        _add_atlas_match_counts(
+            partial,
+            atlas_matches.loc[
+                atlas_matches["donor_has_hla"].map(_bool)
+                & atlas_matches["has_viral_neighbor"].map(_bool)
+            ],
+            "hla_compatible_viral_neighbor_ls",
+        )
+        _add_atlas_match_counts(
+            partial,
+            atlas_matches.loc[
+                atlas_matches["donor_has_hla"].map(_bool)
+                & atlas_matches["has_exact_viral_cdr3b_reuse"].map(_bool)
+            ],
+            "hla_compatible_exact_viral_reuse_ls",
+        )
+
+        for column in _DENG_BETA_ATLAS_HLA_COMPATIBLE_COUNT_COLUMNS:
+            if column not in partial:
+                partial[column] = 0
+
+        if not atlas_matches.empty:
+            matches.append(_format_deng_hla_match_rows(atlas_matches, match_metadata))
+
+        if scored is None:
+            scored = partial.loc[:, ["sample_id", *count_columns]]
+        else:
+            scored = _combine_deng_beta_scores(
+                scored,
+                partial,
+                count_columns=count_columns,
+            )
+
+    if scored is None:
+        scored = pd.DataFrame(columns=("sample_id", *count_columns))
+
+    base = _sample_base(samples, scored)
+    burden = base.merge(scored, on="sample_id", how="left")
+    for column in count_columns:
+        burden[column] = pd.to_numeric(burden[column], errors="coerce").fillna(0)
+
+    _add_beta_atlas_sample_fractions(burden)
+    _add_hla_compatible_sample_fractions(burden)
+
+    for column in (
+        *_DENG_BETA_ATLAS_INTEGER_COLUMNS,
+        *_DENG_BETA_ATLAS_HLA_COMPATIBLE_COUNT_COLUMNS,
+    ):
+        burden[column] = burden[column].astype(int)
+
+    burden = _annotate_hla_compatible_burden(burden, metadata)
+
+    if matches:
+        match_table = pd.concat(matches, ignore_index=True)
+    else:
+        match_table = pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_MATCH_COLUMNS)
+
+    return (
+        burden.sort_values(["sample_prefix", "sample_id"])
+        .loc[:, DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS]
+        .reset_index(drop=True),
+        match_table.sort_values(
+            ["sample_id", "donor_has_hla", "hla", "epitope_id"],
+            ascending=[True, False, True, True],
+        )
+        .loc[:, DENG_BETA_ATLAS_HLA_MATCH_COLUMNS]
+        .reset_index(drop=True),
+    )
+
+
 def annotate_deng_beta_atlas_sample_burden(
     burden: pd.DataFrame,
     metadata: pd.DataFrame,
@@ -593,6 +761,116 @@ def build_deng_beta_atlas_cohort_summary(
     )
 
 
+def build_deng_beta_atlas_hla_compatible_cohort_summary(
+    annotated_burden: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Deng/Vilar HLA-compatible LS beta burden by cohort."""
+    if annotated_burden.empty:
+        return pd.DataFrame(
+            columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
+        )
+
+    data = annotated_burden.copy()
+    data["cohort_status"] = data["cohort_status"].map(_text)
+    data["input_material"] = data["input_material"].map(_text)
+    data = data.loc[
+        data["cohort_status"].ne("") & data["input_material"].ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(
+            columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
+        )
+
+    for column in _DENG_BETA_ATLAS_COHORT_NUMERIC_COLUMNS:
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    grouped = data.groupby(["cohort_status", "input_material"], sort=True)
+    summary = grouped.agg(
+        sample_count=("sample_id", "nunique"),
+        recurrent_ls_positive_samples=(
+            "recurrent_ls_beta_rows",
+            _positive_count,
+        ),
+        viral_neighbor_ls_positive_samples=(
+            "viral_neighbor_ls_beta_rows",
+            _positive_count,
+        ),
+        exact_viral_reuse_ls_positive_samples=(
+            "exact_viral_reuse_ls_beta_rows",
+            _positive_count,
+        ),
+        recurrent_ls_beta_rows=("recurrent_ls_beta_rows", "sum"),
+        viral_neighbor_ls_beta_rows=("viral_neighbor_ls_beta_rows", "sum"),
+        exact_viral_reuse_ls_beta_rows=(
+            "exact_viral_reuse_ls_beta_rows",
+            "sum",
+        ),
+        recurrent_ls_beta_rows_per_million_median=(
+            "recurrent_ls_beta_rows_per_million",
+            "median",
+        ),
+        viral_neighbor_ls_beta_rows_per_million_median=(
+            "viral_neighbor_ls_beta_rows_per_million",
+            "median",
+        ),
+        exact_viral_reuse_ls_beta_rows_per_million_median=(
+            "exact_viral_reuse_ls_beta_rows_per_million",
+            "median",
+        ),
+        vdjdb_viral_beta_rows_per_million_median=(
+            "vdjdb_viral_beta_rows_per_million",
+            "median",
+        ),
+        hla_compatible_recurrent_ls_positive_samples=(
+            "hla_compatible_recurrent_ls_beta_rows",
+            _positive_count,
+        ),
+        hla_compatible_viral_neighbor_ls_positive_samples=(
+            "hla_compatible_viral_neighbor_ls_beta_rows",
+            _positive_count,
+        ),
+        hla_compatible_exact_viral_reuse_ls_positive_samples=(
+            "hla_compatible_exact_viral_reuse_ls_beta_rows",
+            _positive_count,
+        ),
+        hla_compatible_recurrent_ls_beta_rows=(
+            "hla_compatible_recurrent_ls_beta_rows",
+            "sum",
+        ),
+        hla_compatible_viral_neighbor_ls_beta_rows=(
+            "hla_compatible_viral_neighbor_ls_beta_rows",
+            "sum",
+        ),
+        hla_compatible_exact_viral_reuse_ls_beta_rows=(
+            "hla_compatible_exact_viral_reuse_ls_beta_rows",
+            "sum",
+        ),
+        hla_compatible_recurrent_ls_beta_rows_per_million_median=(
+            "hla_compatible_recurrent_ls_beta_rows_per_million",
+            "median",
+        ),
+        hla_compatible_viral_neighbor_ls_beta_rows_per_million_median=(
+            "hla_compatible_viral_neighbor_ls_beta_rows_per_million",
+            "median",
+        ),
+        hla_compatible_exact_viral_reuse_ls_beta_rows_per_million_median=(
+            "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million",
+            "median",
+        ),
+    )
+
+    return (
+        summary.reset_index()
+        .assign(
+            _status_order=lambda df: df["cohort_status"].map(_DENG_STATUS_ORDER),
+            _material_order=lambda df: df["input_material"].map(_DENG_MATERIAL_ORDER),
+        )
+        .sort_values(["_status_order", "_material_order", "cohort_status"])
+        .loc[:, DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -644,6 +922,22 @@ def normalize_adaptive_tcr_gene(value: str) -> str:
     normalized = normalize_tcr_gene(value)
     return re.sub(r"(?<=\D)0+(?=\d)", "", normalized)
 
+
+def format_deng_hla_allele(value: object) -> str:
+    """Collapse Deng/Vilar HLA calls to two-field HLA allele names."""
+    text = _text(value).upper().replace("_", "-")
+    if not text:
+        return ""
+    match = _DENG_HLA_RE.match(text)
+    if not match:
+        return ""
+    locus, field1, field2 = match.groups()
+    return f"HLA-{locus}*{field1}:{field2}"
+
+
+_DENG_HLA_RE = re.compile(
+    r"^(?:HLA[-_])?([A-Z0-9]+)\*(\d{2}):(\d{2})(?::\d{2,3}[A-Z]?)?$"
+)
 
 _DENG_SAMPLE_METADATA_COLUMN_MAP = {
     "Sample ID": "sample_id",
@@ -724,12 +1018,55 @@ _DENG_BETA_ATLAS_INTEGER_COLUMNS = (
     "vdjdb_viral_beta_templates",
 )
 
+_DENG_BETA_ATLAS_HLA_COMPATIBLE_COUNT_COLUMNS = (
+    "hla_compatible_recurrent_ls_beta_rows",
+    "hla_compatible_recurrent_ls_beta_templates",
+    "hla_compatible_recurrent_ls_beta_groups",
+    "hla_compatible_recurrent_ls_epitopes",
+    "hla_compatible_viral_neighbor_ls_beta_rows",
+    "hla_compatible_viral_neighbor_ls_beta_templates",
+    "hla_compatible_viral_neighbor_ls_beta_groups",
+    "hla_compatible_viral_neighbor_ls_epitopes",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows",
+    "hla_compatible_exact_viral_reuse_ls_beta_templates",
+    "hla_compatible_exact_viral_reuse_ls_beta_groups",
+    "hla_compatible_exact_viral_reuse_ls_epitopes",
+)
+
+_DENG_BETA_ATLAS_COHORT_NUMERIC_COLUMNS = (
+    "recurrent_ls_beta_rows",
+    "viral_neighbor_ls_beta_rows",
+    "exact_viral_reuse_ls_beta_rows",
+    "recurrent_ls_beta_rows_per_million",
+    "viral_neighbor_ls_beta_rows_per_million",
+    "exact_viral_reuse_ls_beta_rows_per_million",
+    "vdjdb_viral_beta_rows_per_million",
+    "hla_compatible_recurrent_ls_beta_rows",
+    "hla_compatible_viral_neighbor_ls_beta_rows",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows",
+    "hla_compatible_recurrent_ls_beta_rows_per_million",
+    "hla_compatible_viral_neighbor_ls_beta_rows_per_million",
+    "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million",
+)
+
+_DENG_DONOR_CLASS_I_HLA_COLUMNS = ("hla_a_1", "hla_a_2", "hla_b_1", "hla_b_2")
+
 
 def _score_deng_beta_chunk(
     chunk: pd.DataFrame,
     beta_atlas: pd.DataFrame,
     viral_beta_reference: pd.DataFrame | None,
 ) -> pd.DataFrame:
+    normalized = _normalize_deng_beta_chunk(chunk)
+    atlas_matches = _match_deng_beta_atlas(normalized, beta_atlas)
+    return _score_deng_beta_normalized_chunk(
+        normalized,
+        atlas_matches,
+        viral_beta_reference,
+    )
+
+
+def _normalize_deng_beta_chunk(chunk: pd.DataFrame) -> pd.DataFrame:
     normalized = chunk.reset_index(drop=True).reset_index(names="_row_id").copy()
     normalized["sample_id"] = normalized["sample_id"].map(_text)
     _normalize_beta_keys(normalized)
@@ -738,7 +1075,25 @@ def _score_deng_beta_chunk(
             normalized[column],
             errors="coerce",
         ).fillna(0)
+    return normalized
 
+
+def _match_deng_beta_atlas(
+    normalized: pd.DataFrame,
+    beta_atlas: pd.DataFrame,
+) -> pd.DataFrame:
+    return normalized.merge(
+        beta_atlas,
+        on=list(DENG_BETA_MATCH_KEY_COLUMNS),
+        how="inner",
+    )
+
+
+def _score_deng_beta_normalized_chunk(
+    normalized: pd.DataFrame,
+    atlas_matches: pd.DataFrame,
+    viral_beta_reference: pd.DataFrame | None,
+) -> pd.DataFrame:
     scored = (
         normalized.groupby("sample_id", sort=True)
         .agg(
@@ -749,11 +1104,6 @@ def _score_deng_beta_chunk(
         .reset_index()
     )
 
-    atlas_matches = normalized.merge(
-        beta_atlas,
-        on=list(DENG_BETA_MATCH_KEY_COLUMNS),
-        how="inner",
-    )
     _add_atlas_match_counts(
         scored,
         atlas_matches,
@@ -787,12 +1137,15 @@ def _score_deng_beta_chunk(
     return scored.loc[:, ["sample_id", *_DENG_BETA_ATLAS_COUNT_COLUMNS]]
 
 
-def _combine_deng_beta_scores(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
+def _combine_deng_beta_scores(
+    left: pd.DataFrame,
+    right: pd.DataFrame,
+    count_columns: Iterable[str] = _DENG_BETA_ATLAS_COUNT_COLUMNS,
+) -> pd.DataFrame:
+    count_columns = list(count_columns)
     return (
         pd.concat([left, right], ignore_index=True)
-        .groupby("sample_id", sort=True, as_index=False)[
-            list(_DENG_BETA_ATLAS_COUNT_COLUMNS)
-        ]
+        .groupby("sample_id", sort=True, as_index=False)[count_columns]
         .sum()
         .reset_index(drop=True)
     )
@@ -838,6 +1191,181 @@ def _add_atlas_match_counts(
         "epitope_id",
         f"{prefix}_epitopes",
     )
+
+
+def _add_beta_atlas_sample_fractions(burden: pd.DataFrame) -> None:
+    _add_fraction(
+        burden,
+        "recurrent_ls_beta_rows",
+        "productive_beta_rows",
+        "recurrent_ls_beta_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        burden,
+        "recurrent_ls_beta_templates",
+        "productive_templates",
+        "recurrent_ls_beta_template_fraction",
+    )
+    _add_fraction(
+        burden,
+        "viral_neighbor_ls_beta_rows",
+        "productive_beta_rows",
+        "viral_neighbor_ls_beta_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        burden,
+        "viral_neighbor_ls_beta_templates",
+        "productive_templates",
+        "viral_neighbor_ls_beta_template_fraction",
+    )
+    _add_fraction(
+        burden,
+        "exact_viral_reuse_ls_beta_rows",
+        "productive_beta_rows",
+        "exact_viral_reuse_ls_beta_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        burden,
+        "exact_viral_reuse_ls_beta_templates",
+        "productive_templates",
+        "exact_viral_reuse_ls_beta_template_fraction",
+    )
+    _add_fraction(
+        burden,
+        "vdjdb_viral_beta_rows",
+        "productive_beta_rows",
+        "vdjdb_viral_beta_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        burden,
+        "vdjdb_viral_beta_templates",
+        "productive_templates",
+        "vdjdb_viral_beta_template_fraction",
+    )
+
+
+def _add_hla_compatible_sample_fractions(burden: pd.DataFrame) -> None:
+    for prefix in (
+        "hla_compatible_recurrent_ls",
+        "hla_compatible_viral_neighbor_ls",
+        "hla_compatible_exact_viral_reuse_ls",
+    ):
+        _add_fraction(
+            burden,
+            f"{prefix}_beta_rows",
+            "productive_beta_rows",
+            f"{prefix}_beta_rows_per_million",
+            scale=1_000_000.0,
+        )
+        _add_fraction(
+            burden,
+            f"{prefix}_beta_templates",
+            "productive_templates",
+            f"{prefix}_beta_template_fraction",
+        )
+
+
+def _add_donor_hla_compatibility(
+    matches: pd.DataFrame,
+    donor_hlas: dict[str, frozenset[str]],
+) -> None:
+    matches["donor_has_hla"] = [
+        format_deng_hla_allele(hla) in donor_hlas.get(sample_id, frozenset())
+        for sample_id, hla in zip(matches["sample_id"], matches["hla"])
+    ]
+
+
+def _donor_class_i_hlas_by_sample(
+    metadata: pd.DataFrame,
+) -> dict[str, frozenset[str]]:
+    if metadata.empty:
+        return {}
+
+    donor_hlas = {}
+    for row in metadata.loc[:, ("sample_id", *_DENG_DONOR_CLASS_I_HLA_COLUMNS)].to_dict(
+        "records"
+    ):
+        sample_id = _text(row["sample_id"])
+        alleles = {
+            format_deng_hla_allele(row[column])
+            for column in _DENG_DONOR_CLASS_I_HLA_COLUMNS
+        }
+        alleles.discard("")
+        donor_hlas[sample_id] = frozenset(alleles)
+
+    return donor_hlas
+
+
+def _deng_hla_match_metadata(metadata: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "sample_id",
+        "input_material",
+        "cohort_status",
+        *_DENG_DONOR_CLASS_I_HLA_COLUMNS,
+    )
+    if metadata.empty:
+        return pd.DataFrame(columns=columns)
+
+    return metadata.loc[:, columns].drop_duplicates("sample_id")
+
+
+def _format_deng_hla_match_rows(
+    matches: pd.DataFrame,
+    metadata: pd.DataFrame,
+) -> pd.DataFrame:
+    match_rows = matches.loc[
+        :,
+        (
+            "sample_id",
+            "cdr3b",
+            "trbv",
+            "trbj",
+            "templates",
+            "seq_reads",
+            "beta_group_id",
+            "epitope_id",
+            "hla",
+            "donor_has_hla",
+            "has_viral_neighbor",
+            "has_exact_viral_cdr3b_reuse",
+        ),
+    ].merge(metadata, on="sample_id", how="left")
+
+    for column in DENG_BETA_ATLAS_HLA_MATCH_COLUMNS:
+        if column not in match_rows:
+            match_rows[column] = False if column == "donor_has_hla" else ""
+
+    return match_rows.loc[:, DENG_BETA_ATLAS_HLA_MATCH_COLUMNS]
+
+
+def _annotate_hla_compatible_burden(
+    burden: pd.DataFrame,
+    metadata: pd.DataFrame,
+) -> pd.DataFrame:
+    annotated = burden.merge(
+        metadata.loc[:, DENG_SAMPLE_METADATA_COLUMNS]
+        .drop_duplicates("sample_id")
+        .drop(columns="sample_prefix"),
+        on="sample_id",
+        how="left",
+        validate="one_to_one",
+    )
+
+    for column in DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS:
+        if column not in annotated:
+            annotated[column] = ""
+        if column != "age":
+            annotated[column] = annotated[column].fillna("")
+
+    annotated["age"] = pd.to_numeric(
+        annotated["age"],
+        errors="coerce",
+    ).astype("Int64")
+    return annotated
 
 
 def _add_row_match_counts(

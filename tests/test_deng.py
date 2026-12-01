@@ -10,6 +10,9 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS,
     DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_COLUMNS,
+    DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS,
+    DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS,
+    DENG_BETA_ATLAS_HLA_MATCH_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
@@ -18,10 +21,13 @@ from tcrmimicry.deng import (
     build_archive_file_inventory,
     build_deng_beta_atlas,
     build_deng_beta_atlas_cohort_summary,
+    build_deng_beta_atlas_hla_compatible_burden,
+    build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_sample_burden,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
     build_zenodo_file_manifest,
+    format_deng_hla_allele,
     normalize_adaptive_tcr_gene,
     normalize_archive_member,
     normalize_deng_sample_metadata,
@@ -395,3 +401,152 @@ def test_build_deng_beta_atlas_cohort_summary_groups_status_and_material() -> No
     assert control["exact_viral_reuse_ls_positive_samples"] == 1
     assert control["viral_neighbor_ls_beta_rows"] == 2
     assert control["viral_neighbor_ls_beta_rows_per_million_median"] == 10.0
+
+
+def test_format_deng_hla_allele_collapses_to_two_fields() -> None:
+    assert format_deng_hla_allele("A*02:01:01") == "HLA-A*02:01"
+    assert format_deng_hla_allele("HLA-B*07:02") == "HLA-B*07:02"
+    assert format_deng_hla_allele("B*07:02:14") == "HLA-B*07:02"
+    assert format_deng_hla_allele("") == ""
+
+
+def test_build_deng_beta_atlas_hla_compatible_burden_filters_by_donor_hla() -> None:
+    deng_beta_rows = pd.DataFrame(
+        {
+            "sample_id": ["P_ABDL85", "P_ABDL85", "P_ABDL85", "S_ABDL121"],
+            "cdr3b": ["CASSA", "CASSB", "CASSX", "CASSV"],
+            "trbv": ["TCRBV05-05", "TCRBV07-02", "TCRBV09-01", "TCRBV06-04"],
+            "trbj": ["TCRBJ01-06", "TCRBJ02-07", "TCRBJ01-01", "TCRBJ02-01"],
+            "templates": [2, 3, 5, 7],
+            "seq_reads": [20, 30, 50, 70],
+        }
+    )
+    beta_atlas = build_deng_beta_atlas(
+        pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-b", "group-c"],
+                "epitope_id": ["RNF43-3", "TGFBR2-4", "MSH3"],
+                "hla": ["HLA-A*02:01", "HLA-B*07:02", "HLA-A*02:01"],
+                "cdr3b": ["CASSA", "CASSA", "CASSB"],
+                "trbv": ["TRBV5-5", "TRBV5-5", "TRBV7-2"],
+                "trbj": ["TRBJ1-6", "TRBJ1-6", "TRBJ2-7"],
+                "has_viral_neighbor": [True, False, False],
+                "has_exact_viral_cdr3b_reuse": [True, False, False],
+            }
+        )
+    )
+    viral_reference = build_deng_vdjdb_viral_beta_reference(
+        pd.DataFrame(
+            {
+                "cdr3b": ["CASSV"],
+                "trbv": ["TRBV6-4"],
+                "trbj": ["TRBJ2-1"],
+            }
+        )
+    )
+    metadata = pd.DataFrame(
+        {
+            **{column: ["", "", ""] for column in DENG_SAMPLE_METADATA_COLUMNS},
+            "sample_id": ["P_ABDL85", "S_ABDL121", "C_ABDL11"],
+            "sample_prefix": ["P", "S", "C"],
+            "input_material": ["Blood", "Blood", "Blood"],
+            "age": [40, 50, 60],
+            "cohort_status": ["Previvor", "Survivor", "Control"],
+            "hla_a_1": ["A*02:01:01", "A*01:01:01", "A*02:01:01"],
+            "hla_a_2": ["A*03:01:01", "A*03:01:01", "A*03:01:01"],
+            "hla_b_1": ["B*08:01:01", "B*07:02:01", "B*08:01:01"],
+            "hla_b_2": ["B*15:01:01", "B*15:01:01", "B*15:01:01"],
+        }
+    )
+
+    burden, matches = build_deng_beta_atlas_hla_compatible_burden(
+        deng_betas=[deng_beta_rows.iloc[:2], deng_beta_rows.iloc[2:]],
+        samples=pd.DataFrame(
+            {
+                "sample_id": ["P_ABDL85", "S_ABDL121", "C_ABDL11"],
+                "sample_prefix": ["P", "S", "C"],
+            }
+        ),
+        metadata=metadata,
+        beta_atlas=beta_atlas,
+        viral_beta_reference=viral_reference,
+    )
+
+    assert list(burden.columns) == list(DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS)
+    assert list(matches.columns) == list(DENG_BETA_ATLAS_HLA_MATCH_COLUMNS)
+
+    p_sample = burden.loc[burden["sample_id"].eq("P_ABDL85")].iloc[0]
+    assert p_sample["recurrent_ls_beta_rows"] == 2
+    assert p_sample["recurrent_ls_beta_groups"] == 3
+    assert p_sample["hla_compatible_recurrent_ls_beta_rows"] == 2
+    assert p_sample["hla_compatible_recurrent_ls_beta_groups"] == 2
+    assert p_sample["hla_compatible_viral_neighbor_ls_beta_rows"] == 1
+    assert p_sample["hla_compatible_exact_viral_reuse_ls_beta_groups"] == 1
+    assert p_sample["hla_compatible_recurrent_ls_beta_rows_per_million"] == (
+        666666.6666666666
+    )
+
+    s_sample = burden.loc[burden["sample_id"].eq("S_ABDL121")].iloc[0]
+    assert s_sample["vdjdb_viral_beta_rows"] == 1
+    assert s_sample["hla_compatible_recurrent_ls_beta_rows"] == 0
+
+    p_group_b = matches.loc[matches["beta_group_id"].eq("group-b")].iloc[0]
+    assert bool(p_group_b["donor_has_hla"]) is False
+
+
+def test_build_deng_beta_atlas_hla_compatible_cohort_summary_groups_status() -> None:
+    summary = build_deng_beta_atlas_hla_compatible_cohort_summary(
+        pd.DataFrame(
+            {
+                "sample_id": ["C1", "C2", "P1", "S1"],
+                "cohort_status": ["Control", "Control", "Previvor", "Survivor"],
+                "input_material": ["Blood", "Blood", "PBMCs", "Blood"],
+                "recurrent_ls_beta_rows": [0, 3, 5, 7],
+                "viral_neighbor_ls_beta_rows": [0, 2, 4, 6],
+                "exact_viral_reuse_ls_beta_rows": [0, 1, 0, 2],
+                "recurrent_ls_beta_rows_per_million": [0.0, 30.0, 50.0, 70.0],
+                "viral_neighbor_ls_beta_rows_per_million": [0.0, 20.0, 40.0, 60.0],
+                "exact_viral_reuse_ls_beta_rows_per_million": [
+                    0.0,
+                    10.0,
+                    0.0,
+                    20.0,
+                ],
+                "vdjdb_viral_beta_rows_per_million": [1000.0, 1200.0, 900.0, 800.0],
+                "hla_compatible_recurrent_ls_beta_rows": [0, 2, 0, 3],
+                "hla_compatible_viral_neighbor_ls_beta_rows": [0, 1, 0, 3],
+                "hla_compatible_exact_viral_reuse_ls_beta_rows": [0, 1, 0, 1],
+                "hla_compatible_recurrent_ls_beta_rows_per_million": [
+                    0.0,
+                    20.0,
+                    0.0,
+                    30.0,
+                ],
+                "hla_compatible_viral_neighbor_ls_beta_rows_per_million": [
+                    0.0,
+                    10.0,
+                    0.0,
+                    30.0,
+                ],
+                "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million": [
+                    0.0,
+                    10.0,
+                    0.0,
+                    10.0,
+                ],
+            }
+        )
+    )
+
+    assert list(summary.columns) == list(
+        DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
+    )
+
+    control = summary.loc[summary["cohort_status"].eq("Control")].iloc[0]
+    assert control["sample_count"] == 2
+    assert control["hla_compatible_viral_neighbor_ls_positive_samples"] == 1
+    assert control["hla_compatible_viral_neighbor_ls_beta_rows"] == 1
+    assert (
+        control["hla_compatible_viral_neighbor_ls_beta_rows_per_million_median"]
+        == 5.0
+    )
