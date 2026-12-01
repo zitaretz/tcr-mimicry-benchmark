@@ -90,6 +90,9 @@ DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = (
 DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = (
     "deng_beta_atlas_hla_epitope_summary.png"
 )
+DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = (
+    "deng_beta_atlas_hla_beta_group_summary.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2492,6 +2495,162 @@ def plot_deng_beta_atlas_hla_epitope_summary(
     return figure
 
 
+def plot_deng_beta_atlas_hla_beta_group_summary(
+    beta_group_summary: pd.DataFrame,
+    epitope_ids: tuple[str, ...] = ("RNF43-3", "TGFBR2-4"),
+    max_groups_per_epitope: int = 8,
+) -> Figure:
+    """Plot HLA-compatible Deng/Vilar exact hits for top LS beta groups."""
+    if beta_group_summary.empty:
+        raise ValueError("Cannot plot an empty Deng HLA beta-group summary.")
+
+    plot_df = beta_group_summary.copy()
+    for column in (
+        "hla_compatible_match_rows",
+        "viral_neighbor_match_rows",
+        "exact_viral_reuse_match_rows",
+        "boltz_succeeded_candidate_count",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0)
+
+    selected = plot_df.loc[plot_df["epitope_id"].isin(epitope_ids)].copy()
+    if selected.empty:
+        epitope_ids = tuple(
+            plot_df.groupby("epitope_id")["viral_neighbor_match_rows"]
+            .sum()
+            .sort_values(ascending=False)
+            .head(2)
+            .index
+        )
+        selected = plot_df.loc[plot_df["epitope_id"].isin(epitope_ids)].copy()
+
+    selected["_epitope_order"] = selected["epitope_id"].map(
+        {epitope_id: index for index, epitope_id in enumerate(epitope_ids)}
+    )
+    selected = (
+        selected.sort_values(
+            [
+                "_epitope_order",
+                "viral_neighbor_match_rows",
+                "hla_compatible_match_rows",
+                "sample_count",
+                "beta_group_id",
+            ],
+            ascending=[True, False, False, False, True],
+        )
+        .groupby("epitope_id", sort=False)
+        .head(max_groups_per_epitope)
+        .reset_index(drop=True)
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    figure_height = max(4.0, 0.34 * len(selected) + 1.8)
+    figure, axis = plt.subplots(figsize=(10.0, figure_height), layout="constrained")
+    positions = list(range(len(selected)))
+
+    axis.barh(
+        positions,
+        selected["hla_compatible_match_rows"],
+        color="#d9d9d9",
+        height=0.68,
+        label="all compatible",
+    )
+    axis.barh(
+        positions,
+        selected["viral_neighbor_match_rows"],
+        color="#238b45",
+        height=0.68,
+        label="viral-neighbor subset",
+    )
+    exact_reuse = selected["exact_viral_reuse_match_rows"].gt(0)
+    if exact_reuse.any():
+        axis.scatter(
+            selected.loc[exact_reuse, "exact_viral_reuse_match_rows"],
+            [positions[index] for index in selected.index[exact_reuse]],
+            color="#005a32",
+            edgecolor="white",
+            linewidth=0.8,
+            s=42,
+            zorder=3,
+            label="exact viral reuse rows",
+        )
+
+    modeled = selected["boltz_succeeded_candidate_count"].gt(0)
+    if modeled.any():
+        axis.scatter(
+            selected.loc[modeled, "hla_compatible_match_rows"],
+            [positions[index] for index in selected.index[modeled]],
+            marker="D",
+            color="#2c7fb8",
+            edgecolor="white",
+            linewidth=0.7,
+            s=38,
+            zorder=4,
+            label="Boltz-modeled candidate",
+        )
+
+    labels = [
+        f"{row.epitope_id}  {row.cdr3b}\n{row.trbv}/{row.trbj}"
+        for row in selected.itertuples()
+    ]
+    axis.set_yticks(positions, labels=labels)
+    axis.invert_yaxis()
+    axis.set_xlabel("HLA-compatible exact match rows")
+    axis.set_title(
+        "Top Deng/Vilar HLA-compatible exact beta groups",
+        weight="bold",
+        pad=12,
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    legend_handles = [
+        Patch(facecolor="#d9d9d9", label="all compatible"),
+        Patch(facecolor="#238b45", label="viral-neighbor subset"),
+    ]
+    if exact_reuse.any():
+        legend_handles.append(
+            Line2D(
+                [0],
+                [0],
+                marker="o",
+                color="none",
+                markerfacecolor="#005a32",
+                markeredgecolor="white",
+                markersize=6,
+                label="exact viral reuse rows",
+            )
+        )
+    if modeled.any():
+        legend_handles.append(
+            Line2D(
+                [0],
+                [0],
+                marker="D",
+                color="none",
+                markerfacecolor="#2c7fb8",
+                markeredgecolor="white",
+                markersize=6,
+                label="Boltz-modeled candidate",
+            )
+        )
+    axis.legend(
+        handles=legend_handles,
+        loc="lower right",
+        frameon=False,
+        fontsize=8,
+    )
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def _cohort_epitope_values(
     cohort_df: pd.DataFrame,
     plot_df: pd.DataFrame,
@@ -2679,6 +2838,17 @@ def save_deng_beta_atlas_hla_epitope_summary_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar HLA-compatible epitope-summary figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_beta_atlas_hla_beta_group_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar HLA-compatible beta-group figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

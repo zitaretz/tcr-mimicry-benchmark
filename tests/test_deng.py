@@ -10,6 +10,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS,
     DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_COLUMNS,
+    DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS,
     DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS,
     DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS,
     DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS,
@@ -23,6 +24,7 @@ from tcrmimicry.deng import (
     build_archive_file_inventory,
     build_deng_beta_atlas,
     build_deng_beta_atlas_cohort_summary,
+    build_deng_beta_atlas_hla_beta_group_summary,
     build_deng_beta_atlas_hla_cohort_epitope_summary,
     build_deng_beta_atlas_hla_compatible_burden,
     build_deng_beta_atlas_hla_compatible_cohort_summary,
@@ -598,6 +600,59 @@ def test_build_deng_beta_atlas_hla_cohort_epitope_summary_adds_denominators() ->
     assert control["cohort_sample_count"] == 2
     assert control["positive_sample_count"] == 1
     assert control["positive_sample_fraction"] == 0.5
+
+
+def test_build_deng_beta_atlas_hla_beta_group_summary_adds_model_tags() -> None:
+    summary = build_deng_beta_atlas_hla_beta_group_summary(
+        _deng_hla_matches(),
+        pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-b"],
+                "has_viral_neighbor": [True, False],
+                "has_exact_viral_cdr3b_reuse": [True, False],
+                "exact_viral_cdr3b_reuse_count": [1, 0],
+                "viral_neighbor_count": [25, 0],
+                "unique_viral_species": [3, 0],
+                "nearest_cdr3b_edit_distance": [0, 3],
+                "best_cdr3b_edit_similarity": [1.0, 0.75],
+                "best_peptide_edit_similarity": [0.0, 0.2],
+                "best_viral_antigen_species": ["YFV", "EBV"],
+                "best_viral_epitope": ["LLWNGPMAV", "RPPIFIRRL"],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "candidate_id": ["candidate-a", "candidate-b"],
+                "ls_epitope": ["RNF43-3", "RNF43-3"],
+                "ls_hla": ["HLA-A*02:01", "HLA-A*02:01"],
+                "ls_cdr3b": ["CASSA", "CASSB"],
+                "ls_trbv": ["TRBV5-5", "TRBV5-5"],
+                "ls_trbj": ["TRBJ1-6", "TRBJ1-6"],
+                "viral_antigen_species": ["YFV", "EBV"],
+                "structure_ready": [True, False],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "candidate_id": ["candidate-a"],
+                "boltz_status": ["succeeded"],
+            }
+        ),
+    )
+
+    assert list(summary.columns) == list(DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS)
+
+    group_a = summary.loc[summary["beta_group_id"].eq("group-a")].iloc[0]
+    assert group_a["hla_compatible_match_rows"] == 1
+    assert group_a["viral_neighbor_match_rows"] == 1
+    assert group_a["exact_viral_reuse_match_rows"] == 1
+    assert group_a["templates"] == 2
+    assert group_a["sample_count"] == 1
+    assert group_a["blood_sample_count"] == 1
+    assert bool(group_a["has_viral_neighbor"]) is True
+    assert group_a["structure_ready_candidate_count"] == 1
+    assert group_a["boltz_succeeded_candidate_count"] == 1
+    assert group_a["modeled_viral_species"] == "YFV"
 
 
 def _deng_hla_matches() -> pd.DataFrame:
