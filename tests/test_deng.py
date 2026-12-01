@@ -7,9 +7,14 @@ import pandas as pd
 
 from tcrmimicry.deng import (
     DENG_ARCHIVE_FILE_COLUMNS,
+    DENG_BETA_ATLAS_COLUMNS,
+    DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_TCR_BETA_COLUMNS,
     build_archive_file_inventory,
+    build_deng_beta_atlas,
+    build_deng_beta_atlas_sample_burden,
+    build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
     build_zenodo_file_manifest,
     normalize_adaptive_tcr_gene,
@@ -149,3 +154,125 @@ def test_normalize_archive_member_reads_zip_tsv(tmp_path: Path) -> None:
 def test_normalize_adaptive_tcr_gene_removes_adaptive_leading_zeros() -> None:
     assert normalize_adaptive_tcr_gene("TCRBV05-05") == "TRBV5-5"
     assert normalize_adaptive_tcr_gene("TCRBJ02-07") == "TRBJ2-7"
+
+
+def test_build_deng_beta_atlas_normalizes_exact_vj_keys() -> None:
+    atlas = build_deng_beta_atlas(
+        pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-b"],
+                "epitope_id": ["RNF43-3", "MSH3"],
+                "hla": ["HLA-A*02:01", "HLA-A*02:01"],
+                "cdr3b": [" cassa ", ""],
+                "trbv": ["TCRBV05-05", "TCRBV07-02"],
+                "trbj": ["TCRBJ01-06", "TCRBJ02-07"],
+                "has_viral_neighbor": ["true", "false"],
+                "has_exact_viral_cdr3b_reuse": [1, 0],
+            }
+        )
+    )
+
+    assert list(atlas.columns) == list(DENG_BETA_ATLAS_COLUMNS)
+    assert atlas.to_dict("records") == [
+        {
+            "beta_group_id": "group-a",
+            "epitope_id": "RNF43-3",
+            "hla": "HLA-A*02:01",
+            "cdr3b": "CASSA",
+            "trbv": "TRBV5-5",
+            "trbj": "TRBJ1-6",
+            "has_viral_neighbor": True,
+            "has_exact_viral_cdr3b_reuse": True,
+        }
+    ]
+
+
+def test_build_deng_vdjdb_viral_beta_reference_keeps_unique_vj_keys() -> None:
+    reference = build_deng_vdjdb_viral_beta_reference(
+        pd.DataFrame(
+            {
+                "cdr3b": ["CASSA", "CASSA", "CASSB"],
+                "trbv": ["TCRBV05-05", "TCRBV05-05", ""],
+                "trbj": ["TCRBJ01-06", "TCRBJ01-06", "TCRBJ02-07"],
+            }
+        )
+    )
+
+    assert reference.to_dict("records") == [
+        {"cdr3b": "CASSA", "trbv": "TRBV5-5", "trbj": "TRBJ1-6"}
+    ]
+
+
+def test_build_deng_beta_atlas_sample_burden_scores_chunked_matches() -> None:
+    dengue_beta_rows = pd.DataFrame(
+        {
+            "sample_id": [
+                "P_ABDL85",
+                "P_ABDL85",
+                "P_ABDL85",
+                "S_ABDL121",
+            ],
+            "cdr3b": ["CASSA", "CASSB", "CASSX", "CASSV"],
+            "trbv": ["TCRBV05-05", "TCRBV07-02", "TCRBV09-01", "TCRBV06-04"],
+            "trbj": ["TCRBJ01-06", "TCRBJ02-07", "TCRBJ01-01", "TCRBJ02-01"],
+            "templates": [2, 3, 5, 7],
+            "seq_reads": [20, 30, 50, 70],
+        }
+    )
+    beta_atlas = build_deng_beta_atlas(
+        pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-b", "group-c"],
+                "epitope_id": ["RNF43-3", "TGFBR2-4", "MSH3"],
+                "hla": ["HLA-A*02:01", "HLA-B*07:02", "HLA-A*02:01"],
+                "cdr3b": ["CASSA", "CASSA", "CASSB"],
+                "trbv": ["TRBV5-5", "TRBV5-5", "TRBV7-2"],
+                "trbj": ["TRBJ1-6", "TRBJ1-6", "TRBJ2-7"],
+                "has_viral_neighbor": [True, False, False],
+                "has_exact_viral_cdr3b_reuse": [True, False, False],
+            }
+        )
+    )
+    viral_reference = build_deng_vdjdb_viral_beta_reference(
+        pd.DataFrame(
+            {
+                "cdr3b": ["CASSV"],
+                "trbv": ["TRBV6-4"],
+                "trbj": ["TRBJ2-1"],
+            }
+        )
+    )
+
+    burden = build_deng_beta_atlas_sample_burden(
+        deng_betas=[dengue_beta_rows.iloc[:2], dengue_beta_rows.iloc[2:]],
+        samples=pd.DataFrame(
+            {
+                "sample_id": ["P_ABDL85", "S_ABDL121", "C_ABDL11"],
+                "sample_prefix": ["P", "S", "C"],
+            }
+        ),
+        beta_atlas=beta_atlas,
+        viral_beta_reference=viral_reference,
+    )
+
+    assert list(burden.columns) == list(DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS)
+
+    p_sample = burden.loc[burden["sample_id"].eq("P_ABDL85")].iloc[0]
+    assert p_sample["productive_beta_rows"] == 3
+    assert p_sample["productive_templates"] == 10
+    assert p_sample["recurrent_ls_beta_rows"] == 2
+    assert p_sample["recurrent_ls_beta_templates"] == 5
+    assert p_sample["recurrent_ls_beta_groups"] == 3
+    assert p_sample["recurrent_ls_epitopes"] == 3
+    assert p_sample["viral_neighbor_ls_beta_rows"] == 1
+    assert p_sample["exact_viral_reuse_ls_beta_groups"] == 1
+    assert p_sample["recurrent_ls_beta_rows_per_million"] == 666666.6666666666
+    assert p_sample["recurrent_ls_beta_template_fraction"] == 0.5
+
+    s_sample = burden.loc[burden["sample_id"].eq("S_ABDL121")].iloc[0]
+    assert s_sample["vdjdb_viral_beta_rows"] == 1
+    assert s_sample["vdjdb_viral_beta_templates"] == 7
+
+    c_sample = burden.loc[burden["sample_id"].eq("C_ABDL11")].iloc[0]
+    assert c_sample["productive_beta_rows"] == 0
+    assert c_sample["recurrent_ls_beta_rows_per_million"] == 0.0

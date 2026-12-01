@@ -5,6 +5,7 @@ import pandas as pd
 from tcrmimicry.figures import (
     CANDIDATE_FIGURE_OUTPUTS,
     CLINICAL_FIGURE_OUTPUTS,
+    DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
@@ -17,6 +18,7 @@ from tcrmimicry.figures import (
     build_report_figures,
     plot_clinical_signal_dashboard,
     plot_clinical_source_enrichment,
+    plot_deng_beta_atlas_sample_burden,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_robustness_dashboard,
@@ -33,6 +35,7 @@ from tcrmimicry.figures import (
     save_clinical_figures,
     save_clinical_signal_dashboard_figure,
     save_clinical_source_enrichment_figure,
+    save_deng_beta_atlas_sample_burden_figure,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -401,6 +404,19 @@ def test_plot_recurrent_viral_sample_burden_writes_png(tmp_path: Path) -> None:
     figure.clf()
 
 
+def test_plot_deng_beta_atlas_sample_burden_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_beta_atlas_sample_burden(_deng_beta_atlas_sample_burden())
+
+    out = save_deng_beta_atlas_sample_burden_figure(
+        figure,
+        tmp_path / DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
 def test_plot_recurrent_viral_robustness_dashboard_writes_png(
     tmp_path: Path,
 ) -> None:
@@ -748,6 +764,40 @@ def _recurrent_viral_sample_burden() -> pd.DataFrame:
             "previvor_blood_beta_group_count": [89, 64, 95],
             "tumor_or_ta_beta_group_count": [2, 1, 7],
             "mmrd_crc_beta_group_count": [0, 0, 1],
+        }
+    )
+
+
+def _deng_beta_atlas_sample_burden() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["P_ABDL85", "S_ABDL121", "C_ABDL11"],
+            "sample_prefix": ["P", "S", "C"],
+            "productive_beta_rows": [100000, 120000, 90000],
+            "productive_templates": [120000, 125000, 94000],
+            "productive_seq_reads": [0, 0, 0],
+            "recurrent_ls_beta_rows": [6, 3, 1],
+            "recurrent_ls_beta_templates": [8, 3, 1],
+            "recurrent_ls_beta_groups": [7, 3, 1],
+            "recurrent_ls_epitopes": [3, 2, 1],
+            "recurrent_ls_beta_rows_per_million": [60.0, 25.0, 11.1],
+            "recurrent_ls_beta_template_fraction": [0.000067, 0.000024, 0.000011],
+            "viral_neighbor_ls_beta_rows": [4, 2, 0],
+            "viral_neighbor_ls_beta_templates": [6, 2, 0],
+            "viral_neighbor_ls_beta_groups": [4, 2, 0],
+            "viral_neighbor_ls_epitopes": [2, 1, 0],
+            "viral_neighbor_ls_beta_rows_per_million": [40.0, 16.7, 0.0],
+            "viral_neighbor_ls_beta_template_fraction": [0.00005, 0.000016, 0.0],
+            "exact_viral_reuse_ls_beta_rows": [1, 1, 0],
+            "exact_viral_reuse_ls_beta_templates": [2, 1, 0],
+            "exact_viral_reuse_ls_beta_groups": [1, 1, 0],
+            "exact_viral_reuse_ls_epitopes": [1, 1, 0],
+            "exact_viral_reuse_ls_beta_rows_per_million": [10.0, 8.3, 0.0],
+            "exact_viral_reuse_ls_beta_template_fraction": [0.000017, 0.000008, 0.0],
+            "vdjdb_viral_beta_rows": [90, 100, 80],
+            "vdjdb_viral_beta_templates": [110, 125, 86],
+            "vdjdb_viral_beta_rows_per_million": [900.0, 833.3, 888.9],
+            "vdjdb_viral_beta_template_fraction": [0.000917, 0.001, 0.000915],
         }
     )
 
