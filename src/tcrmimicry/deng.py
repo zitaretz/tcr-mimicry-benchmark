@@ -253,6 +253,38 @@ DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS = (
     "templates",
 )
 
+DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS = (
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "hla_compatible_match_rows",
+    "viral_neighbor_match_rows",
+    "exact_viral_reuse_match_rows",
+    "templates",
+    "sample_count",
+    "blood_sample_count",
+    "pbmc_sample_count",
+    "control_sample_count",
+    "previvor_sample_count",
+    "survivor_sample_count",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "exact_viral_cdr3b_reuse_count",
+    "viral_neighbor_count",
+    "unique_viral_species",
+    "nearest_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "best_peptide_edit_similarity",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+    "structure_ready_candidate_count",
+    "boltz_succeeded_candidate_count",
+    "modeled_viral_species",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -1013,6 +1045,89 @@ def build_deng_beta_atlas_hla_cohort_epitope_summary(
     )
 
 
+def build_deng_beta_atlas_hla_beta_group_summary(
+    matches: pd.DataFrame,
+    beta_groups: pd.DataFrame,
+    candidate_shortlist: pd.DataFrame | None = None,
+    boltz_run_summary: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Summarize donor-HLA-compatible Deng/Vilar hits by LS beta group."""
+    data = _prepare_hla_match_summary_rows(_compatible_hla_matches(matches))
+    if data.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS)
+
+    grouped = data.groupby(
+        ["beta_group_id", "epitope_id", "hla", "cdr3b", "trbv", "trbj"],
+        dropna=False,
+        sort=True,
+    )
+    summary = grouped.agg(
+        hla_compatible_match_rows=("sample_id", "size"),
+        viral_neighbor_match_rows=("has_viral_neighbor", "sum"),
+        exact_viral_reuse_match_rows=("has_exact_viral_cdr3b_reuse", "sum"),
+        templates=("templates", "sum"),
+        sample_count=("sample_id", "nunique"),
+        blood_sample_count=("blood_sample_id", "nunique"),
+        pbmc_sample_count=("pbmc_sample_id", "nunique"),
+        control_sample_count=("control_sample_id", "nunique"),
+        previvor_sample_count=("previvor_sample_id", "nunique"),
+        survivor_sample_count=("survivor_sample_id", "nunique"),
+    ).reset_index()
+
+    summary = summary.merge(
+        _deng_beta_group_annotations(beta_groups),
+        on="beta_group_id",
+        how="left",
+        validate="many_to_one",
+    ).merge(
+        _deng_beta_group_model_tags(candidate_shortlist, boltz_run_summary),
+        on=["epitope_id", "hla", "cdr3b", "trbv", "trbj"],
+        how="left",
+        validate="many_to_one",
+    )
+
+    for column in (
+        "has_viral_neighbor",
+        "has_exact_viral_cdr3b_reuse",
+    ):
+        summary[column] = summary[column].map(_bool)
+    for column in (
+        "exact_viral_cdr3b_reuse_count",
+        "viral_neighbor_count",
+        "unique_viral_species",
+        "structure_ready_candidate_count",
+        "boltz_succeeded_candidate_count",
+    ):
+        summary[column] = pd.to_numeric(
+            summary[column],
+            errors="coerce",
+        ).fillna(0).astype(int)
+    for column in (
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+    ):
+        summary[column] = pd.to_numeric(summary[column], errors="coerce")
+    for column in ("best_viral_antigen_species", "best_viral_epitope"):
+        summary[column] = summary[column].fillna("").map(_text)
+    summary["modeled_viral_species"] = summary["modeled_viral_species"].fillna("")
+
+    return (
+        summary.sort_values(
+            [
+                "viral_neighbor_match_rows",
+                "hla_compatible_match_rows",
+                "sample_count",
+                "templates",
+                "beta_group_id",
+            ],
+            ascending=[False, False, False, False, True],
+        )
+        .loc[:, DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -1566,6 +1681,117 @@ def _deng_cohort_material_sample_counts(burden: pd.DataFrame) -> pd.DataFrame:
         .agg(cohort_sample_count=("sample_id", "nunique"))
         .reset_index(drop=True)
     )
+
+
+def _deng_beta_group_annotations(beta_groups: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "beta_group_id",
+        "has_viral_neighbor",
+        "has_exact_viral_cdr3b_reuse",
+        "exact_viral_cdr3b_reuse_count",
+        "viral_neighbor_count",
+        "unique_viral_species",
+        "nearest_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "best_peptide_edit_similarity",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    )
+    if beta_groups.empty:
+        return pd.DataFrame(columns=columns)
+
+    annotations = beta_groups.loc[:, [column for column in columns if column in beta_groups]].copy()
+    for column in columns:
+        if column not in annotations:
+            annotations[column] = False if column.startswith("has_") else ""
+
+    return annotations.loc[:, columns].drop_duplicates("beta_group_id")
+
+
+def _deng_beta_group_model_tags(
+    candidate_shortlist: pd.DataFrame | None,
+    boltz_run_summary: pd.DataFrame | None,
+) -> pd.DataFrame:
+    columns = (
+        "epitope_id",
+        "hla",
+        "cdr3b",
+        "trbv",
+        "trbj",
+        "structure_ready_candidate_count",
+        "boltz_succeeded_candidate_count",
+        "modeled_viral_species",
+    )
+    if candidate_shortlist is None or candidate_shortlist.empty:
+        return pd.DataFrame(columns=columns)
+
+    candidates = candidate_shortlist.rename(
+        columns={
+            "ls_epitope": "epitope_id",
+            "ls_hla": "hla",
+            "ls_cdr3b": "cdr3b",
+            "ls_trbv": "trbv",
+            "ls_trbj": "trbj",
+        }
+    ).copy()
+    for column in columns[:5]:
+        if column not in candidates:
+            candidates[column] = ""
+    for column in ("candidate_id", "viral_antigen_species"):
+        if column not in candidates:
+            candidates[column] = ""
+    if "structure_ready" not in candidates:
+        candidates["structure_ready"] = False
+
+    _normalize_beta_keys(candidates)
+    for column in ("epitope_id", "hla", "candidate_id", "viral_antigen_species"):
+        candidates[column] = candidates[column].map(_text)
+    candidates = candidates.loc[
+        candidates.loc[:, columns[:5]].ne("").all(axis=1)
+    ].copy()
+    candidates["structure_ready"] = candidates["structure_ready"].map(_bool)
+
+    succeeded_candidate_ids = _boltz_succeeded_candidate_ids(boltz_run_summary)
+    candidates["boltz_succeeded"] = candidates["candidate_id"].isin(
+        succeeded_candidate_ids
+    )
+
+    rows = []
+    for keys, group in candidates.groupby(list(columns[:5]), sort=True):
+        modeled_species = group.loc[
+            group["boltz_succeeded"],
+            "viral_antigen_species",
+        ].map(_text)
+        modeled_species = sorted(set(modeled_species.loc[modeled_species.ne("")]))
+        rows.append(
+            {
+                **dict(zip(columns[:5], keys)),
+                "structure_ready_candidate_count": int(
+                    group.loc[group["structure_ready"], "candidate_id"].nunique()
+                ),
+                "boltz_succeeded_candidate_count": int(
+                    group.loc[group["boltz_succeeded"], "candidate_id"].nunique()
+                ),
+                "modeled_viral_species": ";".join(modeled_species),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _boltz_succeeded_candidate_ids(
+    boltz_run_summary: pd.DataFrame | None,
+) -> frozenset[str]:
+    if boltz_run_summary is None or boltz_run_summary.empty:
+        return frozenset()
+
+    data = boltz_run_summary.copy()
+    if "candidate_id" not in data:
+        return frozenset()
+    if "boltz_status" in data:
+        data = data.loc[data["boltz_status"].map(_text).eq("succeeded")]
+
+    return frozenset(data["candidate_id"].map(_text))
 
 
 def _add_row_match_counts(

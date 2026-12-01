@@ -151,6 +151,16 @@ python scripts/build_deng_hla_epitope_summary.py
 This writes epitope-level and cohort-by-epitope TSVs plus an LS epitope source
 plot under `results/`.
 
+Inspect which exact recurrent LS beta groups drive those HLA-compatible
+epitope hits:
+
+```bash
+python scripts/build_deng_hla_beta_group_summary.py
+```
+
+This writes `results/tables/deng_beta_atlas_hla_beta_group_summary.tsv` and a
+top RNF43-3/TGFBR2-4 beta-group plot under `results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

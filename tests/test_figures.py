@@ -6,6 +6,7 @@ from tcrmimicry.figures import (
     CANDIDATE_FIGURE_OUTPUTS,
     CLINICAL_FIGURE_OUTPUTS,
     DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT,
+    DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
@@ -21,6 +22,7 @@ from tcrmimicry.figures import (
     plot_clinical_signal_dashboard,
     plot_clinical_source_enrichment,
     plot_deng_beta_atlas_cohort_burden,
+    plot_deng_beta_atlas_hla_beta_group_summary,
     plot_deng_beta_atlas_hla_epitope_summary,
     plot_deng_beta_atlas_sample_burden,
     plot_recurrent_viral_epitope_sensitivity,
@@ -40,6 +42,7 @@ from tcrmimicry.figures import (
     save_clinical_signal_dashboard_figure,
     save_clinical_source_enrichment_figure,
     save_deng_beta_atlas_cohort_burden_figure,
+    save_deng_beta_atlas_hla_beta_group_figure,
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
     save_literature_case_figures,
@@ -449,6 +452,23 @@ def test_plot_deng_beta_atlas_hla_epitope_summary_writes_png(
     out = save_deng_beta_atlas_hla_epitope_summary_figure(
         figure,
         tmp_path / DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_beta_atlas_hla_beta_group_summary_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_deng_beta_atlas_hla_beta_group_summary(
+        _deng_hla_beta_group_summary(),
+    )
+
+    out = save_deng_beta_atlas_hla_beta_group_figure(
+        figure,
+        tmp_path / DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -868,6 +888,24 @@ def _deng_hla_cohort_epitope_summary() -> pd.DataFrame:
             "cohort_status": ["Control", "Previvor", "Survivor"],
             "input_material": ["PBMCs", "Blood", "PBMCs"],
             "viral_neighbor_match_rows": [3, 7, 4],
+        }
+    )
+
+
+def _deng_hla_beta_group_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "beta_group_id": ["group-a", "group-b", "group-c"],
+            "epitope_id": ["RNF43-3", "RNF43-3", "TGFBR2-4"],
+            "hla": ["HLA-A*02:01", "HLA-A*02:01", "HLA-B*07:02"],
+            "cdr3b": ["CASSA", "CASSB", "CASSC"],
+            "trbv": ["TRBV5-5", "TRBV5-6", "TRBV7-9"],
+            "trbj": ["TRBJ1-6", "TRBJ2-7", "TRBJ2-7"],
+            "hla_compatible_match_rows": [12, 4, 8],
+            "viral_neighbor_match_rows": [10, 4, 8],
+            "exact_viral_reuse_match_rows": [3, 0, 1],
+            "sample_count": [7, 4, 3],
+            "boltz_succeeded_candidate_count": [1, 0, 0],
         }
     )
 
