@@ -10,8 +10,10 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS,
     DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_COLUMNS,
+    DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS,
     DENG_BETA_ATLAS_HLA_COMPATIBLE_BURDEN_COLUMNS,
     DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS,
+    DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_HLA_MATCH_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
@@ -21,8 +23,10 @@ from tcrmimicry.deng import (
     build_archive_file_inventory,
     build_deng_beta_atlas,
     build_deng_beta_atlas_cohort_summary,
+    build_deng_beta_atlas_hla_cohort_epitope_summary,
     build_deng_beta_atlas_hla_compatible_burden,
     build_deng_beta_atlas_hla_compatible_cohort_summary,
+    build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
@@ -549,4 +553,73 @@ def test_build_deng_beta_atlas_hla_compatible_cohort_summary_groups_status() -> 
     assert (
         control["hla_compatible_viral_neighbor_ls_beta_rows_per_million_median"]
         == 5.0
+    )
+
+
+def test_build_deng_beta_atlas_hla_epitope_summary_filters_compatible_hits() -> None:
+    summary = build_deng_beta_atlas_hla_epitope_summary(_deng_hla_matches())
+
+    assert list(summary.columns) == list(DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS)
+
+    rnf43 = summary.loc[summary["epitope_id"].eq("RNF43-3")].iloc[0]
+    assert rnf43["hla"] == "HLA-A*02:01"
+    assert rnf43["hla_compatible_match_rows"] == 2
+    assert rnf43["viral_neighbor_match_rows"] == 1
+    assert rnf43["exact_viral_reuse_match_rows"] == 1
+    assert rnf43["templates"] == 5
+    assert rnf43["beta_group_count"] == 2
+    assert rnf43["sample_count"] == 2
+    assert rnf43["blood_sample_count"] == 1
+    assert rnf43["pbmc_sample_count"] == 1
+    assert rnf43["control_sample_count"] == 1
+    assert rnf43["previvor_sample_count"] == 1
+    assert rnf43["survivor_sample_count"] == 0
+
+
+def test_build_deng_beta_atlas_hla_cohort_epitope_summary_adds_denominators() -> None:
+    summary = build_deng_beta_atlas_hla_cohort_epitope_summary(
+        _deng_hla_matches(),
+        pd.DataFrame(
+            {
+                "sample_id": ["C1", "C2", "P1", "S1"],
+                "cohort_status": ["Control", "Control", "Previvor", "Survivor"],
+                "input_material": ["PBMCs", "PBMCs", "Blood", "Blood"],
+            }
+        ),
+    )
+
+    assert list(summary.columns) == list(DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS)
+
+    control = summary.loc[
+        summary["epitope_id"].eq("RNF43-3")
+        & summary["cohort_status"].eq("Control")
+    ].iloc[0]
+    assert control["input_material"] == "PBMCs"
+    assert control["cohort_sample_count"] == 2
+    assert control["positive_sample_count"] == 1
+    assert control["positive_sample_fraction"] == 0.5
+
+
+def _deng_hla_matches() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["P1", "C1", "S1", "S2"],
+            "input_material": ["Blood", "PBMCs", "Blood", "PBMCs"],
+            "cohort_status": ["Previvor", "Control", "Survivor", "Survivor"],
+            "cdr3b": ["CASSA", "CASSB", "CASSC", "CASSD"],
+            "trbv": ["TRBV5-5", "TRBV5-5", "TRBV7-2", "TRBV7-2"],
+            "trbj": ["TRBJ1-6", "TRBJ1-6", "TRBJ2-7", "TRBJ2-7"],
+            "templates": [2, 3, 5, 7],
+            "seq_reads": [20, 30, 50, 70],
+            "beta_group_id": ["group-a", "group-b", "group-c", "group-d"],
+            "epitope_id": ["RNF43-3", "RNF43-3", "MSH3", "MSH3"],
+            "hla": ["HLA-A*02:01", "HLA-A*02:01", "HLA-B*07:02", "HLA-B*07:02"],
+            "donor_has_hla": [True, True, True, False],
+            "has_viral_neighbor": [True, False, True, True],
+            "has_exact_viral_cdr3b_reuse": [True, False, False, False],
+            "hla_a_1": ["A*02:01", "A*02:01", "A*01:01", "A*03:01"],
+            "hla_a_2": ["A*03:01", "A*03:01", "A*02:01", "A*11:01"],
+            "hla_b_1": ["B*08:01", "B*08:01", "B*07:02", "B*08:01"],
+            "hla_b_2": ["B*15:01", "B*15:01", "B*15:01", "B*15:01"],
+        }
     )

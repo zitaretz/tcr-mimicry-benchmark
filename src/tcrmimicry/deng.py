@@ -221,6 +221,38 @@ DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS = (
     "hla_compatible_exact_viral_reuse_ls_beta_rows_per_million_median",
 )
 
+DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS = (
+    "epitope_id",
+    "hla",
+    "hla_compatible_match_rows",
+    "viral_neighbor_match_rows",
+    "exact_viral_reuse_match_rows",
+    "templates",
+    "beta_group_count",
+    "sample_count",
+    "blood_sample_count",
+    "pbmc_sample_count",
+    "control_sample_count",
+    "previvor_sample_count",
+    "survivor_sample_count",
+    "match_row_fraction",
+    "viral_neighbor_match_row_fraction",
+)
+
+DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS = (
+    "epitope_id",
+    "hla",
+    "cohort_status",
+    "input_material",
+    "cohort_sample_count",
+    "positive_sample_count",
+    "positive_sample_fraction",
+    "hla_compatible_match_rows",
+    "viral_neighbor_match_rows",
+    "exact_viral_reuse_match_rows",
+    "templates",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -871,6 +903,116 @@ def build_deng_beta_atlas_hla_compatible_cohort_summary(
     )
 
 
+def build_deng_beta_atlas_hla_epitope_summary(
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize donor-HLA-compatible exact LS beta hits by epitope."""
+    data = _compatible_hla_matches(matches)
+    if data.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS)
+
+    data = _prepare_hla_match_summary_rows(data)
+    grouped = data.groupby(["epitope_id", "hla"], dropna=False, sort=True)
+    summary = grouped.agg(
+        hla_compatible_match_rows=("sample_id", "size"),
+        viral_neighbor_match_rows=("has_viral_neighbor", "sum"),
+        exact_viral_reuse_match_rows=("has_exact_viral_cdr3b_reuse", "sum"),
+        templates=("templates", "sum"),
+        beta_group_count=("beta_group_id", "nunique"),
+        sample_count=("sample_id", "nunique"),
+        blood_sample_count=("blood_sample_id", "nunique"),
+        pbmc_sample_count=("pbmc_sample_id", "nunique"),
+        control_sample_count=("control_sample_id", "nunique"),
+        previvor_sample_count=("previvor_sample_id", "nunique"),
+        survivor_sample_count=("survivor_sample_id", "nunique"),
+    )
+
+    total_match_rows = max(1, int(data.shape[0]))
+    total_viral_rows = max(1, int(data["has_viral_neighbor"].sum()))
+    return (
+        summary.reset_index()
+        .assign(
+            match_row_fraction=lambda df: (
+                df["hla_compatible_match_rows"] / total_match_rows
+            ),
+            viral_neighbor_match_row_fraction=lambda df: (
+                df["viral_neighbor_match_rows"] / total_viral_rows
+            ),
+        )
+        .sort_values(
+            [
+                "viral_neighbor_match_rows",
+                "hla_compatible_match_rows",
+                "sample_count",
+                "epitope_id",
+            ],
+            ascending=[False, False, False, True],
+        )
+        .loc[:, DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_beta_atlas_hla_cohort_epitope_summary(
+    matches: pd.DataFrame,
+    burden: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize donor-HLA-compatible LS beta hits by epitope and cohort."""
+    data = _prepare_hla_match_summary_rows(_compatible_hla_matches(matches))
+    denominators = _deng_cohort_material_sample_counts(burden)
+    if data.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS)
+
+    grouped = data.groupby(
+        ["epitope_id", "hla", "cohort_status", "input_material"],
+        dropna=False,
+        sort=True,
+    )
+    summary = grouped.agg(
+        positive_sample_count=("sample_id", "nunique"),
+        hla_compatible_match_rows=("sample_id", "size"),
+        viral_neighbor_match_rows=("has_viral_neighbor", "sum"),
+        exact_viral_reuse_match_rows=("has_exact_viral_cdr3b_reuse", "sum"),
+        templates=("templates", "sum"),
+    ).reset_index()
+    summary = summary.merge(
+        denominators,
+        on=["cohort_status", "input_material"],
+        how="left",
+        validate="many_to_one",
+    )
+    summary["cohort_sample_count"] = (
+        pd.to_numeric(summary["cohort_sample_count"], errors="coerce")
+        .fillna(0)
+        .astype(int)
+    )
+    _add_fraction(
+        summary,
+        "positive_sample_count",
+        "cohort_sample_count",
+        "positive_sample_fraction",
+    )
+
+    return (
+        summary.assign(
+            _status_order=lambda df: df["cohort_status"].map(_DENG_STATUS_ORDER),
+            _material_order=lambda df: df["input_material"].map(_DENG_MATERIAL_ORDER),
+        )
+        .sort_values(
+            [
+                "epitope_id",
+                "hla",
+                "_status_order",
+                "_material_order",
+                "cohort_status",
+                "input_material",
+            ]
+        )
+        .loc[:, DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -1366,6 +1508,64 @@ def _annotate_hla_compatible_burden(
         errors="coerce",
     ).astype("Int64")
     return annotated
+
+
+def _compatible_hla_matches(matches: pd.DataFrame) -> pd.DataFrame:
+    if matches.empty:
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_MATCH_COLUMNS)
+
+    data = matches.loc[matches["donor_has_hla"].map(_bool)].copy()
+    for column in DENG_BETA_ATLAS_HLA_MATCH_COLUMNS:
+        if column not in data:
+            data[column] = False if column == "donor_has_hla" else ""
+    return data.loc[:, DENG_BETA_ATLAS_HLA_MATCH_COLUMNS]
+
+
+def _prepare_hla_match_summary_rows(matches: pd.DataFrame) -> pd.DataFrame:
+    data = matches.copy()
+    for column in ("epitope_id", "hla", "sample_id", "input_material", "cohort_status"):
+        data[column] = data[column].map(_text)
+    for column in ("has_viral_neighbor", "has_exact_viral_cdr3b_reuse"):
+        data[column] = data[column].map(_bool).astype(int)
+    data["templates"] = pd.to_numeric(data["templates"], errors="coerce").fillna(0)
+    data["blood_sample_id"] = data["sample_id"].where(
+        data["input_material"].eq("Blood"),
+        pd.NA,
+    )
+    data["pbmc_sample_id"] = data["sample_id"].where(
+        data["input_material"].eq("PBMCs"),
+        pd.NA,
+    )
+    data["control_sample_id"] = data["sample_id"].where(
+        data["cohort_status"].eq("Control"),
+        pd.NA,
+    )
+    data["previvor_sample_id"] = data["sample_id"].where(
+        data["cohort_status"].eq("Previvor"),
+        pd.NA,
+    )
+    data["survivor_sample_id"] = data["sample_id"].where(
+        data["cohort_status"].eq("Survivor"),
+        pd.NA,
+    )
+    return data
+
+
+def _deng_cohort_material_sample_counts(burden: pd.DataFrame) -> pd.DataFrame:
+    if burden.empty:
+        return pd.DataFrame(
+            columns=("cohort_status", "input_material", "cohort_sample_count")
+        )
+
+    data = burden.copy()
+    data["cohort_status"] = data["cohort_status"].map(_text)
+    data["input_material"] = data["input_material"].map(_text)
+    data = data.loc[data["cohort_status"].ne("") & data["input_material"].ne("")]
+    return (
+        data.groupby(["cohort_status", "input_material"], as_index=False)
+        .agg(cohort_sample_count=("sample_id", "nunique"))
+        .reset_index(drop=True)
+    )
 
 
 def _add_row_match_counts(

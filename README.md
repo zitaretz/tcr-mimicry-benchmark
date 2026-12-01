@@ -141,6 +141,16 @@ This writes HLA-compatible exact-match burdens, a compact table of matched LS
 epitopes with `donor_has_hla` flags, and a cohort-stratified PNG under
 `results/`.
 
+Summarize the HLA-compatible hits by LS epitope, restricting HLA, and
+Deng/Vilar cohort:
+
+```bash
+python scripts/build_deng_hla_epitope_summary.py
+```
+
+This writes epitope-level and cohort-by-epitope TSVs plus an LS epitope source
+plot under `results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
