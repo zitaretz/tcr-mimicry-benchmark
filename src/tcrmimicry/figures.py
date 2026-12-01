@@ -93,6 +93,7 @@ DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = (
 DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = (
     "deng_beta_atlas_hla_beta_group_summary.png"
 )
+DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2651,6 +2652,87 @@ def plot_deng_beta_atlas_hla_beta_group_summary(
     return figure
 
 
+def plot_deng_structure_priority_queue(
+    priority_queue: pd.DataFrame,
+    max_rows: int = 12,
+) -> Figure:
+    """Plot the next Deng-supported LS-vs-viral structures to consider."""
+    if priority_queue.empty:
+        raise ValueError("Cannot plot an empty Deng structure-priority queue.")
+
+    plot_df = priority_queue.head(max_rows).iloc[::-1].copy()
+    plot_df["structure_priority_score"] = pd.to_numeric(
+        plot_df["structure_priority_score"],
+        errors="coerce",
+    ).fillna(0)
+
+    colors = plot_df["priority_tier"].map(
+        {
+            "ready_non_cmv": "#238b45",
+            "ready_public_cmv": "#fd8d3c",
+            "already_modeled": "#2c7fb8",
+            "blocked_missing_alpha": "#969696",
+        }
+    ).fillna("#969696")
+    labels = [
+        f"{row.epitope_id} vs {row.viral_antigen_species} {row.viral_epitope}\n"
+        f"{row.cdr3b}  {row.trbv}/{row.trbj}"
+        for row in plot_df.itertuples()
+    ]
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+
+    figure_height = max(4.0, 0.44 * len(plot_df) + 1.8)
+    figure, axis = plt.subplots(figsize=(9.4, figure_height), layout="constrained")
+    positions = list(range(len(plot_df)))
+
+    axis.barh(
+        positions,
+        plot_df["structure_priority_score"],
+        color=colors,
+        height=0.68,
+    )
+
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.structure_priority_score) + 0.15,
+            index,
+            f"{int(row.sample_count)} donors",
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    axis.set_yticks(positions, labels=labels)
+    axis.set_xlabel("Structure-priority score")
+    axis.set_title(
+        "Deng-supported LS-vs-viral structures to model next",
+        weight="bold",
+        pad=12,
+    )
+    axis.legend(
+        handles=[
+            Patch(facecolor="#238b45", label="ready, non-CMV"),
+            Patch(facecolor="#fd8d3c", label="ready, public CMV"),
+            Patch(facecolor="#2c7fb8", label="already modeled"),
+            Patch(facecolor="#969696", label="missing paired alpha"),
+        ],
+        loc="lower right",
+        frameon=False,
+        fontsize=8,
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def _cohort_epitope_values(
     cohort_df: pd.DataFrame,
     plot_df: pd.DataFrame,
@@ -2849,6 +2931,17 @@ def save_deng_beta_atlas_hla_beta_group_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar HLA-compatible beta-group figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_structure_priority_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng-supported structure-priority figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

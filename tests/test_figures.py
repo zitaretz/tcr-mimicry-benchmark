@@ -9,6 +9,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
+    DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
@@ -25,6 +26,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_hla_beta_group_summary,
     plot_deng_beta_atlas_hla_epitope_summary,
     plot_deng_beta_atlas_sample_burden,
+    plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_robustness_dashboard,
@@ -45,6 +47,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_hla_beta_group_figure,
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
+    save_deng_structure_priority_figure,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -469,6 +472,21 @@ def test_plot_deng_beta_atlas_hla_beta_group_summary_writes_png(
     out = save_deng_beta_atlas_hla_beta_group_figure(
         figure,
         tmp_path / DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_structure_priority_queue_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_deng_structure_priority_queue(_deng_structure_priority_queue())
+
+    out = save_deng_structure_priority_figure(
+        figure,
+        tmp_path / DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -906,6 +924,27 @@ def _deng_hla_beta_group_summary() -> pd.DataFrame:
             "exact_viral_reuse_match_rows": [3, 0, 1],
             "sample_count": [7, 4, 3],
             "boltz_succeeded_candidate_count": [1, 0, 0],
+        }
+    )
+
+
+def _deng_structure_priority_queue() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "candidate_id": ["candidate-a", "candidate-b", "candidate-c"],
+            "priority_tier": [
+                "ready_non_cmv",
+                "already_modeled",
+                "blocked_missing_alpha",
+            ],
+            "structure_priority_score": [12.5, 8.0, 6.0],
+            "epitope_id": ["RNF43-3", "TGFBR2-4", "RNF43-3"],
+            "viral_antigen_species": ["YFV", "EBV", "CMV"],
+            "viral_epitope": ["LLWNGPMAV", "RPPIFIRRL", "NLVPMVATV"],
+            "cdr3b": ["CASSA", "CASSB", "CASSC"],
+            "trbv": ["TRBV5-5", "TRBV7-9", "TRBV6-4"],
+            "trbj": ["TRBJ1-6", "TRBJ2-7", "TRBJ2-2"],
+            "sample_count": [5, 3, 2],
         }
     )
 

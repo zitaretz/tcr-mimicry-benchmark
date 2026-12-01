@@ -285,6 +285,54 @@ DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS = (
     "modeled_viral_species",
 )
 
+DENG_STRUCTURE_PRIORITY_COLUMNS = (
+    "structure_priority_rank",
+    "structure_priority_score",
+    "priority_tier",
+    "ready_for_new_boltz",
+    "already_boltz_modeled",
+    "priority_reason",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "epitope_id",
+    "hla",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_source_record",
+    "ls_cdr3a",
+    "ls_trav",
+    "ls_traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "best_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "best_peptide_edit_similarity",
+    "exact_cdr3b_reuse",
+    "paired_alpha_available",
+    "structure_ready",
+    "likely_public_cmv",
+    "beta_group_id",
+    "hla_compatible_match_rows",
+    "viral_neighbor_match_rows",
+    "exact_viral_reuse_match_rows",
+    "sample_count",
+    "blood_sample_count",
+    "pbmc_sample_count",
+    "control_sample_count",
+    "previvor_sample_count",
+    "survivor_sample_count",
+    "templates",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -1128,6 +1176,77 @@ def build_deng_beta_atlas_hla_beta_group_summary(
     )
 
 
+def build_deng_structure_priority_queue(
+    hla_beta_group_summary: pd.DataFrame,
+    candidate_shortlist: pd.DataFrame,
+    boltz_run_summary: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Rank structure-ready viral candidates with external Deng beta support."""
+    if hla_beta_group_summary.empty or candidate_shortlist.empty:
+        return pd.DataFrame(columns=DENG_STRUCTURE_PRIORITY_COLUMNS)
+
+    beta_groups = hla_beta_group_summary.copy()
+    candidates = _normalize_deng_structure_candidate_rows(candidate_shortlist)
+    if candidates.empty:
+        return pd.DataFrame(columns=DENG_STRUCTURE_PRIORITY_COLUMNS)
+
+    queue = candidates.merge(
+        beta_groups,
+        on=["epitope_id", "hla", "cdr3b", "trbv", "trbj"],
+        how="inner",
+        suffixes=("", "_beta_group"),
+        validate="many_to_one",
+    )
+    if queue.empty:
+        return pd.DataFrame(columns=DENG_STRUCTURE_PRIORITY_COLUMNS)
+
+    succeeded_candidate_ids = _boltz_succeeded_candidate_ids(boltz_run_summary)
+    queue["already_boltz_modeled"] = queue["candidate_id"].isin(
+        succeeded_candidate_ids
+    )
+
+    for column in (
+        "exact_cdr3b_reuse",
+        "paired_alpha_available",
+        "structure_ready",
+        "likely_public_cmv",
+        "already_boltz_modeled",
+    ):
+        queue[column] = queue[column].map(_bool)
+    queue["ready_for_new_boltz"] = queue["structure_ready"] & ~queue[
+        "already_boltz_modeled"
+    ]
+    queue["priority_tier"] = [
+        _deng_structure_priority_tier(row) for row in queue.to_dict("records")
+    ]
+    queue["structure_priority_score"] = _deng_structure_priority_score(queue).round(3)
+    queue["priority_reason"] = [
+        _deng_structure_priority_reason(row) for row in queue.to_dict("records")
+    ]
+
+    queue = (
+        queue.assign(
+            _priority_tier_order=lambda df: df["priority_tier"].map(
+                _DENG_STRUCTURE_PRIORITY_TIER_ORDER
+            )
+        )
+        .sort_values(
+            [
+                "_priority_tier_order",
+                "structure_priority_score",
+                "sample_count",
+                "hla_compatible_match_rows",
+                "candidate_id",
+            ],
+            ascending=[True, False, False, False, True],
+        )
+        .reset_index(drop=True)
+    )
+    queue["structure_priority_rank"] = range(1, len(queue) + 1)
+
+    return queue.loc[:, DENG_STRUCTURE_PRIORITY_COLUMNS]
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -1307,6 +1426,13 @@ _DENG_BETA_ATLAS_COHORT_NUMERIC_COLUMNS = (
 )
 
 _DENG_DONOR_CLASS_I_HLA_COLUMNS = ("hla_a_1", "hla_a_2", "hla_b_1", "hla_b_2")
+
+_DENG_STRUCTURE_PRIORITY_TIER_ORDER = {
+    "ready_non_cmv": 0,
+    "ready_public_cmv": 1,
+    "already_modeled": 2,
+    "blocked_missing_alpha": 3,
+}
 
 
 def _score_deng_beta_chunk(
@@ -1792,6 +1918,107 @@ def _boltz_succeeded_candidate_ids(
         data = data.loc[data["boltz_status"].map(_text).eq("succeeded")]
 
     return frozenset(data["candidate_id"].map(_text))
+
+
+def _normalize_deng_structure_candidate_rows(
+    candidate_shortlist: pd.DataFrame,
+) -> pd.DataFrame:
+    rename_columns = {
+        "ls_epitope": "epitope_id",
+        "ls_hla": "hla",
+        "ls_cdr3b": "cdr3b",
+        "ls_trbv": "trbv",
+        "ls_trbj": "trbj",
+    }
+    candidates = candidate_shortlist.rename(columns=rename_columns).copy()
+    for column in DENG_STRUCTURE_PRIORITY_COLUMNS:
+        if column in (
+            "structure_priority_rank",
+            "structure_priority_score",
+            "priority_tier",
+            "ready_for_new_boltz",
+            "already_boltz_modeled",
+            "priority_reason",
+            "beta_group_id",
+            "hla_compatible_match_rows",
+            "viral_neighbor_match_rows",
+            "exact_viral_reuse_match_rows",
+            "sample_count",
+            "blood_sample_count",
+            "pbmc_sample_count",
+            "control_sample_count",
+            "previvor_sample_count",
+            "survivor_sample_count",
+            "templates",
+        ):
+            continue
+        if column not in candidates:
+            candidates[column] = False if column.startswith(("is_", "has_")) else ""
+
+    for column in ("epitope_id", "hla", "candidate_id", "viral_antigen_species"):
+        candidates[column] = candidates[column].map(_text)
+    _normalize_beta_keys(candidates)
+
+    return candidates.loc[
+        candidates["candidate_id"].ne("")
+        & candidates.loc[:, ["epitope_id", "hla", "cdr3b", "trbv", "trbj"]]
+        .ne("")
+        .all(axis=1)
+    ].copy()
+
+
+def _deng_structure_priority_score(queue: pd.DataFrame) -> pd.Series:
+    triage = pd.to_numeric(queue["triage_score"], errors="coerce").fillna(0)
+    samples = pd.to_numeric(queue["sample_count"], errors="coerce").fillna(0)
+    rows = pd.to_numeric(
+        queue["hla_compatible_match_rows"],
+        errors="coerce",
+    ).fillna(0)
+    exact = queue["exact_cdr3b_reuse"].map(_bool).astype(int)
+    paired_alpha = queue["paired_alpha_available"].map(_bool).astype(int)
+    structure_ready = queue["structure_ready"].map(_bool).astype(int)
+    public_cmv = queue["likely_public_cmv"].map(_bool).astype(int)
+    already_modeled = queue["already_boltz_modeled"].map(_bool).astype(int)
+
+    return (
+        triage
+        + samples.pow(0.5)
+        + rows.pow(0.5)
+        + 2.0 * exact
+        + paired_alpha
+        + structure_ready
+        - 3.0 * public_cmv
+        - 6.0 * already_modeled
+    )
+
+
+def _deng_structure_priority_tier(row: dict) -> str:
+    if _bool(row.get("already_boltz_modeled")):
+        return "already_modeled"
+    if not _bool(row.get("structure_ready")):
+        return "blocked_missing_alpha"
+    if _bool(row.get("likely_public_cmv")):
+        return "ready_public_cmv"
+    return "ready_non_cmv"
+
+
+def _deng_structure_priority_reason(row: dict) -> str:
+    sample_count = int(row.get("sample_count", 0) or 0)
+    reasons = [
+        f"{sample_count} HLA-compatible Deng samples",
+        "exact viral CDR3b reuse"
+        if _bool(row.get("exact_cdr3b_reuse"))
+        else f"viral CDR3b edit distance {row.get('best_cdr3b_edit_distance')}",
+    ]
+    if _bool(row.get("structure_ready")):
+        reasons.append("structure ready")
+    else:
+        reasons.append("missing paired alpha or sequence")
+    if _bool(row.get("likely_public_cmv")):
+        reasons.append("public CMV downweighted")
+    if _bool(row.get("already_boltz_modeled")):
+        reasons.append("already modeled")
+    return "; ".join(reasons)
 
 
 def _add_row_match_counts(

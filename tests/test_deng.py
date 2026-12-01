@@ -19,6 +19,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
+    DENG_STRUCTURE_PRIORITY_COLUMNS,
     DENG_TCR_BETA_COLUMNS,
     annotate_deng_beta_atlas_sample_burden,
     build_archive_file_inventory,
@@ -30,6 +31,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
+    build_deng_structure_priority_queue,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
     build_zenodo_file_manifest,
@@ -653,6 +655,76 @@ def test_build_deng_beta_atlas_hla_beta_group_summary_adds_model_tags() -> None:
     assert group_a["structure_ready_candidate_count"] == 1
     assert group_a["boltz_succeeded_candidate_count"] == 1
     assert group_a["modeled_viral_species"] == "YFV"
+
+
+def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> None:
+    queue = build_deng_structure_priority_queue(
+        hla_beta_group_summary=pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-b", "group-c"],
+                "epitope_id": ["RNF43-3", "TGFBR2-4", "RNF43-3"],
+                "hla": ["HLA-A*02:01", "HLA-B*07:02", "HLA-A*02:01"],
+                "cdr3b": ["CASSA", "CASSB", "CASSC"],
+                "trbv": ["TRBV5-5", "TRBV7-9", "TRBV6-4"],
+                "trbj": ["TRBJ1-6", "TRBJ2-7", "TRBJ2-2"],
+                "hla_compatible_match_rows": [9, 4, 12],
+                "viral_neighbor_match_rows": [9, 4, 12],
+                "exact_viral_reuse_match_rows": [9, 0, 0],
+                "sample_count": [5, 2, 8],
+                "blood_sample_count": [2, 1, 3],
+                "pbmc_sample_count": [3, 1, 5],
+                "control_sample_count": [1, 0, 2],
+                "previvor_sample_count": [2, 1, 4],
+                "survivor_sample_count": [2, 1, 2],
+                "templates": [20, 10, 30],
+            }
+        ),
+        candidate_shortlist=pd.DataFrame(
+            {
+                "candidate_id": ["candidate-ready", "candidate-modeled"],
+                "candidate_tier": ["exact_vj_reuse", "medium"],
+                "triage_score": [7, 12],
+                "ls_clone_id": ["duzagac_2026:RNF43-3_C1", "duzagac_2026:RNF43-3_C2"],
+                "ls_epitope": ["TGFBR2-4", "RNF43-3"],
+                "ls_hla": ["HLA-B*07:02", "HLA-A*02:01"],
+                "viral_antigen_species": ["EBV", "YFV"],
+                "viral_epitope": ["RPPIFIRRL", "LLWNGPMAV"],
+                "viral_source_record": ["vdjdb:1", "vdjdb:2"],
+                "ls_cdr3a": ["CAVA", "CAVB"],
+                "ls_trav": ["TRAV1-1", "TRAV1-2"],
+                "ls_traj": ["TRAJ1", "TRAJ2"],
+                "ls_cdr3b": ["CASSB", "CASSA"],
+                "ls_trbv": ["TRBV7-9", "TRBV5-5"],
+                "ls_trbj": ["TRBJ2-7", "TRBJ1-6"],
+                "viral_cdr3a": ["CAVV", "CAVY"],
+                "viral_trav": ["TRAV2", "TRAV3"],
+                "viral_traj": ["TRAJ3", "TRAJ4"],
+                "viral_cdr3b": ["CASSBB", "CASSA"],
+                "viral_trbv": ["TRBV7-9", "TRBV5-5"],
+                "viral_trbj": ["TRBJ2-7", "TRBJ1-6"],
+                "best_cdr3b_edit_distance": [1, 0],
+                "best_cdr3b_edit_similarity": [0.9, 1.0],
+                "best_peptide_edit_similarity": [0.2, 0.0],
+                "exact_cdr3b_reuse": [False, True],
+                "paired_alpha_available": [True, True],
+                "structure_ready": [True, True],
+                "likely_public_cmv": [False, False],
+            }
+        ),
+        boltz_run_summary=pd.DataFrame(
+            {
+                "candidate_id": ["candidate-modeled"],
+                "boltz_status": ["succeeded"],
+            }
+        ),
+    )
+
+    assert list(queue.columns) == list(DENG_STRUCTURE_PRIORITY_COLUMNS)
+    assert queue["candidate_id"].tolist() == ["candidate-ready", "candidate-modeled"]
+    assert queue["structure_priority_rank"].tolist() == [1, 2]
+    assert queue["priority_tier"].tolist() == ["ready_non_cmv", "already_modeled"]
+    assert queue["beta_group_id"].tolist() == ["group-b", "group-a"]
+    assert queue["ready_for_new_boltz"].tolist() == [True, False]
 
 
 def _deng_hla_matches() -> pd.DataFrame:
