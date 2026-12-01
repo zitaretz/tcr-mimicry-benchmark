@@ -161,6 +161,16 @@ python scripts/build_deng_hla_beta_group_summary.py
 This writes `results/tables/deng_beta_atlas_hla_beta_group_summary.tsv` and a
 top RNF43-3/TGFBR2-4 beta-group plot under `results/`.
 
+Rank the Deng-supported candidate pairs to decide which LS-vs-viral TCR-pMHC
+structures to model next:
+
+```bash
+python scripts/build_deng_structure_priority_queue.py
+```
+
+This writes `results/tables/deng_structure_priority_queue.tsv` and
+`results/figures/deng_structure_priority_queue.png`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
