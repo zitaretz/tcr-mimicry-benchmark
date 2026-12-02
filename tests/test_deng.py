@@ -21,6 +21,7 @@ from tcrmimicry.deng import (
     DENG_SAMPLE_METADATA_COLUMNS,
     DENG_SPECIFICITY_COHORT_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_COLUMNS,
+    DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS,
     DENG_SPECIFICITY_PROFILE_COLUMNS,
     DENG_SPECIFICITY_SAMPLE_COLUMNS,
     DENG_SPECIFICITY_STATUS_MODEL_COLUMNS,
@@ -38,6 +39,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_sample_burden,
     build_deng_specificity_cohort_summary,
     build_deng_specificity_epitope_matrix,
+    build_deng_specificity_epitope_status_model,
     build_deng_specificity_profile_matrix,
     build_deng_specificity_sample_summary,
     build_deng_specificity_status_model,
@@ -733,6 +735,37 @@ def test_build_deng_specificity_status_model_permutates_within_material() -> Non
     assert 0.0 < previvor_control["p_value_two_sided"] <= 1.0
 
 
+def test_build_deng_specificity_epitope_status_model_uses_hla_carriers() -> None:
+    model = build_deng_specificity_epitope_status_model(
+        _deng_specificity_epitope_status_matrix(),
+        permutations=20,
+        seed=5,
+    )
+
+    assert list(model.columns) == list(DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS)
+    assert model.shape[0] == 12
+    assert set(model["epitope_id"]) == {"MSH3", "RNF43-3"}
+    assert set(model["permutation_count"]) == {20}
+
+    rnf43_previvor_control = model.loc[
+        model["epitope_id"].eq("RNF43-3")
+        & model["endpoint"].eq("rarefied_viral_neighbor_beta_groups")
+        & model["contrast"].eq("Previvor_minus_Control")
+    ].iloc[0]
+    assert rnf43_previvor_control["first_sample_count"] == 2
+    assert rnf43_previvor_control["second_sample_count"] == 2
+    assert rnf43_previvor_control["observed_material_adjusted_diff"] == 2.0
+
+    msh3_previvor_control = model.loc[
+        model["epitope_id"].eq("MSH3")
+        & model["endpoint"].eq("rarefied_viral_neighbor_beta_groups")
+        & model["contrast"].eq("Previvor_minus_Control")
+    ].iloc[0]
+    assert msh3_previvor_control["first_sample_count"] == 2
+    assert msh3_previvor_control["second_sample_count"] == 0
+    assert msh3_previvor_control["material_count"] == 0
+
+
 def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> None:
     queue = build_deng_structure_priority_queue(
         hla_beta_group_summary=pd.DataFrame(
@@ -878,3 +911,25 @@ def _deng_specificity_sample_summary() -> pd.DataFrame:
             "viral_neighbor_epitopes": [0, 1, 1, 0, 2, 1],
         }
     )
+
+
+def _deng_specificity_epitope_status_matrix() -> pd.DataFrame:
+    base = _deng_specificity_sample_summary()
+    rnf43 = base.assign(
+        epitope_id="RNF43-3",
+        hla="HLA-A*02:01",
+        donor_has_hla=True,
+    )
+    msh3 = base.assign(
+        epitope_id="MSH3",
+        hla="HLA-B*07:02",
+        donor_has_hla=[
+            False,
+            True,
+            True,
+            False,
+            True,
+            True,
+        ],
+    )
+    return pd.concat([rnf43, msh3], ignore_index=True)

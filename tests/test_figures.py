@@ -10,6 +10,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
@@ -31,6 +32,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_sample_burden,
     plot_deng_boltz_decision_summary,
     plot_deng_specificity_epitope_heatmap,
+    plot_deng_specificity_epitope_status_model,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
@@ -54,6 +56,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
     save_deng_boltz_decision_figure,
+    save_deng_specificity_epitope_status_model_figure,
     save_deng_specificity_heatmap_figure,
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
@@ -481,6 +484,21 @@ def test_plot_deng_specificity_status_model_writes_png(tmp_path: Path) -> None:
     out = save_deng_specificity_status_model_figure(
         figure,
         tmp_path / DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_epitope_status_model_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_epitope_status_model(
+        _deng_specificity_epitope_status_model()
+    )
+
+    out = save_deng_specificity_epitope_status_model_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -995,6 +1013,27 @@ def _deng_specificity_status_model() -> pd.DataFrame:
             ],
             "observed_material_adjusted_diff": [0.12, 0.08, 0.04],
             "p_value_two_sided": [0.20, 0.28, 0.62],
+        }
+    )
+
+
+def _deng_specificity_epitope_status_model() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "epitope_id": ["RNF43-3", "RNF43-3", "RNF43-3", "MSH3", "MSH3", "MSH3"],
+            "hla": ["HLA-A*02:01", "HLA-A*02:01", "HLA-A*02:01"]
+            + ["HLA-B*07:02"] * 3,
+            "endpoint": ["rarefied_viral_neighbor_beta_groups"] * 6,
+            "contrast": [
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+                "Previvor_minus_Survivor",
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+                "Previvor_minus_Survivor",
+            ],
+            "observed_material_adjusted_diff": [0.12, 0.08, 0.04, -0.02, 0.11, -0.13],
+            "p_value_two_sided": [0.20, 0.28, 0.62, 0.84, 0.19, 0.35],
         }
     )
 

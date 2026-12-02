@@ -65,6 +65,9 @@ DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = "deng_beta_atlas_hla_epitope
 DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = "deng_beta_atlas_hla_beta_group_summary.png"
 DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT = "deng_specificity_epitope_heatmap.png"
 DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT = "deng_specificity_status_model.png"
+DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT = (
+    "deng_specificity_epitope_status_model.png"
+)
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
@@ -2829,6 +2832,113 @@ def plot_deng_specificity_status_model(status_model: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_deng_specificity_epitope_status_model(status_model: pd.DataFrame) -> Figure:
+    """Plot HLA-compatible Deng/Vilar cohort contrasts by LS epitope."""
+    if status_model.empty:
+        raise ValueError("Cannot plot an empty Deng specificity epitope-status model.")
+
+    plot_df = status_model.copy()
+    plot_df = plot_df.loc[plot_df["endpoint"].eq("rarefied_viral_neighbor_beta_groups")].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng epitope-status model without rarefied rows.")
+
+    plot_df["epitope_label"] = plot_df["epitope_id"].map(str) + "\n" + plot_df["hla"].map(str)
+    plot_df["observed_material_adjusted_diff"] = pd.to_numeric(
+        plot_df["observed_material_adjusted_diff"],
+        errors="coerce",
+    )
+    plot_df["p_value_two_sided"] = pd.to_numeric(
+        plot_df["p_value_two_sided"],
+        errors="coerce",
+    )
+    contrast_order = [
+        "Previvor_minus_Control",
+        "Survivor_minus_Control",
+        "Previvor_minus_Survivor",
+    ]
+    row_order = (
+        plot_df.loc[:, ["epitope_id", "hla", "epitope_label"]]
+        .drop_duplicates()
+        .sort_values(["epitope_id", "hla"])
+        ["epitope_label"]
+        .tolist()
+    )
+    values = (
+        plot_df.pivot_table(
+            index="epitope_label",
+            columns="contrast",
+            values="observed_material_adjusted_diff",
+            aggfunc="mean",
+        )
+        .reindex(index=row_order, columns=contrast_order)
+    )
+    p_values = (
+        plot_df.pivot_table(
+            index="epitope_label",
+            columns="contrast",
+            values="p_value_two_sided",
+            aggfunc="mean",
+        )
+        .reindex(index=row_order, columns=contrast_order)
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import TwoSlopeNorm
+
+    max_abs = max(0.1, float(values.abs().max().max()))
+    figure, axis = plt.subplots(
+        figsize=(7.2, max(3.2, 0.55 * len(values) + 1.5)),
+        layout="constrained",
+    )
+    heatmap = axis.imshow(
+        values.to_numpy(dtype=float),
+        aspect="auto",
+        interpolation="nearest",
+        cmap=plt.cm.RdYlGn.copy().with_extremes(bad="#dddddd"),
+        norm=TwoSlopeNorm(vmin=-max_abs, vcenter=0.0, vmax=max_abs),
+    )
+    colorbar = figure.colorbar(
+        heatmap,
+        ax=axis,
+        pad=0.03,
+        shrink=0.82,
+    )
+    colorbar.set_label("Adjusted difference", fontsize=9)
+
+    labels = [contrast.replace("_minus_", " - ") for contrast in contrast_order]
+    axis.set_xticks(range(len(contrast_order)), labels=labels, rotation=25, ha="right")
+    axis.set_yticks(range(len(row_order)), labels=row_order)
+    axis.set_title(
+        "HLA-compatible LS-viral signal by epitope",
+        weight="bold",
+        pad=12,
+    )
+
+    for row_index, epitope_label in enumerate(values.index):
+        for column_index, contrast in enumerate(values.columns):
+            diff = values.loc[epitope_label, contrast]
+            p_value = p_values.loc[epitope_label, contrast]
+            if pd.isna(diff):
+                continue
+            axis.text(
+                column_index,
+                row_index,
+                f"{float(diff):+.2f}\np={float(p_value):.3f}",
+                ha="center",
+                va="center",
+                fontsize=8,
+                color="#252525",
+            )
+
+    axis.tick_params(length=0)
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    return figure
+
+
 def plot_deng_structure_priority_queue(
     priority_queue: pd.DataFrame,
     max_rows: int = 12,
@@ -3190,6 +3300,17 @@ def save_deng_specificity_status_model_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar specificity status-model figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_specificity_epitope_status_model_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar epitope status-model figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
