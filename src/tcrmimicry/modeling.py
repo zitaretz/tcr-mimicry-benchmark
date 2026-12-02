@@ -225,6 +225,18 @@ BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS = (
     *BOLTZ_DECOY_BATCH_COLUMNS,
 )
 
+DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS = (
+    "selection_rank",
+    "candidate_id",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "ls_model_input_id",
+    "viral_model_input_id",
+)
+
 BOLTZ_RUN_SUMMARY_COLUMNS = (
     "selection_rank",
     "batch_name",
@@ -929,6 +941,7 @@ def build_boltz_decoy_batch(
     max_decoys_per_source: int = 2,
     max_peptide_length_delta: int = 1,
     batch_name: str = "matched_boltz_decoy",
+    boltz_json_dir: str = "boltz_decoys",
 ) -> pd.DataFrame:
     """Build same-HLA wrong-pMHC Boltz rows for ready LS/viral TCR pairs."""
     if max_decoys_per_source <= 0:
@@ -971,6 +984,7 @@ def build_boltz_decoy_batch(
                     target_pmhc_context=target_context,
                     decoy_rank=decoy_rank,
                     batch_name=batch_name,
+                    boltz_json_dir=boltz_json_dir,
                 )
                 for decoy_rank, target_pmhc in enumerate(
                     decoy_targets.to_dict("records"),
@@ -1018,6 +1032,50 @@ def build_boltz_decoy_submit_batch(
     return submit_batch.assign(
         submit_rank=range(1, len(submit_batch) + 1),
     ).loc[:, list(BOLTZ_DECOY_SUBMIT_BATCH_COLUMNS)]
+
+
+def build_deng_priority_boltz_decoy_pairs(
+    deng_priority_batch: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse native Deng Boltz rows to paired LS/viral inputs for decoys."""
+    if deng_priority_batch.empty:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS)
+
+    native_batch = deng_priority_batch.loc[
+        deng_priority_batch["target_context"].isin(["ls", "viral"])
+    ]
+    rows = []
+    for _, group in native_batch.groupby("candidate_id", sort=False):
+        by_context = {
+            _text(row["target_context"]): row for row in group.to_dict("records")
+        }
+        if set(by_context) != {"ls", "viral"}:
+            continue
+
+        ls_row = by_context["ls"]
+        viral_row = by_context["viral"]
+        rows.append(
+            {
+                "selection_rank": int(ls_row["selection_rank"]),
+                "candidate_id": ls_row["candidate_id"],
+                "candidate_tier": ls_row["candidate_tier"],
+                "triage_score": int(ls_row["triage_score"]),
+                "ls_clone_id": ls_row["ls_clone_id"],
+                "ls_epitope": ls_row["ls_epitope"],
+                "viral_antigen_species": ls_row["viral_antigen_species"],
+                "ls_model_input_id": ls_row["model_input_id"],
+                "viral_model_input_id": viral_row["model_input_id"],
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS)
+        .sort_values(["selection_rank", "candidate_id"])
+        .reset_index(drop=True)
+    )
 
 
 def _select_deng_priority_pairs(
@@ -1368,6 +1426,7 @@ def _boltz_decoy_row(
     target_pmhc_context: str,
     decoy_rank: int,
     batch_name: str,
+    boltz_json_dir: str,
 ) -> dict[str, object]:
     decoy_kind = f"{source_tcr_context}_tcr_on_decoy_{target_pmhc_context}_pmhc"
     decoy_id = _decoy_candidate_id(
@@ -1419,7 +1478,7 @@ def _boltz_decoy_row(
         "hla_sequence": target_pmhc["hla_sequence"],
         "b2m_sequence": target_pmhc["b2m_sequence"],
         "boltz_run_name": f"{batch_name}__{model_input_id}",
-        "boltz_json": f"boltz_decoys/{model_input_id}.json",
+        "boltz_json": f"{boltz_json_dir.rstrip('/')}/{model_input_id}.json",
     }
 
 
