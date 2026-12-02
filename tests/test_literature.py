@@ -85,7 +85,7 @@ def test_known_crossreactive_pair_reference_table_is_valid() -> None:
     validate_known_crossreactive_pairs(pairs)
 
     assert list(pairs.columns) == list(CROSSREACTIVE_PAIR_COLUMNS)
-    assert pairs["label"].astype(int).value_counts().to_dict() == {1: 3, 0: 1}
+    assert pairs["label"].astype(int).value_counts().to_dict() == {1: 4, 0: 1}
 
 
 def _pairs() -> pd.DataFrame:
