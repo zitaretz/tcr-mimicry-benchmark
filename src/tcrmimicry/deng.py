@@ -401,6 +401,12 @@ DENG_SPECIFICITY_STATUS_MODEL_COLUMNS = (
     "p_value_two_sided",
 )
 
+DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS = (
+    "epitope_id",
+    "hla",
+    *DENG_SPECIFICITY_STATUS_MODEL_COLUMNS,
+)
+
 DENG_STRUCTURE_PRIORITY_COLUMNS = (
     "structure_priority_rank",
     "structure_priority_score",
@@ -1647,6 +1653,60 @@ def build_deng_specificity_status_model(
             row["permuted_sd"] = 0.0
 
     return pd.DataFrame(rows).loc[:, DENG_SPECIFICITY_STATUS_MODEL_COLUMNS].reset_index(drop=True)
+
+
+def build_deng_specificity_epitope_status_model(
+    epitope_matrix: pd.DataFrame,
+    endpoints: Iterable[str] = (
+        "rarefied_viral_neighbor_beta_groups",
+        "viral_neighbor_beta_groups",
+    ),
+    permutations: int = 5_000,
+    seed: int = 29,
+) -> pd.DataFrame:
+    """Compare Deng/Vilar cohort-status signal for each HLA-compatible epitope."""
+    endpoints = tuple(endpoints)
+    if epitope_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS)
+
+    data = epitope_matrix.copy()
+    for column in ("epitope_id", "hla", "donor_has_hla"):
+        if column not in data:
+            data[column] = ""
+
+    data["epitope_id"] = data["epitope_id"].map(_text)
+    data["hla"] = data["hla"].map(_text)
+    data["donor_has_hla"] = data["donor_has_hla"].map(_bool)
+    data = data.loc[
+        data["donor_has_hla"] & data["epitope_id"].ne("") & data["hla"].ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS)
+
+    rows = []
+    for index, ((epitope_id, hla), group) in enumerate(
+        data.groupby(["epitope_id", "hla"], sort=True)
+    ):
+        model = build_deng_specificity_status_model(
+            group,
+            endpoints=endpoints,
+            permutations=permutations,
+            seed=seed + index,
+        )
+        if model.empty:
+            continue
+        model.insert(0, "hla", hla)
+        model.insert(0, "epitope_id", epitope_id)
+        rows.append(model)
+
+    if not rows:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS)
+
+    return (
+        pd.concat(rows, ignore_index=True)
+        .loc[:, DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS]
+        .reset_index(drop=True)
+    )
 
 
 def build_deng_structure_priority_queue(
