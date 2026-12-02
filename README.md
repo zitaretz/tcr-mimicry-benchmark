@@ -182,6 +182,15 @@ By default this writes `results/tables/deng_boltz_append_batch.tsv` and
 payloads under `results/model_inputs/ls_viral_tcr_pmhc/boltz_deng_priority/`
 for the top non-CMV pair and the top two public-CMV controls.
 
+Summarize local run folders for that append batch, keeping the Deng support
+rank and exact beta-group metadata next to each Boltz job status:
+
+```bash
+python scripts/build_deng_boltz_append_run_summary.py
+```
+
+This writes `results/tables/deng_boltz_append_run_summary.tsv`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
