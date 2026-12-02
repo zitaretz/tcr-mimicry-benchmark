@@ -19,6 +19,10 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
+    DENG_SPECIFICITY_COHORT_COLUMNS,
+    DENG_SPECIFICITY_EPITOPE_COLUMNS,
+    DENG_SPECIFICITY_PROFILE_COLUMNS,
+    DENG_SPECIFICITY_SAMPLE_COLUMNS,
     DENG_STRUCTURE_PRIORITY_COLUMNS,
     DENG_TCR_BETA_COLUMNS,
     annotate_deng_beta_atlas_sample_burden,
@@ -31,6 +35,10 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
+    build_deng_specificity_cohort_summary,
+    build_deng_specificity_epitope_matrix,
+    build_deng_specificity_profile_matrix,
+    build_deng_specificity_sample_summary,
     build_deng_structure_priority_queue,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
@@ -92,9 +100,7 @@ def test_build_archive_file_inventory_lists_sample_tsv_members(tmp_path: Path) -
     inventory = build_archive_file_inventory(archive_path)
 
     assert list(inventory.columns) == list(DENG_ARCHIVE_FILE_COLUMNS)
-    assert inventory["archive_member"].tolist() == [
-        "AB-TCR_ALL_277_samples/P_ABDL85.tsv"
-    ]
+    assert inventory["archive_member"].tolist() == ["AB-TCR_ALL_277_samples/P_ABDL85.tsv"]
     assert inventory["sample_id"].tolist() == ["P_ABDL85"]
 
 
@@ -197,9 +203,7 @@ def test_normalize_archive_member_reads_zip_tsv(tmp_path: Path) -> None:
             "6.19E-05\t7.84E-05\tIn\n",
         )
 
-        normalized = normalize_archive_member(
-            archive, "AB-TCR_ALL_277_samples/S_ABDL121.tsv"
-        )
+        normalized = normalize_archive_member(archive, "AB-TCR_ALL_277_samples/S_ABDL121.tsv")
 
     assert normalized["sample_id"].tolist() == ["S_ABDL121"]
     assert normalized["cdr3b"].tolist() == ["CASSLEMGRNSPLHF"]
@@ -490,9 +494,7 @@ def test_build_deng_beta_atlas_hla_compatible_burden_filters_by_donor_hla() -> N
     assert p_sample["hla_compatible_recurrent_ls_beta_groups"] == 2
     assert p_sample["hla_compatible_viral_neighbor_ls_beta_rows"] == 1
     assert p_sample["hla_compatible_exact_viral_reuse_ls_beta_groups"] == 1
-    assert p_sample["hla_compatible_recurrent_ls_beta_rows_per_million"] == (
-        666666.6666666666
-    )
+    assert p_sample["hla_compatible_recurrent_ls_beta_rows_per_million"] == (666666.6666666666)
 
     s_sample = burden.loc[burden["sample_id"].eq("S_ABDL121")].iloc[0]
     assert s_sample["vdjdb_viral_beta_rows"] == 1
@@ -546,18 +548,13 @@ def test_build_deng_beta_atlas_hla_compatible_cohort_summary_groups_status() -> 
         )
     )
 
-    assert list(summary.columns) == list(
-        DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
-    )
+    assert list(summary.columns) == list(DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS)
 
     control = summary.loc[summary["cohort_status"].eq("Control")].iloc[0]
     assert control["sample_count"] == 2
     assert control["hla_compatible_viral_neighbor_ls_positive_samples"] == 1
     assert control["hla_compatible_viral_neighbor_ls_beta_rows"] == 1
-    assert (
-        control["hla_compatible_viral_neighbor_ls_beta_rows_per_million_median"]
-        == 5.0
-    )
+    assert control["hla_compatible_viral_neighbor_ls_beta_rows_per_million_median"] == 5.0
 
 
 def test_build_deng_beta_atlas_hla_epitope_summary_filters_compatible_hits() -> None:
@@ -595,8 +592,7 @@ def test_build_deng_beta_atlas_hla_cohort_epitope_summary_adds_denominators() ->
     assert list(summary.columns) == list(DENG_BETA_ATLAS_HLA_COHORT_EPITOPE_COLUMNS)
 
     control = summary.loc[
-        summary["epitope_id"].eq("RNF43-3")
-        & summary["cohort_status"].eq("Control")
+        summary["epitope_id"].eq("RNF43-3") & summary["cohort_status"].eq("Control")
     ].iloc[0]
     assert control["input_material"] == "PBMCs"
     assert control["cohort_sample_count"] == 2
@@ -655,6 +651,60 @@ def test_build_deng_beta_atlas_hla_beta_group_summary_adds_model_tags() -> None:
     assert group_a["structure_ready_candidate_count"] == 1
     assert group_a["boltz_succeeded_candidate_count"] == 1
     assert group_a["modeled_viral_species"] == "YFV"
+
+
+def test_build_deng_specificity_profile_matrix_adds_rarefied_hits() -> None:
+    matrix = build_deng_specificity_profile_matrix(
+        matches=_deng_hla_matches(),
+        burden=_deng_specificity_burden(),
+        beta_group_summary=_deng_specificity_beta_groups(),
+        rarefaction_depth=10,
+    )
+
+    assert list(matrix.columns) == list(DENG_SPECIFICITY_PROFILE_COLUMNS)
+    assert matrix.shape[0] == 4
+
+    p_group_a = matrix.loc[
+        matrix["sample_id"].eq("P1") & matrix["beta_group_id"].eq("group-a")
+    ].iloc[0]
+    assert bool(p_group_a["donor_has_hla"]) is True
+    assert p_group_a["viral_neighbor_match_rows"] == 1
+    assert p_group_a["exact_viral_reuse_match_rows"] == 1
+    assert p_group_a["boltz_modeled_viral_neighbor_match_rows"] == 1
+    assert 0 < p_group_a["rarefied_viral_neighbor_match_probability"] < 1
+
+    s_group_a = matrix.loc[
+        matrix["sample_id"].eq("S1") & matrix["beta_group_id"].eq("group-a")
+    ].iloc[0]
+    assert bool(s_group_a["donor_has_hla"]) is False
+    assert s_group_a["hla_compatible_match_rows"] == 0
+
+
+def test_build_deng_specificity_epitope_and_sample_summaries() -> None:
+    profile = build_deng_specificity_profile_matrix(
+        matches=_deng_hla_matches(),
+        burden=_deng_specificity_burden(),
+        beta_group_summary=_deng_specificity_beta_groups(),
+        rarefaction_depth=10,
+    )
+    epitope = build_deng_specificity_epitope_matrix(profile)
+    sample = build_deng_specificity_sample_summary(epitope)
+    cohort = build_deng_specificity_cohort_summary(sample)
+
+    assert list(epitope.columns) == list(DENG_SPECIFICITY_EPITOPE_COLUMNS)
+    assert list(sample.columns) == list(DENG_SPECIFICITY_SAMPLE_COLUMNS)
+    assert list(cohort.columns) == list(DENG_SPECIFICITY_COHORT_COLUMNS)
+
+    p_sample = sample.loc[sample["sample_id"].eq("P1")].iloc[0]
+    assert p_sample["viral_neighbor_beta_groups"] == 1
+    assert p_sample["viral_neighbor_epitopes"] == 1
+    assert p_sample["exact_viral_reuse_beta_groups"] == 1
+    assert p_sample["boltz_modeled_viral_neighbor_beta_groups"] == 1
+
+    previvor = cohort.loc[cohort["cohort_status"].eq("Previvor")].iloc[0]
+    assert previvor["sample_count"] == 1
+    assert previvor["positive_sample_count"] == 1
+    assert previvor["median_viral_neighbor_beta_groups"] == 1
 
 
 def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> None:
@@ -748,5 +798,37 @@ def _deng_hla_matches() -> pd.DataFrame:
             "hla_a_2": ["A*03:01", "A*03:01", "A*02:01", "A*11:01"],
             "hla_b_1": ["B*08:01", "B*08:01", "B*07:02", "B*08:01"],
             "hla_b_2": ["B*15:01", "B*15:01", "B*15:01", "B*15:01"],
+        }
+    )
+
+
+def _deng_specificity_burden() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["P1", "S1"],
+            "cohort_status": ["Previvor", "Survivor"],
+            "input_material": ["Blood", "PBMCs"],
+            "productive_beta_rows": [100, 120],
+            "productive_templates": [150, 180],
+            "hla_a_1": ["A*02:01", "A*01:01"],
+            "hla_a_2": ["A*03:01", "A*03:01"],
+            "hla_b_1": ["B*08:01", "B*07:02"],
+            "hla_b_2": ["B*15:01", "B*15:01"],
+        }
+    )
+
+
+def _deng_specificity_beta_groups() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "beta_group_id": ["group-a", "group-c"],
+            "epitope_id": ["RNF43-3", "MSH3"],
+            "hla": ["HLA-A*02:01", "HLA-B*07:02"],
+            "cdr3b": ["CASSA", "CASSC"],
+            "trbv": ["TRBV5-5", "TRBV7-2"],
+            "trbj": ["TRBJ1-6", "TRBJ2-7"],
+            "has_viral_neighbor": [True, True],
+            "has_exact_viral_cdr3b_reuse": [True, False],
+            "boltz_succeeded_candidate_count": [1, 0],
         }
     )
