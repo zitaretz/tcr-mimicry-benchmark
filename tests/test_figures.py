@@ -10,6 +10,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
@@ -31,6 +32,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_hla_epitope_summary,
     plot_deng_beta_atlas_sample_burden,
     plot_deng_boltz_decision_summary,
+    plot_deng_specificity_beta_group_drivers,
     plot_deng_specificity_epitope_heatmap,
     plot_deng_specificity_epitope_status_model,
     plot_deng_specificity_status_model,
@@ -56,6 +58,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
     save_deng_boltz_decision_figure,
+    save_deng_specificity_beta_group_driver_figure,
     save_deng_specificity_epitope_status_model_figure,
     save_deng_specificity_heatmap_figure,
     save_deng_specificity_status_model_figure,
@@ -499,6 +502,21 @@ def test_plot_deng_specificity_epitope_status_model_writes_png(tmp_path: Path) -
     out = save_deng_specificity_epitope_status_model_figure(
         figure,
         tmp_path / DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_beta_group_drivers_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_beta_group_drivers(
+        _deng_specificity_beta_group_drivers()
+    )
+
+    out = save_deng_specificity_beta_group_driver_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1034,6 +1052,26 @@ def _deng_specificity_epitope_status_model() -> pd.DataFrame:
             ],
             "observed_material_adjusted_diff": [0.12, 0.08, 0.04, -0.02, 0.11, -0.13],
             "p_value_two_sided": [0.20, 0.28, 0.62, 0.84, 0.19, 0.35],
+        }
+    )
+
+
+def _deng_specificity_beta_group_drivers() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "beta_group_id": ["group-a", "group-a", "group-b", "group-b"],
+            "epitope_id": ["RNF43-3", "RNF43-3", "TGFBR2-4", "TGFBR2-4"],
+            "cdr3b": ["CASSA", "CASSA", "CASSB", "CASSB"],
+            "trbv": ["TRBV5-5", "TRBV5-5", "TRBV7-3", "TRBV7-3"],
+            "trbj": ["TRBJ1-6", "TRBJ1-6", "TRBJ2-5", "TRBJ2-5"],
+            "contrast": [
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+            ],
+            "observed_material_adjusted_diff": [0.12, -0.33, -0.41, 0.07],
+            "abs_observed_material_adjusted_diff": [0.12, 0.33, 0.41, 0.07],
         }
     )
 

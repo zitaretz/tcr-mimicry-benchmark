@@ -407,6 +407,29 @@ DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS = (
     *DENG_SPECIFICITY_STATUS_MODEL_COLUMNS,
 )
 
+DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS = (
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "contrast",
+    "first_status",
+    "second_status",
+    "first_sample_count",
+    "second_sample_count",
+    "material_count",
+    "first_positive_sample_count",
+    "second_positive_sample_count",
+    "first_match_rows",
+    "second_match_rows",
+    "first_material_adjusted_mean",
+    "second_material_adjusted_mean",
+    "observed_material_adjusted_diff",
+    "abs_observed_material_adjusted_diff",
+)
+
 DENG_STRUCTURE_PRIORITY_COLUMNS = (
     "structure_priority_rank",
     "structure_priority_score",
@@ -1705,6 +1728,133 @@ def build_deng_specificity_epitope_status_model(
     return (
         pd.concat(rows, ignore_index=True)
         .loc[:, DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_specificity_beta_group_status_drivers(
+    profile_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Rank exact LS-viral beta groups by material-adjusted status differences."""
+    if profile_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS)
+
+    data = profile_matrix.copy()
+    for column in (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "beta_group_id",
+        "epitope_id",
+        "hla",
+        "cdr3b",
+        "trbv",
+        "trbj",
+        "donor_has_hla",
+        "has_viral_neighbor",
+        "viral_neighbor_match_rows",
+        "rarefied_viral_neighbor_match_probability",
+    ):
+        if column not in data:
+            data[column] = ""
+
+    for column in (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "beta_group_id",
+        "epitope_id",
+        "hla",
+        "cdr3b",
+        "trbv",
+        "trbj",
+    ):
+        data[column] = data[column].map(_text)
+    for column in ("donor_has_hla", "has_viral_neighbor"):
+        data[column] = data[column].map(_bool)
+    data["viral_neighbor_match_rows"] = (
+        pd.to_numeric(data["viral_neighbor_match_rows"], errors="coerce")
+        .fillna(0)
+        .astype(int)
+    )
+    data["rarefied_viral_neighbor_match_probability"] = pd.to_numeric(
+        data["rarefied_viral_neighbor_match_probability"],
+        errors="coerce",
+    ).fillna(0.0)
+
+    data = data.loc[
+        data["sample_id"].ne("")
+        & data["cohort_status"].isin(_DENG_STATUS_ORDER)
+        & data["input_material"].isin(_DENG_MATERIAL_ORDER)
+        & data["donor_has_hla"]
+        & data["has_viral_neighbor"]
+        & data["beta_group_id"].ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS)
+
+    positive_ids = (
+        data.groupby("beta_group_id")["viral_neighbor_match_rows"].transform("sum").gt(0)
+    )
+    data = data.loc[positive_ids].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS)
+
+    rows = []
+    group_columns = ["beta_group_id", "epitope_id", "hla", "cdr3b", "trbv", "trbj"]
+    for key, group in data.groupby(group_columns, sort=True):
+        beta_group_id, epitope_id, hla, cdr3b, trbv, trbj = key
+        for first_status, second_status in _DENG_SPECIFICITY_STATUS_CONTRASTS:
+            first_rows = group.loc[group["cohort_status"].eq(first_status)]
+            second_rows = group.loc[group["cohort_status"].eq(second_status)]
+            status_difference = _material_adjusted_status_difference(
+                group,
+                "rarefied_viral_neighbor_match_probability",
+                first_status,
+                second_status,
+            )
+            rows.append(
+                {
+                    "beta_group_id": beta_group_id,
+                    "epitope_id": epitope_id,
+                    "hla": hla,
+                    "cdr3b": cdr3b,
+                    "trbv": trbv,
+                    "trbj": trbj,
+                    "contrast": f"{first_status}_minus_{second_status}",
+                    "first_status": first_status,
+                    "second_status": second_status,
+                    **status_difference,
+                    "first_positive_sample_count": int(
+                        first_rows["viral_neighbor_match_rows"].gt(0).sum()
+                    ),
+                    "second_positive_sample_count": int(
+                        second_rows["viral_neighbor_match_rows"].gt(0).sum()
+                    ),
+                    "first_match_rows": int(first_rows["viral_neighbor_match_rows"].sum()),
+                    "second_match_rows": int(second_rows["viral_neighbor_match_rows"].sum()),
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS)
+
+    drivers = pd.DataFrame(rows)
+    drivers["abs_observed_material_adjusted_diff"] = drivers[
+        "observed_material_adjusted_diff"
+    ].abs()
+
+    return (
+        drivers.sort_values(
+            [
+                "abs_observed_material_adjusted_diff",
+                "epitope_id",
+                "beta_group_id",
+                "contrast",
+            ],
+            ascending=[False, True, True, True],
+        )
+        .loc[:, DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS]
         .reset_index(drop=True)
     )
 

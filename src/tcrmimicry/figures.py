@@ -68,6 +68,9 @@ DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT = "deng_specificity_status_model.png
 DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT = (
     "deng_specificity_epitope_status_model.png"
 )
+DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
+    "deng_specificity_beta_group_drivers.png"
+)
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
@@ -2939,6 +2942,111 @@ def plot_deng_specificity_epitope_status_model(status_model: pd.DataFrame) -> Fi
     return figure
 
 
+def plot_deng_specificity_beta_group_drivers(
+    drivers: pd.DataFrame,
+    max_rows: int = 12,
+) -> Figure:
+    """Plot exact beta groups driving Deng/Vilar cohort contrasts."""
+    if drivers.empty:
+        raise ValueError("Cannot plot an empty Deng specificity beta-group driver table.")
+
+    plot_df = drivers.copy()
+    for column in (
+        "observed_material_adjusted_diff",
+        "abs_observed_material_adjusted_diff",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+
+    key_columns = ["beta_group_id", "epitope_id", "cdr3b", "trbv", "trbj"]
+    top_groups = (
+        plot_df.sort_values("abs_observed_material_adjusted_diff", ascending=False)
+        .drop_duplicates("beta_group_id")
+        .head(max_rows)
+        ["beta_group_id"]
+    )
+    plot_df = plot_df.loc[plot_df["beta_group_id"].isin(top_groups)].copy()
+    plot_df["driver_label"] = (
+        plot_df["epitope_id"].map(str)
+        + " | "
+        + plot_df["cdr3b"].map(str)
+        + "\n"
+        + plot_df["trbv"].map(str)
+        + "/"
+        + plot_df["trbj"].map(str)
+    )
+    contrast_order = [
+        "Previvor_minus_Control",
+        "Survivor_minus_Control",
+        "Previvor_minus_Survivor",
+    ]
+    row_order = (
+        plot_df.groupby([*key_columns, "driver_label"], sort=False)[
+            "abs_observed_material_adjusted_diff"
+        ]
+        .max()
+        .sort_values(ascending=False)
+        .reset_index()["driver_label"]
+        .tolist()
+    )
+    values = (
+        plot_df.pivot_table(
+            index="driver_label",
+            columns="contrast",
+            values="observed_material_adjusted_diff",
+            aggfunc="mean",
+        )
+        .reindex(index=row_order, columns=contrast_order)
+        .fillna(0.0)
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import TwoSlopeNorm
+
+    max_abs = max(0.05, float(values.abs().max().max()))
+    figure, axis = plt.subplots(
+        figsize=(8.4, max(4.4, 0.42 * len(values) + 1.9)),
+        layout="constrained",
+    )
+    heatmap = axis.imshow(
+        values.to_numpy(dtype=float),
+        aspect="auto",
+        interpolation="nearest",
+        cmap=plt.cm.RdYlGn.copy().with_extremes(bad="#dddddd"),
+        norm=TwoSlopeNorm(vmin=-max_abs, vcenter=0.0, vmax=max_abs),
+    )
+    colorbar = figure.colorbar(heatmap, ax=axis, pad=0.02, shrink=0.85)
+    colorbar.set_label("Adjusted difference", fontsize=9)
+
+    labels = [contrast.replace("_minus_", " - ") for contrast in contrast_order]
+    axis.set_xticks(range(len(contrast_order)), labels=labels, rotation=25, ha="right")
+    axis.set_yticks(range(len(row_order)), labels=row_order, fontsize=8)
+    axis.set_title(
+        "Exact TCRbeta groups driving LS-viral status shifts",
+        weight="bold",
+        pad=12,
+    )
+
+    for row_index, driver_label in enumerate(values.index):
+        for column_index, contrast in enumerate(values.columns):
+            axis.text(
+                column_index,
+                row_index,
+                f"{values.loc[driver_label, contrast]:+.2f}",
+                ha="center",
+                va="center",
+                fontsize=7,
+                color="#252525",
+            )
+
+    axis.tick_params(length=0)
+    for spine in axis.spines.values():
+        spine.set_visible(False)
+
+    return figure
+
+
 def plot_deng_structure_priority_queue(
     priority_queue: pd.DataFrame,
     max_rows: int = 12,
@@ -3311,6 +3419,17 @@ def save_deng_specificity_epitope_status_model_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar epitope status-model figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_specificity_beta_group_driver_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar beta-group driver figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
