@@ -214,6 +214,20 @@ These write the Deng cross-dock manifest, run summary, contact-preservation
 tables, compact decision TSV, Markdown report, and PNG summaries under
 `results/`.
 
+Build a small same-HLA wrong-pMHC null for those Deng cross-docks:
+
+```bash
+python scripts/build_deng_boltz_decoy_batch.py
+python scripts/build_deng_boltz_decoy_submit_batch.py
+python scripts/build_deng_boltz_decoy_run_summary.py
+python scripts/build_deng_boltz_decoy_null.py
+python scripts/build_deng_boltz_decoy_null_report.py
+```
+
+The first two commands write Boltz JSON payloads and a capped submission
+manifest; after those jobs are downloaded, the remaining commands write the
+observed-vs-decoy TSV, PNG, and Markdown report under `results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

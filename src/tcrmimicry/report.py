@@ -653,10 +653,14 @@ def render_boltz_atlas_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_boltz_decoy_null_markdown(decoy_null: pd.DataFrame) -> str:
+def render_boltz_decoy_null_markdown(
+    decoy_null: pd.DataFrame,
+    title: str = "LS-vs-viral Boltz decoy null",
+    figure_path: str = "../figures/ls_viral_boltz_decoy_null.png",
+) -> str:
     """Render a compact observed-vs-decoy Boltz null report."""
     lines = [
-        "# LS-vs-viral Boltz decoy null",
+        f"# {title}",
         "",
     ]
     if decoy_null.empty:
@@ -676,7 +680,7 @@ def render_boltz_decoy_null_markdown(decoy_null: pd.DataFrame) -> str:
             f"- Groups with an observed LS/viral cross-dock: {len(completed)}",
             f"- Observed cross-docks beating every matched decoy by ipTM: {len(beat_all)}",
             "",
-            "![Boltz decoy null](../figures/ls_viral_boltz_decoy_null.png)",
+            f"![Boltz decoy null]({figure_path})",
             "",
             "## Observed cross-docks",
             "",

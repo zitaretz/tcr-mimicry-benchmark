@@ -12,6 +12,7 @@ from tcrmimicry.modeling import (
     BOLTZ_RUN_SUMMARY_COLUMNS,
     BOLTZ_STRUCTURE_BATCH_COLUMNS,
     DENG_PRIORITY_BOLTZ_BATCH_COLUMNS,
+    DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS,
     DENG_PRIORITY_BOLTZ_RUN_SUMMARY_COLUMNS,
     STRUCTURE_MODEL_INPUT_COLUMNS,
     STRUCTURE_MODEL_PLAN_COLUMNS,
@@ -32,6 +33,7 @@ from tcrmimicry.modeling import (
     build_boltz_run_summary,
     build_boltz_structure_batch,
     build_deng_priority_boltz_batch,
+    build_deng_priority_boltz_decoy_pairs,
     build_deng_priority_boltz_run_summary,
     build_structure_model_inputs,
     build_structure_model_plan,
@@ -667,6 +669,24 @@ def test_build_deng_priority_boltz_batch_selects_ready_unmodeled_pairs() -> None
     ]
 
 
+def test_build_deng_priority_boltz_decoy_pairs_collapses_native_batch() -> None:
+    batch = build_deng_priority_boltz_batch(
+        _deng_priority_queue(),
+        _deng_priority_ready_model_inputs(),
+        _deng_priority_model_inputs(),
+        max_non_cmv=1,
+        max_public_cmv=1,
+    )
+
+    pairs = build_deng_priority_boltz_decoy_pairs(batch)
+
+    assert list(pairs.columns) == list(DENG_PRIORITY_BOLTZ_DECOY_PAIR_COLUMNS)
+    assert pairs["candidate_id"].tolist() == ["candidate:clean", "candidate:cmv"]
+    assert pairs["selection_rank"].tolist() == [1, 2]
+    assert pairs["ls_model_input_id"].tolist() == ["clean_ls", "cmv_ls"]
+    assert pairs["viral_model_input_id"].tolist() == ["clean_viral", "cmv_viral"]
+
+
 def test_build_deng_priority_boltz_run_summary_keeps_priority_metadata(
     tmp_path: Path,
 ) -> None:
@@ -811,6 +831,19 @@ def test_build_boltz_decoy_batch_selects_same_hla_wrong_peptides() -> None:
     ]
     assert batch["hla"].unique().tolist() == ["HLA-A*02:01"]
     assert batch["boltz_json"].str.startswith("boltz_decoys/").all()
+
+
+def test_build_boltz_decoy_batch_accepts_custom_json_dir() -> None:
+    batch = build_boltz_decoy_batch(
+        _decoy_ready_pairs(),
+        _decoy_model_inputs(),
+        max_decoys_per_source=2,
+        batch_name="deng_boltz_decoy",
+        boltz_json_dir="boltz_deng_decoy",
+    )
+
+    assert batch["batch_name"].unique().tolist() == ["deng_boltz_decoy"]
+    assert batch["boltz_json"].str.startswith("boltz_deng_decoy/").all()
 
 
 def test_build_boltz_decoy_submit_batch_prioritizes_first_decoys() -> None:
