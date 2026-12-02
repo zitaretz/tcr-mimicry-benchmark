@@ -19,6 +19,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
+    DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS,
     DENG_SPECIFICITY_COHORT_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS,
@@ -37,6 +38,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
+    build_deng_specificity_beta_group_status_drivers,
     build_deng_specificity_cohort_summary,
     build_deng_specificity_epitope_matrix,
     build_deng_specificity_epitope_status_model,
@@ -766,6 +768,24 @@ def test_build_deng_specificity_epitope_status_model_uses_hla_carriers() -> None
     assert msh3_previvor_control["material_count"] == 0
 
 
+def test_build_deng_specificity_beta_group_status_drivers_ranks_differences() -> None:
+    drivers = build_deng_specificity_beta_group_status_drivers(
+        _deng_specificity_beta_group_driver_matrix()
+    )
+
+    assert list(drivers.columns) == list(DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS)
+    assert drivers.shape[0] == 6
+    assert drivers["abs_observed_material_adjusted_diff"].is_monotonic_decreasing
+
+    top = drivers.iloc[0]
+    assert top["beta_group_id"] == "group-a"
+    assert top["contrast"] == "Previvor_minus_Control"
+    assert top["first_positive_sample_count"] == 1
+    assert top["second_positive_sample_count"] == 0
+    assert top["first_match_rows"] == 1
+    assert top["observed_material_adjusted_diff"] == 1.0
+
+
 def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> None:
     queue = build_deng_structure_priority_queue(
         hla_beta_group_summary=pd.DataFrame(
@@ -933,3 +953,31 @@ def _deng_specificity_epitope_status_matrix() -> pd.DataFrame:
         ],
     )
     return pd.concat([rnf43, msh3], ignore_index=True)
+
+
+def _deng_specificity_beta_group_driver_matrix() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["C1", "P1", "S1", "C1", "P1", "S1"],
+            "cohort_status": [
+                "Control",
+                "Previvor",
+                "Survivor",
+                "Control",
+                "Previvor",
+                "Survivor",
+            ],
+            "input_material": ["Blood"] * 6,
+            "beta_group_id": ["group-a", "group-a", "group-a", "group-b", "group-b", "group-b"],
+            "epitope_id": ["RNF43-3", "RNF43-3", "RNF43-3", "MSH3", "MSH3", "MSH3"],
+            "hla": ["HLA-A*02:01", "HLA-A*02:01", "HLA-A*02:01"]
+            + ["HLA-B*07:02"] * 3,
+            "cdr3b": ["CASSA", "CASSA", "CASSA", "CASSB", "CASSB", "CASSB"],
+            "trbv": ["TRBV5-5", "TRBV5-5", "TRBV5-5", "TRBV7-2", "TRBV7-2", "TRBV7-2"],
+            "trbj": ["TRBJ1-6", "TRBJ1-6", "TRBJ1-6", "TRBJ2-7", "TRBJ2-7", "TRBJ2-7"],
+            "donor_has_hla": [True, True, True, True, True, True],
+            "has_viral_neighbor": [True, True, True, True, True, True],
+            "viral_neighbor_match_rows": [0, 1, 0, 1, 0, 0],
+            "rarefied_viral_neighbor_match_probability": [0.0, 1.0, 0.0, 0.5, 0.0, 0.0],
+        }
+    )
