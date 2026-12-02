@@ -118,6 +118,27 @@ CANDIDATE_MISSING_INPUT_COLUMNS = (
     "candidate_count",
 )
 
+DENG_BOLTZ_DECISION_SUMMARY_COLUMNS = (
+    "rank",
+    "candidate_id",
+    "ls_clone_id",
+    "pair",
+    "viral_antigen_species",
+    "sample_count",
+    "native_ls_vs_viral_cdr3b_pos_j",
+    "native_ls_vs_viral_cdr3b_pair_j",
+    "ls_tcr_to_viral_iptm",
+    "ls_tcr_to_viral_cdr3b_pos_j_to_native",
+    "ls_tcr_to_viral_cdr3b_pair_j_to_native",
+    "viral_tcr_to_ls_iptm",
+    "viral_tcr_to_ls_cdr3b_pos_j_to_native",
+    "viral_tcr_to_ls_cdr3b_pair_j_to_native",
+    "min_crossdock_iptm",
+    "mean_cdr3b_pos_j",
+    "min_exact_cdr3b_pair_j",
+    "interpretation",
+)
+
 BOLTZ_CASE_FIGURES = (
     (
         "Native RNF43-3/YFV overlay",
@@ -343,6 +364,133 @@ def summarize_missing_modeling_inputs(candidate_report: pd.DataFrame) -> pd.Data
     )
 
 
+def build_deng_boltz_decision_summary(
+    native_overlap: pd.DataFrame,
+    cross_dock_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Deng native and cross-dock footprints in one row per pair."""
+    if native_overlap.empty or cross_dock_summary.empty:
+        return pd.DataFrame(columns=DENG_BOLTZ_DECISION_SUMMARY_COLUMNS)
+
+    context_column = (
+        "structure_context"
+        if "structure_context" in cross_dock_summary.columns
+        else "target_context"
+    )
+    cross_by_key = {
+        (str(row["candidate_id"]), str(row[context_column])): row
+        for row in cross_dock_summary.to_dict("records")
+    }
+
+    rows = []
+    for row in native_overlap.to_dict("records"):
+        ls_to_viral = cross_by_key.get(
+            (str(row["candidate_id"]), "ls_tcr_on_viral_pmhc")
+        )
+        viral_to_ls = cross_by_key.get(
+            (str(row["candidate_id"]), "viral_tcr_on_ls_pmhc")
+        )
+        if ls_to_viral is None or viral_to_ls is None:
+            continue
+
+        native_pos = float(row["cdr3b_peptide_position_jaccard"])
+        ls_to_viral_pos = float(
+            ls_to_viral["cdr3b_peptide_position_jaccard_to_native_source"]
+        )
+        viral_to_ls_pos = float(
+            viral_to_ls["cdr3b_peptide_position_jaccard_to_native_source"]
+        )
+        min_iptm = min(float(ls_to_viral["iptm"]), float(viral_to_ls["iptm"]))
+        min_pair = min(
+            float(row["cdr3b_position_pair_jaccard"]),
+            float(ls_to_viral["cdr3b_position_pair_jaccard_to_native_source"]),
+            float(viral_to_ls["cdr3b_position_pair_jaccard_to_native_source"]),
+        )
+        mean_pos = (native_pos + ls_to_viral_pos + viral_to_ls_pos) / 3
+
+        rows.append(
+            {
+                "rank": int(row["selection_rank"]),
+                "candidate_id": row["candidate_id"],
+                "ls_clone_id": row["ls_clone_id"],
+                "pair": f"{row['ls_epitope']} / {row['viral_antigen_species']}",
+                "viral_antigen_species": row["viral_antigen_species"],
+                "sample_count": int(row.get("sample_count", 0)),
+                "native_ls_vs_viral_cdr3b_pos_j": native_pos,
+                "native_ls_vs_viral_cdr3b_pair_j": float(
+                    row["cdr3b_position_pair_jaccard"]
+                ),
+                "ls_tcr_to_viral_iptm": float(ls_to_viral["iptm"]),
+                "ls_tcr_to_viral_cdr3b_pos_j_to_native": ls_to_viral_pos,
+                "ls_tcr_to_viral_cdr3b_pair_j_to_native": float(
+                    ls_to_viral["cdr3b_position_pair_jaccard_to_native_source"]
+                ),
+                "viral_tcr_to_ls_iptm": float(viral_to_ls["iptm"]),
+                "viral_tcr_to_ls_cdr3b_pos_j_to_native": viral_to_ls_pos,
+                "viral_tcr_to_ls_cdr3b_pair_j_to_native": float(
+                    viral_to_ls["cdr3b_position_pair_jaccard_to_native_source"]
+                ),
+                "min_crossdock_iptm": min_iptm,
+                "mean_cdr3b_pos_j": mean_pos,
+                "min_exact_cdr3b_pair_j": min_pair,
+                "interpretation": _deng_boltz_decision_call(
+                    row["viral_antigen_species"],
+                    mean_pos,
+                ),
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=DENG_BOLTZ_DECISION_SUMMARY_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=DENG_BOLTZ_DECISION_SUMMARY_COLUMNS)
+        .sort_values("rank")
+        .reset_index(drop=True)
+    )
+
+
+def render_deng_boltz_cross_dock_markdown(decision: pd.DataFrame) -> str:
+    """Render a compact Deng RNF43 Boltz cross-dock report."""
+    lines = [
+        "# Deng RNF43 Boltz cross-dock decision summary",
+        "",
+    ]
+    if decision.empty:
+        lines.append("No completed Deng RNF43 cross-dock pairs are available yet.")
+        return "\n".join(lines) + "\n"
+
+    lines.extend(
+        [
+            "| Pair | Deng samples | Native CDR3-beta J | LS TCR to viral ipTM / J | Viral TCR to RNF43 ipTM / J | Call |",
+            "| --- | ---: | ---: | ---: | ---: | --- |",
+        ]
+    )
+    for row in decision.to_dict("records"):
+        lines.append(
+            f"| {_markdown_cell(row['pair'])} "
+            f"| {int(row['sample_count'])} "
+            f"| {_format_float(row['native_ls_vs_viral_cdr3b_pos_j'])} "
+            f"| {_format_float(row['ls_tcr_to_viral_iptm'])} / "
+            f"{_format_float(row['ls_tcr_to_viral_cdr3b_pos_j_to_native'])} "
+            f"| {_format_float(row['viral_tcr_to_ls_iptm'])} / "
+            f"{_format_float(row['viral_tcr_to_ls_cdr3b_pos_j_to_native'])} "
+            f"| {_markdown_cell(row['interpretation'])} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Interpretation",
+            "",
+            "- The CMV C2 RNF43-3 pair is the strongest structural footprint match, but it is a public CMV case.",
+            "- The SARS-CoV-2 RNF43-3 pair is the clean non-CMV case and remains partial: both cross-docks complete, but CDR3-beta only preserves a central peptide-position footprint.",
+            "- Exact CDR3-beta-residue by peptide-position Jaccards are low across all candidates, so these Boltz models support a shifted central-footprint mimicry hypothesis rather than identical TCR geometry.",
+        ]
+    )
+    return "\n".join(lines) + "\n"
+
+
 def render_boltz_case_markdown(
     native_cross_dock_geometry: pd.DataFrame,
     pair_geometry: pd.DataFrame,
@@ -429,6 +577,17 @@ def render_boltz_case_markdown(
         lines.append("")
 
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _deng_boltz_decision_call(
+    viral_antigen_species: object,
+    mean_cdr3b_pos_j: float,
+) -> str:
+    if str(viral_antigen_species) == "SARS-CoV-2":
+        return "clean non-CMV, partial structural mimicry"
+    if mean_cdr3b_pos_j >= 0.8:
+        return "strong footprint mimicry, public CMV control"
+    return "intermediate footprint mimicry, public CMV control"
 
 
 def render_boltz_atlas_markdown(

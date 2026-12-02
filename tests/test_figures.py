@@ -9,6 +9,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
+    DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
@@ -26,6 +27,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_hla_beta_group_summary,
     plot_deng_beta_atlas_hla_epitope_summary,
     plot_deng_beta_atlas_sample_burden,
+    plot_deng_boltz_decision_summary,
     plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -47,6 +49,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_hla_beta_group_figure,
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
+    save_deng_boltz_decision_figure,
     save_deng_structure_priority_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -487,6 +490,21 @@ def test_plot_deng_structure_priority_queue_writes_png(
     out = save_deng_structure_priority_figure(
         figure,
         tmp_path / DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_boltz_decision_summary_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_deng_boltz_decision_summary(_deng_boltz_decision_summary())
+
+    out = save_deng_boltz_decision_figure(
+        figure,
+        tmp_path / DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -945,6 +963,22 @@ def _deng_structure_priority_queue() -> pd.DataFrame:
             "trbv": ["TRBV5-5", "TRBV7-9", "TRBV6-4"],
             "trbj": ["TRBJ1-6", "TRBJ2-7", "TRBJ2-2"],
             "sample_count": [5, 3, 2],
+        }
+    )
+
+
+def _deng_boltz_decision_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "rank": [1, 2],
+            "pair": ["RNF43-3 / SARS-CoV-2", "RNF43-3 / CMV"],
+            "interpretation": [
+                "clean non-CMV, partial structural mimicry",
+                "strong footprint mimicry, public CMV control",
+            ],
+            "native_ls_vs_viral_cdr3b_pos_j": [0.5, 1.0],
+            "ls_tcr_to_viral_cdr3b_pos_j_to_native": [0.4, 0.8],
+            "viral_tcr_to_ls_cdr3b_pos_j_to_native": [0.333, 1.0],
         }
     )
 

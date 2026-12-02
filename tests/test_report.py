@@ -5,6 +5,7 @@ from tcrmimicry.report import (
     BLOCKED_MODEL_INPUT_COLUMNS,
     CANDIDATE_MISSING_INPUT_COLUMNS,
     CANDIDATE_REPORT_COLUMNS,
+    DENG_BOLTZ_DECISION_SUMMARY_COLUMNS,
     MODEL_INPUT_SUMMARY_COLUMNS,
     NEIGHBOR_CLONE_SUMMARY_COLUMNS,
     NEIGHBOR_TOP_COLUMNS,
@@ -19,6 +20,7 @@ from tcrmimicry.report import (
     build_baseline_leaderboard,
     build_benchmark_report,
     build_candidate_report,
+    build_deng_boltz_decision_summary,
     build_model_input_report,
     build_neighbor_report,
     build_ready_model_pairs,
@@ -29,6 +31,7 @@ from tcrmimicry.report import (
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
+    render_deng_boltz_cross_dock_markdown,
     render_recurrent_viral_beta_group_markdown,
     render_recurrent_viral_endpoint_readiness_markdown,
     render_recurrent_viral_epitope_sensitivity_markdown,
@@ -296,6 +299,38 @@ def test_render_boltz_decoy_null_markdown_returns_empty_message() -> None:
     markdown = render_boltz_decoy_null_markdown(pd.DataFrame())
 
     assert "No Boltz decoy-null rows are available yet." in markdown
+
+
+def test_build_deng_boltz_decision_summary_combines_native_and_cross_docks() -> None:
+    decision = build_deng_boltz_decision_summary(
+        _deng_boltz_native_overlap(),
+        _deng_boltz_cross_dock_summary(),
+    )
+
+    assert list(decision.columns) == list(DENG_BOLTZ_DECISION_SUMMARY_COLUMNS)
+    assert decision["candidate_id"].tolist() == ["candidate:sars", "candidate:cmv"]
+    assert decision["sample_count"].tolist() == [1, 3]
+
+    sars = decision.iloc[0]
+    assert sars["pair"] == "RNF43-3 / SARS-CoV-2"
+    assert sars["min_crossdock_iptm"] == 0.773
+    assert sars["mean_cdr3b_pos_j"] == pytest.approx((0.5 + 0.4 + 0.333) / 3)
+    assert sars["min_exact_cdr3b_pair_j"] == 0.091
+    assert sars["interpretation"] == "clean non-CMV, partial structural mimicry"
+
+
+def test_render_deng_boltz_cross_dock_markdown_summarizes_decisions() -> None:
+    decision = build_deng_boltz_decision_summary(
+        _deng_boltz_native_overlap(),
+        _deng_boltz_cross_dock_summary(),
+    )
+
+    markdown = render_deng_boltz_cross_dock_markdown(decision)
+
+    assert markdown.startswith("# Deng RNF43 Boltz cross-dock decision summary")
+    assert "| RNF43-3 / SARS-CoV-2 | 1 | 0.500 | 0.773 / 0.400 |" in markdown
+    assert "clean non-CMV" in markdown
+    assert "shifted central-footprint mimicry hypothesis" in markdown
 
 
 def test_render_structure_decoy_clinical_markdown_summarizes_context() -> None:
@@ -1790,6 +1825,84 @@ def _baseline_metrics() -> pd.DataFrame:
             _baseline_metric("score_cdr3b_edit_similarity", average_precision=1.0),
         ]
     )
+
+
+def _deng_boltz_native_overlap() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "selection_rank": 1,
+                "candidate_id": "candidate:sars",
+                "ls_clone_id": "clone-sars",
+                "ls_epitope": "RNF43-3",
+                "viral_antigen_species": "SARS-CoV-2",
+                "sample_count": 1,
+                "cdr3b_peptide_position_jaccard": 0.5,
+                "cdr3b_position_pair_jaccard": 0.091,
+            },
+            {
+                "selection_rank": 2,
+                "candidate_id": "candidate:cmv",
+                "ls_clone_id": "clone-cmv",
+                "ls_epitope": "RNF43-3",
+                "viral_antigen_species": "CMV",
+                "sample_count": 3,
+                "cdr3b_peptide_position_jaccard": 1.0,
+                "cdr3b_position_pair_jaccard": 0.444,
+            },
+        ]
+    )
+
+
+def _deng_boltz_cross_dock_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _deng_boltz_cross_dock_row(
+                "candidate:sars",
+                "ls_tcr_on_viral_pmhc",
+                iptm=0.773,
+                peptide_j=0.4,
+                pair_j=0.214,
+            ),
+            _deng_boltz_cross_dock_row(
+                "candidate:sars",
+                "viral_tcr_on_ls_pmhc",
+                iptm=0.952,
+                peptide_j=0.333,
+                pair_j=0.182,
+            ),
+            _deng_boltz_cross_dock_row(
+                "candidate:cmv",
+                "ls_tcr_on_viral_pmhc",
+                iptm=0.913,
+                peptide_j=0.8,
+                pair_j=0.133,
+            ),
+            _deng_boltz_cross_dock_row(
+                "candidate:cmv",
+                "viral_tcr_on_ls_pmhc",
+                iptm=0.946,
+                peptide_j=1.0,
+                pair_j=0.273,
+            ),
+        ]
+    )
+
+
+def _deng_boltz_cross_dock_row(
+    candidate_id: str,
+    structure_context: str,
+    iptm: float,
+    peptide_j: float,
+    pair_j: float,
+) -> dict[str, object]:
+    return {
+        "candidate_id": candidate_id,
+        "structure_context": structure_context,
+        "iptm": iptm,
+        "cdr3b_peptide_position_jaccard_to_native_source": peptide_j,
+        "cdr3b_position_pair_jaccard_to_native_source": pair_j,
+    }
 
 
 def _baseline_metric(

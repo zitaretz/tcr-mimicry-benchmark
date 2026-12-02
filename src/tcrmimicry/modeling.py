@@ -864,6 +864,7 @@ def build_boltz_cross_dock_batch(
     native_batch: pd.DataFrame,
     structure_model_inputs: pd.DataFrame,
     batch_name: str = "first_boltz_cross_dock",
+    boltz_json_dir: str = "boltz_cross_dock",
 ) -> pd.DataFrame:
     """Build swapped TCR-on-opposite-pMHC Boltz rows from native LS/viral pairs."""
     if native_batch.empty or structure_model_inputs.empty:
@@ -896,6 +897,7 @@ def build_boltz_cross_dock_batch(
                     source_tcr_context="ls",
                     target_pmhc_context="viral",
                     batch_name=batch_name,
+                    boltz_json_dir=boltz_json_dir,
                 ),
                 _boltz_cross_dock_row(
                     native_run=viral_run,
@@ -904,6 +906,7 @@ def build_boltz_cross_dock_batch(
                     source_tcr_context="viral",
                     target_pmhc_context="ls",
                     batch_name=batch_name,
+                    boltz_json_dir=boltz_json_dir,
                 ),
             ]
         )
@@ -1250,6 +1253,7 @@ def _boltz_cross_dock_row(
     source_tcr_context: str,
     target_pmhc_context: str,
     batch_name: str,
+    boltz_json_dir: str,
 ) -> dict[str, object]:
     target_context = f"{source_tcr_context}_tcr_on_{target_pmhc_context}_pmhc"
     model_input_id = f"{_text(native_run['candidate_id']).replace(':', '_')}_{target_context}"
@@ -1287,7 +1291,7 @@ def _boltz_cross_dock_row(
         "hla_sequence": target_pmhc["hla_sequence"],
         "b2m_sequence": target_pmhc["b2m_sequence"],
         "boltz_run_name": f"{batch_name}__{model_input_id}",
-        "boltz_json": f"boltz_cross_dock/{model_input_id}.json",
+        "boltz_json": f"{boltz_json_dir.rstrip('/')}/{model_input_id}.json",
     }
 
 
