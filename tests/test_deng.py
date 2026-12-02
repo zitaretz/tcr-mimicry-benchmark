@@ -23,6 +23,7 @@ from tcrmimicry.deng import (
     DENG_SPECIFICITY_EPITOPE_COLUMNS,
     DENG_SPECIFICITY_PROFILE_COLUMNS,
     DENG_SPECIFICITY_SAMPLE_COLUMNS,
+    DENG_SPECIFICITY_STATUS_MODEL_COLUMNS,
     DENG_STRUCTURE_PRIORITY_COLUMNS,
     DENG_TCR_BETA_COLUMNS,
     annotate_deng_beta_atlas_sample_burden,
@@ -39,6 +40,7 @@ from tcrmimicry.deng import (
     build_deng_specificity_epitope_matrix,
     build_deng_specificity_profile_matrix,
     build_deng_specificity_sample_summary,
+    build_deng_specificity_status_model,
     build_deng_structure_priority_queue,
     build_deng_vdjdb_viral_beta_reference,
     build_sample_inventory,
@@ -707,6 +709,30 @@ def test_build_deng_specificity_epitope_and_sample_summaries() -> None:
     assert previvor["median_viral_neighbor_beta_groups"] == 1
 
 
+def test_build_deng_specificity_status_model_permutates_within_material() -> None:
+    model = build_deng_specificity_status_model(
+        _deng_specificity_sample_summary(),
+        permutations=20,
+        seed=3,
+    )
+
+    assert list(model.columns) == list(DENG_SPECIFICITY_STATUS_MODEL_COLUMNS)
+    assert model.shape[0] == 9
+    assert set(model["permutation_count"]) == {20}
+
+    previvor_control = model.loc[
+        model["endpoint"].eq("rarefied_viral_neighbor_beta_groups")
+        & model["contrast"].eq("Previvor_minus_Control")
+    ].iloc[0]
+    assert previvor_control["first_sample_count"] == 2
+    assert previvor_control["second_sample_count"] == 2
+    assert previvor_control["material_count"] == 2
+    assert previvor_control["first_material_adjusted_mean"] == 2.0
+    assert previvor_control["second_material_adjusted_mean"] == 0.0
+    assert previvor_control["observed_material_adjusted_diff"] == 2.0
+    assert 0.0 < previvor_control["p_value_two_sided"] <= 1.0
+
+
 def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> None:
     queue = build_deng_structure_priority_queue(
         hla_beta_group_summary=pd.DataFrame(
@@ -830,5 +856,25 @@ def _deng_specificity_beta_groups() -> pd.DataFrame:
             "has_viral_neighbor": [True, True],
             "has_exact_viral_cdr3b_reuse": [True, False],
             "boltz_succeeded_candidate_count": [1, 0],
+        }
+    )
+
+
+def _deng_specificity_sample_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["C1", "P1", "S1", "C2", "P2", "S2"],
+            "cohort_status": [
+                "Control",
+                "Previvor",
+                "Survivor",
+                "Control",
+                "Previvor",
+                "Survivor",
+            ],
+            "input_material": ["Blood", "Blood", "Blood", "PBMCs", "PBMCs", "PBMCs"],
+            "rarefied_viral_neighbor_beta_groups": [0.0, 1.0, 2.0, 0.0, 3.0, 1.0],
+            "viral_neighbor_beta_groups": [0, 1, 2, 0, 4, 1],
+            "viral_neighbor_epitopes": [0, 1, 1, 0, 2, 1],
         }
     )

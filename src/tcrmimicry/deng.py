@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import random
 import re
 import zipfile
 from collections.abc import Iterable
@@ -380,6 +381,24 @@ DENG_SPECIFICITY_COHORT_COLUMNS = (
     "median_viral_neighbor_epitopes",
     "median_rarefied_viral_neighbor_beta_groups",
     "median_viral_neighbor_rows_per_million",
+)
+
+DENG_SPECIFICITY_STATUS_MODEL_COLUMNS = (
+    "endpoint",
+    "contrast",
+    "first_status",
+    "second_status",
+    "first_sample_count",
+    "second_sample_count",
+    "material_count",
+    "first_material_adjusted_mean",
+    "second_material_adjusted_mean",
+    "observed_material_adjusted_diff",
+    "permuted_mean",
+    "permuted_sd",
+    "permutation_abs_ge_count",
+    "permutation_count",
+    "p_value_two_sided",
 )
 
 DENG_STRUCTURE_PRIORITY_COLUMNS = (
@@ -1556,6 +1575,80 @@ def build_deng_specificity_cohort_summary(
     )
 
 
+def build_deng_specificity_status_model(
+    sample_summary: pd.DataFrame,
+    endpoints: Iterable[str] = (
+        "rarefied_viral_neighbor_beta_groups",
+        "viral_neighbor_beta_groups",
+        "viral_neighbor_epitopes",
+    ),
+    permutations: int = 5_000,
+    seed: int = 13,
+) -> pd.DataFrame:
+    """Compare Deng/Vilar cohort-status signal by permuting labels within material."""
+    data = _prepare_deng_specificity_model_rows(sample_summary, endpoints)
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_STATUS_MODEL_COLUMNS)
+
+    endpoints = tuple(endpoints)
+    rows = []
+    for endpoint in endpoints:
+        for first_status, second_status in _DENG_SPECIFICITY_STATUS_CONTRASTS:
+            rows.append(
+                {
+                    "endpoint": endpoint,
+                    "first_status": first_status,
+                    "second_status": second_status,
+                    **_material_adjusted_status_difference(
+                        data,
+                        endpoint,
+                        first_status,
+                        second_status,
+                    ),
+                }
+            )
+
+    observed = {(row["endpoint"], row["first_status"], row["second_status"]): row for row in rows}
+    abs_ge_counts = {key: 0 for key in observed}
+    permuted_sums = {key: 0.0 for key in observed}
+    permuted_sum_squares = {key: 0.0 for key in observed}
+
+    permutation_count = max(0, int(permutations))
+    rng = random.Random(seed)
+    for _ in range(permutation_count):
+        permuted = _permute_status_within_material(data, rng)
+        for key, observed_row in observed.items():
+            endpoint, first_status, second_status = key
+            permuted_row = _material_adjusted_status_difference(
+                permuted,
+                endpoint,
+                first_status,
+                second_status,
+            )
+            diff = float(permuted_row["observed_material_adjusted_diff"])
+            permuted_sums[key] += diff
+            permuted_sum_squares[key] += diff * diff
+            if abs(diff) >= abs(float(observed_row["observed_material_adjusted_diff"])):
+                abs_ge_counts[key] += 1
+
+    for row in rows:
+        key = (row["endpoint"], row["first_status"], row["second_status"])
+        row["contrast"] = f"{row['first_status']}_minus_{row['second_status']}"
+        row["permutation_abs_ge_count"] = abs_ge_counts[key]
+        row["permutation_count"] = permutation_count
+        row["p_value_two_sided"] = (abs_ge_counts[key] + 1.0) / (permutation_count + 1.0)
+        if permutation_count > 0:
+            mean = permuted_sums[key] / permutation_count
+            variance = (permuted_sum_squares[key] / permutation_count) - mean * mean
+            row["permuted_mean"] = mean
+            row["permuted_sd"] = math.sqrt(max(0.0, variance))
+        else:
+            row["permuted_mean"] = 0.0
+            row["permuted_sd"] = 0.0
+
+    return pd.DataFrame(rows).loc[:, DENG_SPECIFICITY_STATUS_MODEL_COLUMNS].reset_index(drop=True)
+
+
 def build_deng_structure_priority_queue(
     hla_beta_group_summary: pd.DataFrame,
     candidate_shortlist: pd.DataFrame,
@@ -1820,6 +1913,12 @@ _DENG_SPECIFICITY_BETA_GROUP_COLUMNS = (
     "has_viral_neighbor",
     "has_exact_viral_cdr3b_reuse",
     "boltz_succeeded_candidate_count",
+)
+
+_DENG_SPECIFICITY_STATUS_CONTRASTS = (
+    ("Previvor", "Control"),
+    ("Survivor", "Control"),
+    ("Previvor", "Survivor"),
 )
 
 _DENG_STRUCTURE_PRIORITY_TIER_ORDER = {
@@ -2436,6 +2535,87 @@ def _rarefied_hit_probability(
         + math.lgamma(population - draws + 1)
     )
     return 1.0 - math.exp(min(log_miss, 0.0))
+
+
+def _prepare_deng_specificity_model_rows(
+    sample_summary: pd.DataFrame,
+    endpoints: Iterable[str],
+) -> pd.DataFrame:
+    columns = ("sample_id", "cohort_status", "input_material", *tuple(endpoints))
+    if sample_summary.empty:
+        return pd.DataFrame(columns=columns)
+
+    data = sample_summary.copy()
+    for column in columns:
+        if column not in data:
+            data[column] = ""
+    for column in ("sample_id", "cohort_status", "input_material"):
+        data[column] = data[column].map(_text)
+    data = data.loc[
+        data["sample_id"].ne("")
+        & data["cohort_status"].isin(_DENG_STATUS_ORDER)
+        & data["input_material"].isin(_DENG_MATERIAL_ORDER)
+    ].copy()
+    for endpoint in endpoints:
+        data[endpoint] = pd.to_numeric(data[endpoint], errors="coerce").fillna(0.0)
+
+    return data.loc[:, columns].reset_index(drop=True)
+
+
+def _material_adjusted_status_difference(
+    data: pd.DataFrame,
+    endpoint: str,
+    first_status: str,
+    second_status: str,
+) -> dict[str, float | int]:
+    material_rows = []
+    for material in _DENG_MATERIAL_ORDER:
+        material_data = data.loc[data["input_material"].eq(material)]
+        first_values = material_data.loc[
+            material_data["cohort_status"].eq(first_status),
+            endpoint,
+        ]
+        second_values = material_data.loc[
+            material_data["cohort_status"].eq(second_status),
+            endpoint,
+        ]
+        if first_values.empty or second_values.empty:
+            continue
+
+        material_rows.append(
+            (
+                float(first_values.mean()),
+                float(second_values.mean()),
+            )
+        )
+
+    if material_rows:
+        first_mean = sum(row[0] for row in material_rows) / len(material_rows)
+        second_mean = sum(row[1] for row in material_rows) / len(material_rows)
+    else:
+        first_mean = 0.0
+        second_mean = 0.0
+
+    return {
+        "first_sample_count": int(data["cohort_status"].eq(first_status).sum()),
+        "second_sample_count": int(data["cohort_status"].eq(second_status).sum()),
+        "material_count": len(material_rows),
+        "first_material_adjusted_mean": first_mean,
+        "second_material_adjusted_mean": second_mean,
+        "observed_material_adjusted_diff": first_mean - second_mean,
+    }
+
+
+def _permute_status_within_material(
+    data: pd.DataFrame,
+    rng: random.Random,
+) -> pd.DataFrame:
+    permuted = data.copy()
+    for index in permuted.groupby("input_material").groups.values():
+        statuses = permuted.loc[index, "cohort_status"].tolist()
+        rng.shuffle(statuses)
+        permuted.loc[index, "cohort_status"] = statuses
+    return permuted
 
 
 def _boltz_succeeded_candidate_ids(
