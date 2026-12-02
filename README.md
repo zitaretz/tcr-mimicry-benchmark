@@ -191,6 +191,29 @@ python scripts/build_deng_boltz_append_run_summary.py
 
 This writes `results/tables/deng_boltz_append_run_summary.tsv`.
 
+Extract native CDR3-to-peptide contact footprints for those Deng structures:
+
+```bash
+python scripts/build_deng_boltz_append_contacts.py
+```
+
+This writes native atom-contact, contact-overlap, and footprint PNG outputs
+under `results/`.
+
+Build reciprocal cross-dock payloads for the same Deng-supported pairs, then
+summarize completed Boltz downloads and contact-footprint preservation:
+
+```bash
+python scripts/build_deng_boltz_cross_dock_batch.py
+python scripts/build_deng_boltz_cross_dock_run_summary.py
+python scripts/build_deng_boltz_cross_dock_contacts.py
+python scripts/build_deng_boltz_decision_summary.py
+```
+
+These write the Deng cross-dock manifest, run summary, contact-preservation
+tables, compact decision TSV, Markdown report, and PNG summaries under
+`results/`.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:

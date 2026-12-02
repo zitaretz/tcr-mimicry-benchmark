@@ -901,12 +901,16 @@ def plot_native_cross_dock_contact_grid(
             label="atom contacts",
         )
 
-    for row_index, source_label in enumerate(("RNF43-3 TCR", "YFV TCR")):
+    first = plot_geometry.iloc[0]
+    for row_index, source_label in enumerate(
+        (f"{first['ls_epitope']} TCR", f"{first['viral_antigen_species']} TCR")
+    ):
         axes[row_index, 0].set_ylabel(f"{source_label}\nCDR3 loop")
-    for column_index, target_label in enumerate(("RNF43-3 pMHC", "YFV pMHC")):
+    for column_index, target_label in enumerate(
+        (f"{first['ls_epitope']} pMHC", f"{first['viral_antigen_species']} pMHC")
+    ):
         axes[1, column_index].set_xlabel(f"{target_label}\npeptide position")
 
-    first = plot_geometry.iloc[0]
     figure.suptitle(
         f"{first['ls_epitope']} / {first['viral_antigen_species']} "
         "native and cross-docked contacts",

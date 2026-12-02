@@ -94,6 +94,7 @@ DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = (
     "deng_beta_atlas_hla_beta_group_summary.png"
 )
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
+DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2733,6 +2734,68 @@ def plot_deng_structure_priority_queue(
     return figure
 
 
+def plot_deng_boltz_decision_summary(decision: pd.DataFrame) -> Figure:
+    """Plot native and reciprocal cross-dock CDR3-beta footprint overlap."""
+    if decision.empty:
+        raise ValueError("Cannot plot an empty Deng Boltz decision summary.")
+
+    plot_df = decision.sort_values("rank", ascending=False).copy()
+    metrics = (
+        ("native_ls_vs_viral_cdr3b_pos_j", "native J", "#de6a5f"),
+        ("ls_tcr_to_viral_cdr3b_pos_j_to_native", "LS->viral J", "#f2a65a"),
+        ("viral_tcr_to_ls_cdr3b_pos_j_to_native", "viral->RNF43 J", "#2c7fb8"),
+    )
+    labels = [
+        f"{row.pair}\n{row.interpretation}"
+        for row in plot_df.itertuples()
+    ]
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.5, 0.72 * len(plot_df) + 1.5)
+    figure, axis = plt.subplots(figsize=(9.6, figure_height), layout="constrained")
+    y_positions = list(range(len(plot_df)))
+    offsets = (-0.22, 0.0, 0.22)
+
+    for offset, (column, label, color) in zip(offsets, metrics):
+        values = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+        axis.barh(
+            [position + offset for position in y_positions],
+            values,
+            height=0.18,
+            color=color,
+            label=label,
+        )
+        for position, value in zip(y_positions, values):
+            axis.text(
+                float(value) + 0.02,
+                position + offset,
+                f"{float(value):.2f}",
+                va="center",
+                ha="left",
+                fontsize=8,
+            )
+
+    axis.set_yticks(y_positions, labels=labels)
+    axis.set_xlim(0, 1.08)
+    axis.set_xlabel("CDR3-beta peptide-position Jaccard")
+    axis.set_title(
+        "Deng RNF43 Boltz native and cross-dock footprint overlap",
+        weight="bold",
+        pad=12,
+    )
+    axis.legend(loc="lower right", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def _cohort_epitope_values(
     cohort_df: pd.DataFrame,
     plot_df: pd.DataFrame,
@@ -2942,6 +3005,17 @@ def save_deng_structure_priority_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng-supported structure-priority figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_boltz_decision_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng Boltz cross-dock decision figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

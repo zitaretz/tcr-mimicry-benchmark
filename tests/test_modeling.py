@@ -750,6 +750,36 @@ def test_build_boltz_cross_dock_batch_swaps_tcrs_and_pmhcs() -> None:
     )
 
 
+def test_build_boltz_cross_dock_batch_accepts_custom_json_directory() -> None:
+    model_inputs = build_structure_model_inputs(*_structure_model_input_parts())
+    native_batch = build_boltz_structure_batch(
+        pd.DataFrame(
+            [
+                _top_ready_model_input("candidate_paired_ls", selection_rank=1),
+                _top_ready_model_input("candidate_paired_viral", selection_rank=1),
+            ]
+        ),
+        model_inputs,
+    )
+
+    cross_dock = build_boltz_cross_dock_batch(
+        native_batch,
+        model_inputs,
+        batch_name="deng_boltz_cross_dock",
+        boltz_json_dir="boltz_deng_cross_dock",
+    )
+
+    assert cross_dock["batch_name"].unique().tolist() == ["deng_boltz_cross_dock"]
+    assert cross_dock["boltz_run_name"].tolist() == [
+        "deng_boltz_cross_dock__candidate_paired_ls_tcr_on_viral_pmhc",
+        "deng_boltz_cross_dock__candidate_paired_viral_tcr_on_ls_pmhc",
+    ]
+    assert cross_dock["boltz_json"].tolist() == [
+        "boltz_deng_cross_dock/candidate_paired_ls_tcr_on_viral_pmhc.json",
+        "boltz_deng_cross_dock/candidate_paired_viral_tcr_on_ls_pmhc.json",
+    ]
+
+
 def test_build_boltz_decoy_batch_selects_same_hla_wrong_peptides() -> None:
     batch = build_boltz_decoy_batch(
         _decoy_ready_pairs(),
