@@ -11,6 +11,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
     DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
@@ -30,6 +31,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_sample_burden,
     plot_deng_boltz_decision_summary,
     plot_deng_specificity_epitope_heatmap,
+    plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -53,6 +55,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_sample_burden_figure,
     save_deng_boltz_decision_figure,
     save_deng_specificity_heatmap_figure,
+    save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -465,6 +468,19 @@ def test_plot_deng_specificity_epitope_heatmap_writes_png(tmp_path: Path) -> Non
     out = save_deng_specificity_heatmap_figure(
         figure,
         tmp_path / DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_status_model_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_status_model(_deng_specificity_status_model())
+
+    out = save_deng_specificity_status_model_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -964,6 +980,21 @@ def _deng_specificity_epitope_matrix() -> pd.DataFrame:
             "donor_has_hla": [True, False, True, False, False, True],
             "viral_neighbor_beta_groups": [1, 0, 4, 0, 0, 2],
             "rarefied_viral_neighbor_beta_groups": [0.08, 0.0, 0.32, 0.0, 0.0, 0.16],
+        }
+    )
+
+
+def _deng_specificity_status_model() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "endpoint": ["rarefied_viral_neighbor_beta_groups"] * 3,
+            "contrast": [
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+                "Previvor_minus_Survivor",
+            ],
+            "observed_material_adjusted_diff": [0.12, 0.08, 0.04],
+            "p_value_two_sided": [0.20, 0.28, 0.62],
         }
     )
 

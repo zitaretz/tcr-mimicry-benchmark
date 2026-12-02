@@ -64,6 +64,7 @@ DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_cohort_burden.png
 DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = "deng_beta_atlas_hla_epitope_summary.png"
 DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = "deng_beta_atlas_hla_beta_group_summary.png"
 DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT = "deng_specificity_epitope_heatmap.png"
+DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT = "deng_specificity_status_model.png"
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
@@ -2750,6 +2751,84 @@ def plot_deng_specificity_epitope_heatmap(
     return figure
 
 
+def plot_deng_specificity_status_model(status_model: pd.DataFrame) -> Figure:
+    """Plot material-adjusted Deng/Vilar cohort contrasts."""
+    if status_model.empty:
+        raise ValueError("Cannot plot an empty Deng specificity status model.")
+
+    plot_df = status_model.copy()
+    plot_df = plot_df.loc[plot_df["endpoint"].eq("rarefied_viral_neighbor_beta_groups")].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng status model without rarefied endpoint rows.")
+
+    plot_df["observed_material_adjusted_diff"] = pd.to_numeric(
+        plot_df["observed_material_adjusted_diff"],
+        errors="coerce",
+    ).fillna(0.0)
+    plot_df["p_value_two_sided"] = pd.to_numeric(
+        plot_df["p_value_two_sided"],
+        errors="coerce",
+    )
+    order = {
+        "Previvor_minus_Control": 0,
+        "Survivor_minus_Control": 1,
+        "Previvor_minus_Survivor": 2,
+    }
+    plot_df["_order"] = plot_df["contrast"].map(order).fillna(99)
+    plot_df = plot_df.sort_values(["_order", "contrast"]).reset_index(drop=True)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(7.0, 3.8), layout="constrained")
+    positions = list(range(len(plot_df)))
+    colors = [
+        "#238b45" if value >= 0 else "#e6550d"
+        for value in plot_df["observed_material_adjusted_diff"]
+    ]
+
+    axis.barh(
+        positions,
+        plot_df["observed_material_adjusted_diff"],
+        color=colors,
+        height=0.62,
+    )
+    max_abs = max(0.1, float(plot_df["observed_material_adjusted_diff"].abs().max()))
+    for index, row in enumerate(plot_df.itertuples()):
+        diff = float(row.observed_material_adjusted_diff)
+        p_value = float(row.p_value_two_sided)
+        ha = "left" if diff >= 0 else "right"
+        offset = 0.04 * max_abs * (1 if diff >= 0 else -1)
+        axis.text(
+            diff + offset,
+            index,
+            f"p={p_value:.3f}",
+            va="center",
+            ha=ha,
+            fontsize=8,
+        )
+
+    labels = [str(contrast).replace("_minus_", " - ") for contrast in plot_df["contrast"].tolist()]
+    axis.axvline(0, color="#252525", linewidth=1)
+    axis.set_yticks(positions, labels=labels)
+    axis.invert_yaxis()
+    axis.set_xlim(-max_abs * 1.45, max_abs * 1.45)
+    axis.set_xlabel("Material-adjusted difference in rarefied beta-group breadth")
+    axis.set_title(
+        "Deng/Vilar LS-viral specificity by cohort status",
+        weight="bold",
+        pad=12,
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def plot_deng_structure_priority_queue(
     priority_queue: pd.DataFrame,
     max_rows: int = 12,
@@ -3100,6 +3179,17 @@ def save_deng_specificity_heatmap_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar specificity-profile heatmap."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_specificity_status_model_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar specificity status-model figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
