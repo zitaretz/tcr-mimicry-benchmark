@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import zipfile
 from collections.abc import Iterable
@@ -285,6 +286,102 @@ DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS = (
     "modeled_viral_species",
 )
 
+DENG_SPECIFICITY_PROFILE_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    "rarefaction_depth",
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "donor_has_hla",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "has_boltz_model",
+    "hla_compatible_match_rows",
+    "hla_compatible_templates",
+    "viral_neighbor_match_rows",
+    "viral_neighbor_templates",
+    "exact_viral_reuse_match_rows",
+    "exact_viral_reuse_templates",
+    "boltz_modeled_viral_neighbor_match_rows",
+    "rarefied_match_probability",
+    "rarefied_viral_neighbor_match_probability",
+)
+
+DENG_SPECIFICITY_EPITOPE_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    "rarefaction_depth",
+    "epitope_id",
+    "hla",
+    "donor_has_hla",
+    "hla_compatible_beta_group_universe",
+    "hla_compatible_match_rows",
+    "hla_compatible_templates",
+    "hla_compatible_beta_groups",
+    "viral_neighbor_match_rows",
+    "viral_neighbor_templates",
+    "viral_neighbor_beta_groups",
+    "exact_viral_reuse_match_rows",
+    "exact_viral_reuse_templates",
+    "exact_viral_reuse_beta_groups",
+    "boltz_modeled_viral_neighbor_beta_groups",
+    "rarefied_beta_groups",
+    "rarefied_viral_neighbor_beta_groups",
+    "viral_neighbor_rows_per_million",
+    "viral_neighbor_template_fraction",
+)
+
+DENG_SPECIFICITY_SAMPLE_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    "rarefaction_depth",
+    "hla_compatible_epitope_universe",
+    "hla_compatible_beta_group_universe",
+    "hla_compatible_match_rows",
+    "hla_compatible_templates",
+    "hla_compatible_beta_groups",
+    "hla_compatible_epitopes",
+    "viral_neighbor_match_rows",
+    "viral_neighbor_templates",
+    "viral_neighbor_beta_groups",
+    "viral_neighbor_epitopes",
+    "exact_viral_reuse_match_rows",
+    "exact_viral_reuse_templates",
+    "exact_viral_reuse_beta_groups",
+    "exact_viral_reuse_epitopes",
+    "boltz_modeled_viral_neighbor_beta_groups",
+    "rarefied_beta_groups",
+    "rarefied_viral_neighbor_beta_groups",
+    "viral_neighbor_rows_per_million",
+    "viral_neighbor_template_fraction",
+)
+
+DENG_SPECIFICITY_COHORT_COLUMNS = (
+    "cohort_status",
+    "input_material",
+    "sample_count",
+    "positive_sample_count",
+    "median_productive_beta_rows",
+    "median_hla_compatible_match_rows",
+    "median_viral_neighbor_beta_groups",
+    "median_viral_neighbor_epitopes",
+    "median_rarefied_viral_neighbor_beta_groups",
+    "median_viral_neighbor_rows_per_million",
+)
+
 DENG_STRUCTURE_PRIORITY_COLUMNS = (
     "structure_priority_rank",
     "structure_priority_score",
@@ -461,10 +558,14 @@ def normalize_deng_sample_metadata(table: pd.DataFrame) -> pd.DataFrame:
             normalized[column] = normalized[column].map(_text)
 
     normalized = normalized.loc[normalized["sample_id"].ne("")]
-    normalized["sample_prefix"] = normalized["sample_id"].str.extract(
-        r"^([A-Z]+)_",
-        expand=False,
-    ).fillna("")
+    normalized["sample_prefix"] = (
+        normalized["sample_id"]
+        .str.extract(
+            r"^([A-Z]+)_",
+            expand=False,
+        )
+        .fillna("")
+    )
     normalized["cohort_status"] = normalized["cohort_status"].str.strip()
     normalized["input_material"] = normalized["input_material"].str.strip()
     normalized["age"] = pd.to_numeric(
@@ -539,8 +640,7 @@ def build_deng_beta_atlas(beta_groups: pd.DataFrame) -> pd.DataFrame:
         atlas[column] = atlas[column].map(_bool)
 
     atlas = atlas.loc[
-        atlas["beta_group_id"].ne("")
-        & atlas.loc[:, DENG_BETA_MATCH_KEY_COLUMNS].ne("").all(axis=1)
+        atlas["beta_group_id"].ne("") & atlas.loc[:, DENG_BETA_MATCH_KEY_COLUMNS].ne("").all(axis=1)
     ]
 
     return (
@@ -557,9 +657,7 @@ def build_deng_vdjdb_viral_beta_reference(viral_tcrs: pd.DataFrame) -> pd.DataFr
 
     reference = viral_tcrs.loc[:, DENG_BETA_MATCH_KEY_COLUMNS].copy()
     _normalize_beta_keys(reference)
-    reference = reference.loc[
-        reference.loc[:, DENG_BETA_MATCH_KEY_COLUMNS].ne("").all(axis=1)
-    ]
+    reference = reference.loc[reference.loc[:, DENG_BETA_MATCH_KEY_COLUMNS].ne("").all(axis=1)]
 
     return (
         reference.drop_duplicates()
@@ -771,9 +869,7 @@ def annotate_deng_beta_atlas_sample_burden(
     if burden.empty:
         return pd.DataFrame(columns=DENG_BETA_ATLAS_COHORT_BURDEN_COLUMNS)
 
-    metadata = metadata.loc[:, DENG_SAMPLE_METADATA_COLUMNS].drop_duplicates(
-        "sample_id"
-    )
+    metadata = metadata.loc[:, DENG_SAMPLE_METADATA_COLUMNS].drop_duplicates("sample_id")
     annotated = burden.merge(
         metadata.drop(columns="sample_prefix"),
         on="sample_id",
@@ -805,9 +901,7 @@ def build_deng_beta_atlas_cohort_summary(
     data = annotated_burden.copy()
     data["cohort_status"] = data["cohort_status"].map(_text)
     data["input_material"] = data["input_material"].map(_text)
-    data = data.loc[
-        data["cohort_status"].ne("") & data["input_material"].ne("")
-    ].copy()
+    data = data.loc[data["cohort_status"].ne("") & data["input_material"].ne("")].copy()
     if data.empty:
         return pd.DataFrame(columns=DENG_BETA_ATLAS_COHORT_SUMMARY_COLUMNS)
 
@@ -878,20 +972,14 @@ def build_deng_beta_atlas_hla_compatible_cohort_summary(
 ) -> pd.DataFrame:
     """Summarize Deng/Vilar HLA-compatible LS beta burden by cohort."""
     if annotated_burden.empty:
-        return pd.DataFrame(
-            columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
-        )
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS)
 
     data = annotated_burden.copy()
     data["cohort_status"] = data["cohort_status"].map(_text)
     data["input_material"] = data["input_material"].map(_text)
-    data = data.loc[
-        data["cohort_status"].ne("") & data["input_material"].ne("")
-    ].copy()
+    data = data.loc[data["cohort_status"].ne("") & data["input_material"].ne("")].copy()
     if data.empty:
-        return pd.DataFrame(
-            columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS
-        )
+        return pd.DataFrame(columns=DENG_BETA_ATLAS_HLA_COMPATIBLE_COHORT_SUMMARY_COLUMNS)
 
     for column in _DENG_BETA_ATLAS_COHORT_NUMERIC_COLUMNS:
         data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
@@ -1012,9 +1100,7 @@ def build_deng_beta_atlas_hla_epitope_summary(
     return (
         summary.reset_index()
         .assign(
-            match_row_fraction=lambda df: (
-                df["hla_compatible_match_rows"] / total_match_rows
-            ),
+            match_row_fraction=lambda df: df["hla_compatible_match_rows"] / total_match_rows,
             viral_neighbor_match_row_fraction=lambda df: (
                 df["viral_neighbor_match_rows"] / total_viral_rows
             ),
@@ -1062,9 +1148,7 @@ def build_deng_beta_atlas_hla_cohort_epitope_summary(
         validate="many_to_one",
     )
     summary["cohort_sample_count"] = (
-        pd.to_numeric(summary["cohort_sample_count"], errors="coerce")
-        .fillna(0)
-        .astype(int)
+        pd.to_numeric(summary["cohort_sample_count"], errors="coerce").fillna(0).astype(int)
     )
     _add_fraction(
         summary,
@@ -1146,10 +1230,14 @@ def build_deng_beta_atlas_hla_beta_group_summary(
         "structure_ready_candidate_count",
         "boltz_succeeded_candidate_count",
     ):
-        summary[column] = pd.to_numeric(
-            summary[column],
-            errors="coerce",
-        ).fillna(0).astype(int)
+        summary[column] = (
+            pd.to_numeric(
+                summary[column],
+                errors="coerce",
+            )
+            .fillna(0)
+            .astype(int)
+        )
     for column in (
         "nearest_cdr3b_edit_distance",
         "best_cdr3b_edit_similarity",
@@ -1172,6 +1260,298 @@ def build_deng_beta_atlas_hla_beta_group_summary(
             ascending=[False, False, False, False, True],
         )
         .loc[:, DENG_BETA_ATLAS_HLA_BETA_GROUP_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_specificity_profile_matrix(
+    matches: pd.DataFrame,
+    burden: pd.DataFrame,
+    beta_group_summary: pd.DataFrame,
+    rarefaction_depth: int = 8_000,
+) -> pd.DataFrame:
+    """Build a sample-by-LS-beta-group matrix for Deng/Vilar exact matches."""
+    if burden.empty or beta_group_summary.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_COLUMNS)
+
+    samples = _deng_specificity_samples(burden)
+    beta_groups = _deng_specificity_beta_groups(beta_group_summary)
+    if samples.empty or beta_groups.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_COLUMNS)
+
+    matrix = samples.merge(beta_groups, how="cross")
+    donor_hlas = _donor_class_i_hlas_by_sample(samples)
+    _add_donor_hla_compatibility(matrix, donor_hlas)
+
+    hit_counts = _deng_specificity_hit_counts(matches)
+    matrix = matrix.merge(
+        hit_counts,
+        on=["sample_id", "beta_group_id"],
+        how="left",
+        validate="one_to_one",
+    )
+    for column in ("hla_compatible_match_rows", "hla_compatible_templates"):
+        matrix[column] = pd.to_numeric(matrix[column], errors="coerce").fillna(0)
+
+    matrix["rarefaction_depth"] = int(rarefaction_depth)
+    matrix["has_viral_neighbor"] = matrix["has_viral_neighbor"].map(_bool)
+    matrix["has_exact_viral_cdr3b_reuse"] = matrix["has_exact_viral_cdr3b_reuse"].map(_bool)
+    matrix["has_boltz_model"] = (
+        pd.to_numeric(
+            matrix["boltz_succeeded_candidate_count"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+
+    matrix.loc[~matrix["donor_has_hla"].map(_bool), "hla_compatible_match_rows"] = 0
+    matrix.loc[~matrix["donor_has_hla"].map(_bool), "hla_compatible_templates"] = 0
+    matrix["viral_neighbor_match_rows"] = matrix["hla_compatible_match_rows"].where(
+        matrix["has_viral_neighbor"],
+        0,
+    )
+    matrix["viral_neighbor_templates"] = matrix["hla_compatible_templates"].where(
+        matrix["has_viral_neighbor"],
+        0,
+    )
+    matrix["exact_viral_reuse_match_rows"] = matrix["hla_compatible_match_rows"].where(
+        matrix["has_exact_viral_cdr3b_reuse"], 0
+    )
+    matrix["exact_viral_reuse_templates"] = matrix["hla_compatible_templates"].where(
+        matrix["has_exact_viral_cdr3b_reuse"], 0
+    )
+    matrix["boltz_modeled_viral_neighbor_match_rows"] = matrix["hla_compatible_match_rows"].where(
+        matrix["has_viral_neighbor"] & matrix["has_boltz_model"], 0
+    )
+
+    matrix["rarefied_match_probability"] = [
+        _rarefied_hit_probability(total, hits, rarefaction_depth)
+        for total, hits in zip(
+            matrix["productive_beta_rows"],
+            matrix["hla_compatible_match_rows"],
+        )
+    ]
+    matrix["rarefied_viral_neighbor_match_probability"] = matrix[
+        "rarefied_match_probability"
+    ].where(matrix["has_viral_neighbor"], 0.0)
+
+    for column in (
+        "productive_beta_rows",
+        "productive_templates",
+        "hla_compatible_match_rows",
+        "hla_compatible_templates",
+        "viral_neighbor_match_rows",
+        "viral_neighbor_templates",
+        "exact_viral_reuse_match_rows",
+        "exact_viral_reuse_templates",
+        "boltz_modeled_viral_neighbor_match_rows",
+    ):
+        matrix[column] = (
+            pd.to_numeric(
+                matrix[column],
+                errors="coerce",
+            )
+            .fillna(0)
+            .astype(int)
+        )
+
+    return (
+        matrix.sort_values(["sample_id", "epitope_id", "beta_group_id"])
+        .loc[:, DENG_SPECIFICITY_PROFILE_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_specificity_epitope_matrix(
+    profile_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse Deng/Vilar beta-group profiles to sample-by-epitope scores."""
+    if profile_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_EPITOPE_COLUMNS)
+
+    data = profile_matrix.copy()
+    _add_specificity_activity_flags(data)
+    grouped = data.groupby(
+        [
+            "sample_id",
+            "cohort_status",
+            "input_material",
+            "productive_beta_rows",
+            "productive_templates",
+            "rarefaction_depth",
+            "epitope_id",
+            "hla",
+        ],
+        dropna=False,
+        sort=True,
+    )
+    summary = grouped.agg(
+        donor_has_hla=("donor_has_hla", "max"),
+        hla_compatible_beta_group_universe=("donor_has_hla", "sum"),
+        hla_compatible_match_rows=("hla_compatible_match_rows", "sum"),
+        hla_compatible_templates=("hla_compatible_templates", "sum"),
+        hla_compatible_beta_groups=("_has_match", "sum"),
+        viral_neighbor_match_rows=("viral_neighbor_match_rows", "sum"),
+        viral_neighbor_templates=("viral_neighbor_templates", "sum"),
+        viral_neighbor_beta_groups=("_has_viral_neighbor_match", "sum"),
+        exact_viral_reuse_match_rows=("exact_viral_reuse_match_rows", "sum"),
+        exact_viral_reuse_templates=("exact_viral_reuse_templates", "sum"),
+        exact_viral_reuse_beta_groups=("_has_exact_viral_reuse_match", "sum"),
+        boltz_modeled_viral_neighbor_beta_groups=(
+            "_has_boltz_modeled_viral_neighbor_match",
+            "sum",
+        ),
+        rarefied_beta_groups=("rarefied_match_probability", "sum"),
+        rarefied_viral_neighbor_beta_groups=(
+            "rarefied_viral_neighbor_match_probability",
+            "sum",
+        ),
+    ).reset_index()
+
+    _add_fraction(
+        summary,
+        "viral_neighbor_match_rows",
+        "productive_beta_rows",
+        "viral_neighbor_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        summary,
+        "viral_neighbor_templates",
+        "productive_templates",
+        "viral_neighbor_template_fraction",
+    )
+    return summary.loc[:, DENG_SPECIFICITY_EPITOPE_COLUMNS].reset_index(drop=True)
+
+
+def build_deng_specificity_sample_summary(
+    epitope_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse Deng/Vilar epitope profiles to one specificity score per sample."""
+    if epitope_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_SAMPLE_COLUMNS)
+
+    data = epitope_matrix.copy()
+    for column in (
+        "hla_compatible_match_rows",
+        "viral_neighbor_match_rows",
+        "exact_viral_reuse_match_rows",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+    data["_has_compatible_epitope"] = data["donor_has_hla"].map(_bool)
+    data["_has_hla_match"] = data["hla_compatible_match_rows"].gt(0)
+    data["_has_viral_neighbor"] = data["viral_neighbor_match_rows"].gt(0)
+    data["_has_exact_viral_reuse"] = data["exact_viral_reuse_match_rows"].gt(0)
+
+    grouped = data.groupby(
+        [
+            "sample_id",
+            "cohort_status",
+            "input_material",
+            "productive_beta_rows",
+            "productive_templates",
+            "rarefaction_depth",
+        ],
+        dropna=False,
+        sort=True,
+    )
+    summary = grouped.agg(
+        hla_compatible_epitope_universe=("_has_compatible_epitope", "sum"),
+        hla_compatible_beta_group_universe=(
+            "hla_compatible_beta_group_universe",
+            "sum",
+        ),
+        hla_compatible_match_rows=("hla_compatible_match_rows", "sum"),
+        hla_compatible_templates=("hla_compatible_templates", "sum"),
+        hla_compatible_beta_groups=("hla_compatible_beta_groups", "sum"),
+        hla_compatible_epitopes=("_has_hla_match", "sum"),
+        viral_neighbor_match_rows=("viral_neighbor_match_rows", "sum"),
+        viral_neighbor_templates=("viral_neighbor_templates", "sum"),
+        viral_neighbor_beta_groups=("viral_neighbor_beta_groups", "sum"),
+        viral_neighbor_epitopes=("_has_viral_neighbor", "sum"),
+        exact_viral_reuse_match_rows=("exact_viral_reuse_match_rows", "sum"),
+        exact_viral_reuse_templates=("exact_viral_reuse_templates", "sum"),
+        exact_viral_reuse_beta_groups=("exact_viral_reuse_beta_groups", "sum"),
+        exact_viral_reuse_epitopes=("_has_exact_viral_reuse", "sum"),
+        boltz_modeled_viral_neighbor_beta_groups=(
+            "boltz_modeled_viral_neighbor_beta_groups",
+            "sum",
+        ),
+        rarefied_beta_groups=("rarefied_beta_groups", "sum"),
+        rarefied_viral_neighbor_beta_groups=(
+            "rarefied_viral_neighbor_beta_groups",
+            "sum",
+        ),
+    ).reset_index()
+
+    _add_fraction(
+        summary,
+        "viral_neighbor_match_rows",
+        "productive_beta_rows",
+        "viral_neighbor_rows_per_million",
+        scale=1_000_000.0,
+    )
+    _add_fraction(
+        summary,
+        "viral_neighbor_templates",
+        "productive_templates",
+        "viral_neighbor_template_fraction",
+    )
+    return summary.loc[:, DENG_SPECIFICITY_SAMPLE_COLUMNS].reset_index(drop=True)
+
+
+def build_deng_specificity_cohort_summary(
+    sample_summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize depth-adjusted Deng/Vilar LS-viral signal by cohort."""
+    if sample_summary.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_COHORT_COLUMNS)
+
+    data = sample_summary.copy()
+    data = data.loc[
+        data["cohort_status"].map(_text).ne("") & data["input_material"].map(_text).ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_COHORT_COLUMNS)
+
+    for column in (
+        "productive_beta_rows",
+        "hla_compatible_match_rows",
+        "viral_neighbor_match_rows",
+        "viral_neighbor_beta_groups",
+        "viral_neighbor_epitopes",
+        "rarefied_viral_neighbor_beta_groups",
+        "viral_neighbor_rows_per_million",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    grouped = data.groupby(["cohort_status", "input_material"], sort=True)
+    summary = grouped.agg(
+        sample_count=("sample_id", "nunique"),
+        positive_sample_count=("viral_neighbor_match_rows", _positive_count),
+        median_productive_beta_rows=("productive_beta_rows", "median"),
+        median_hla_compatible_match_rows=("hla_compatible_match_rows", "median"),
+        median_viral_neighbor_beta_groups=("viral_neighbor_beta_groups", "median"),
+        median_viral_neighbor_epitopes=("viral_neighbor_epitopes", "median"),
+        median_rarefied_viral_neighbor_beta_groups=(
+            "rarefied_viral_neighbor_beta_groups",
+            "median",
+        ),
+        median_viral_neighbor_rows_per_million=(
+            "viral_neighbor_rows_per_million",
+            "median",
+        ),
+    )
+
+    return (
+        summary.reset_index()
+        .assign(
+            _status_order=lambda df: df["cohort_status"].map(_DENG_STATUS_ORDER),
+            _material_order=lambda df: df["input_material"].map(_DENG_MATERIAL_ORDER),
+        )
+        .sort_values(["_status_order", "_material_order", "cohort_status"])
+        .loc[:, DENG_SPECIFICITY_COHORT_COLUMNS]
         .reset_index(drop=True)
     )
 
@@ -1201,9 +1581,7 @@ def build_deng_structure_priority_queue(
         return pd.DataFrame(columns=DENG_STRUCTURE_PRIORITY_COLUMNS)
 
     succeeded_candidate_ids = _boltz_succeeded_candidate_ids(boltz_run_summary)
-    queue["already_boltz_modeled"] = queue["candidate_id"].isin(
-        succeeded_candidate_ids
-    )
+    queue["already_boltz_modeled"] = queue["candidate_id"].isin(succeeded_candidate_ids)
 
     for column in (
         "exact_cdr3b_reuse",
@@ -1213,9 +1591,7 @@ def build_deng_structure_priority_queue(
         "already_boltz_modeled",
     ):
         queue[column] = queue[column].map(_bool)
-    queue["ready_for_new_boltz"] = queue["structure_ready"] & ~queue[
-        "already_boltz_modeled"
-    ]
+    queue["ready_for_new_boltz"] = queue["structure_ready"] & ~queue["already_boltz_modeled"]
     queue["priority_tier"] = [
         _deng_structure_priority_tier(row) for row in queue.to_dict("records")
     ]
@@ -1311,9 +1687,7 @@ def format_deng_hla_allele(value: object) -> str:
     return f"HLA-{locus}*{field1}:{field2}"
 
 
-_DENG_HLA_RE = re.compile(
-    r"^(?:HLA[-_])?([A-Z0-9]+)\*(\d{2}):(\d{2})(?::\d{2,3}[A-Z]?)?$"
-)
+_DENG_HLA_RE = re.compile(r"^(?:HLA[-_])?([A-Z0-9]+)\*(\d{2}):(\d{2})(?::\d{2,3}[A-Z]?)?$")
 
 _DENG_SAMPLE_METADATA_COLUMN_MAP = {
     "Sample ID": "sample_id",
@@ -1426,6 +1800,27 @@ _DENG_BETA_ATLAS_COHORT_NUMERIC_COLUMNS = (
 )
 
 _DENG_DONOR_CLASS_I_HLA_COLUMNS = ("hla_a_1", "hla_a_2", "hla_b_1", "hla_b_2")
+
+_DENG_SPECIFICITY_SAMPLE_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    *_DENG_DONOR_CLASS_I_HLA_COLUMNS,
+)
+
+_DENG_SPECIFICITY_BETA_GROUP_COLUMNS = (
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "boltz_succeeded_candidate_count",
+)
 
 _DENG_STRUCTURE_PRIORITY_TIER_ORDER = {
     "ready_non_cmv": 0,
@@ -1669,13 +2064,10 @@ def _donor_class_i_hlas_by_sample(
         return {}
 
     donor_hlas = {}
-    for row in metadata.loc[:, ("sample_id", *_DENG_DONOR_CLASS_I_HLA_COLUMNS)].to_dict(
-        "records"
-    ):
+    for row in metadata.loc[:, ("sample_id", *_DENG_DONOR_CLASS_I_HLA_COLUMNS)].to_dict("records"):
         sample_id = _text(row["sample_id"])
         alleles = {
-            format_deng_hla_allele(row[column])
-            for column in _DENG_DONOR_CLASS_I_HLA_COLUMNS
+            format_deng_hla_allele(row[column]) for column in _DENG_DONOR_CLASS_I_HLA_COLUMNS
         }
         alleles.discard("")
         donor_hlas[sample_id] = frozenset(alleles)
@@ -1794,9 +2186,7 @@ def _prepare_hla_match_summary_rows(matches: pd.DataFrame) -> pd.DataFrame:
 
 def _deng_cohort_material_sample_counts(burden: pd.DataFrame) -> pd.DataFrame:
     if burden.empty:
-        return pd.DataFrame(
-            columns=("cohort_status", "input_material", "cohort_sample_count")
-        )
+        return pd.DataFrame(columns=("cohort_status", "input_material", "cohort_sample_count"))
 
     data = burden.copy()
     data["cohort_status"] = data["cohort_status"].map(_text)
@@ -1872,15 +2262,11 @@ def _deng_beta_group_model_tags(
     _normalize_beta_keys(candidates)
     for column in ("epitope_id", "hla", "candidate_id", "viral_antigen_species"):
         candidates[column] = candidates[column].map(_text)
-    candidates = candidates.loc[
-        candidates.loc[:, columns[:5]].ne("").all(axis=1)
-    ].copy()
+    candidates = candidates.loc[candidates.loc[:, columns[:5]].ne("").all(axis=1)].copy()
     candidates["structure_ready"] = candidates["structure_ready"].map(_bool)
 
     succeeded_candidate_ids = _boltz_succeeded_candidate_ids(boltz_run_summary)
-    candidates["boltz_succeeded"] = candidates["candidate_id"].isin(
-        succeeded_candidate_ids
-    )
+    candidates["boltz_succeeded"] = candidates["candidate_id"].isin(succeeded_candidate_ids)
 
     rows = []
     for keys, group in candidates.groupby(list(columns[:5]), sort=True):
@@ -1903,6 +2289,153 @@ def _deng_beta_group_model_tags(
         )
 
     return pd.DataFrame(rows, columns=columns)
+
+
+def _deng_specificity_samples(burden: pd.DataFrame) -> pd.DataFrame:
+    samples = burden.copy()
+    for column in _DENG_SPECIFICITY_SAMPLE_COLUMNS:
+        if column not in samples:
+            samples[column] = ""
+    for column in ("sample_id", "cohort_status", "input_material"):
+        samples[column] = samples[column].map(_text)
+    for column in ("productive_beta_rows", "productive_templates"):
+        samples[column] = (
+            pd.to_numeric(
+                samples[column],
+                errors="coerce",
+            )
+            .fillna(0)
+            .astype(int)
+        )
+
+    return (
+        samples.loc[samples["sample_id"].ne(""), _DENG_SPECIFICITY_SAMPLE_COLUMNS]
+        .drop_duplicates("sample_id")
+        .reset_index(drop=True)
+    )
+
+
+def _deng_specificity_beta_groups(beta_group_summary: pd.DataFrame) -> pd.DataFrame:
+    beta_groups = beta_group_summary.copy()
+    for column in _DENG_SPECIFICITY_BETA_GROUP_COLUMNS:
+        if column not in beta_groups:
+            beta_groups[column] = False if column.startswith("has_") else ""
+
+    for column in ("beta_group_id", "epitope_id", "hla", "cdr3b", "trbv", "trbj"):
+        beta_groups[column] = beta_groups[column].map(_text)
+    _normalize_beta_keys(beta_groups)
+    for column in ("has_viral_neighbor", "has_exact_viral_cdr3b_reuse"):
+        beta_groups[column] = beta_groups[column].map(_bool)
+    beta_groups["boltz_succeeded_candidate_count"] = (
+        pd.to_numeric(
+            beta_groups["boltz_succeeded_candidate_count"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .astype(int)
+    )
+
+    return (
+        beta_groups.loc[
+            beta_groups["beta_group_id"].ne("")
+            & beta_groups["epitope_id"].ne("")
+            & beta_groups["hla"].ne("")
+        ]
+        .sort_values(["epitope_id", "beta_group_id"])
+        .drop_duplicates("beta_group_id")
+        .loc[:, _DENG_SPECIFICITY_BETA_GROUP_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def _deng_specificity_hit_counts(matches: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "sample_id",
+        "beta_group_id",
+        "hla_compatible_match_rows",
+        "hla_compatible_templates",
+    )
+    if matches.empty:
+        return pd.DataFrame(columns=columns)
+
+    data = matches.copy()
+    for column in ("sample_id", "beta_group_id"):
+        data[column] = data[column].map(_text)
+    data["templates"] = pd.to_numeric(
+        data["templates"],
+        errors="coerce",
+    ).fillna(0)
+    if "donor_has_hla" in data:
+        data = data.loc[data["donor_has_hla"].map(_bool)]
+    data = data.loc[data["sample_id"].ne("") & data["beta_group_id"].ne("")]
+    if data.empty:
+        return pd.DataFrame(columns=columns)
+
+    return (
+        data.groupby(["sample_id", "beta_group_id"], as_index=False, sort=True)
+        .agg(
+            hla_compatible_match_rows=("templates", "size"),
+            hla_compatible_templates=("templates", "sum"),
+        )
+        .loc[:, columns]
+    )
+
+
+def _add_specificity_activity_flags(data: pd.DataFrame) -> None:
+    data["_has_match"] = (
+        pd.to_numeric(
+            data["hla_compatible_match_rows"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+    data["_has_viral_neighbor_match"] = (
+        pd.to_numeric(
+            data["viral_neighbor_match_rows"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+    data["_has_exact_viral_reuse_match"] = (
+        pd.to_numeric(
+            data["exact_viral_reuse_match_rows"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+    data["_has_boltz_modeled_viral_neighbor_match"] = (
+        pd.to_numeric(
+            data["boltz_modeled_viral_neighbor_match_rows"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+
+
+def _rarefied_hit_probability(
+    population_size: object,
+    hit_count: object,
+    rarefaction_depth: int,
+) -> float:
+    population = _int(population_size)
+    hits = _int(hit_count)
+    draws = min(int(rarefaction_depth), population)
+    if population <= 0 or hits <= 0 or draws <= 0:
+        return 0.0
+    if draws > population - hits:
+        return 1.0
+
+    log_miss = (
+        math.lgamma(population - hits + 1)
+        - math.lgamma(population - hits - draws + 1)
+        - math.lgamma(population + 1)
+        + math.lgamma(population - draws + 1)
+    )
+    return 1.0 - math.exp(min(log_miss, 0.0))
 
 
 def _boltz_succeeded_candidate_ids(
@@ -1961,9 +2494,7 @@ def _normalize_deng_structure_candidate_rows(
 
     return candidates.loc[
         candidates["candidate_id"].ne("")
-        & candidates.loc[:, ["epitope_id", "hla", "cdr3b", "trbv", "trbj"]]
-        .ne("")
-        .all(axis=1)
+        & candidates.loc[:, ["epitope_id", "hla", "cdr3b", "trbv", "trbj"]].ne("").all(axis=1)
     ].copy()
 
 
@@ -2083,9 +2614,7 @@ def _add_fraction(
     denominator = pd.to_numeric(burden[denominator_column], errors="coerce").fillna(0)
     burden[target_column] = 0.0
     nonzero = denominator.gt(0)
-    burden.loc[nonzero, target_column] = (
-        numerator.loc[nonzero] / denominator.loc[nonzero] * scale
-    )
+    burden.loc[nonzero, target_column] = numerator.loc[nonzero] / denominator.loc[nonzero] * scale
 
 
 def _normalize_beta_keys(table: pd.DataFrame) -> None:

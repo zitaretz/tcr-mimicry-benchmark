@@ -10,6 +10,7 @@ from tcrmimicry.figures import (
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT,
     DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
@@ -28,6 +29,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_atlas_hla_epitope_summary,
     plot_deng_beta_atlas_sample_burden,
     plot_deng_boltz_decision_summary,
+    plot_deng_specificity_epitope_heatmap,
     plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -50,6 +52,7 @@ from tcrmimicry.figures import (
     save_deng_beta_atlas_hla_epitope_summary_figure,
     save_deng_beta_atlas_sample_burden_figure,
     save_deng_boltz_decision_figure,
+    save_deng_specificity_heatmap_figure,
     save_deng_structure_priority_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -94,9 +97,7 @@ def test_save_report_figures_writes_pngs(tmp_path: Path) -> None:
     paths = save_report_figures(figures, tmp_path, dpi=72)
 
     assert set(paths) == set(FIGURE_OUTPUTS)
-    assert sorted(path.name for path in paths.values()) == sorted(
-        FIGURE_OUTPUTS.values()
-    )
+    assert sorted(path.name for path in paths.values()) == sorted(FIGURE_OUTPUTS.values())
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
     _close_figures(figures)
@@ -148,9 +149,7 @@ def test_save_neighbor_figures_writes_pngs(tmp_path: Path) -> None:
     paths = save_neighbor_figures(figures, tmp_path, dpi=72)
 
     assert set(paths) == set(NEIGHBOR_FIGURE_OUTPUTS)
-    assert sorted(path.name for path in paths.values()) == sorted(
-        NEIGHBOR_FIGURE_OUTPUTS.values()
-    )
+    assert sorted(path.name for path in paths.values()) == sorted(NEIGHBOR_FIGURE_OUTPUTS.values())
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
     _close_figures(figures)
@@ -172,9 +171,7 @@ def test_save_candidate_figures_writes_pngs(tmp_path: Path) -> None:
     paths = save_candidate_figures(figures, tmp_path, dpi=72)
 
     assert set(paths) == set(CANDIDATE_FIGURE_OUTPUTS)
-    assert sorted(path.name for path in paths.values()) == sorted(
-        CANDIDATE_FIGURE_OUTPUTS.values()
-    )
+    assert sorted(path.name for path in paths.values()) == sorted(CANDIDATE_FIGURE_OUTPUTS.values())
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
     _close_figures(figures)
@@ -196,9 +193,7 @@ def test_save_clinical_figures_writes_pngs(tmp_path: Path) -> None:
     paths = save_clinical_figures(figures, tmp_path, dpi=72)
 
     assert set(paths) == set(CLINICAL_FIGURE_OUTPUTS)
-    assert sorted(path.name for path in paths.values()) == sorted(
-        CLINICAL_FIGURE_OUTPUTS.values()
-    )
+    assert sorted(path.name for path in paths.values()) == sorted(CLINICAL_FIGURE_OUTPUTS.values())
     assert all(path.stat().st_size > 1_000 for path in paths.values())
 
     _close_figures(figures)
@@ -244,9 +239,7 @@ def test_plot_structure_decoy_clinical_context_writes_png(tmp_path: Path) -> Non
 def test_plot_structure_decoy_clone_clinical_context_writes_png(
     tmp_path: Path,
 ) -> None:
-    figure = plot_structure_decoy_clone_clinical_context(
-        _structure_decoy_clone_context()
-    )
+    figure = plot_structure_decoy_clone_clinical_context(_structure_decoy_clone_context())
 
     out = save_structure_decoy_clone_clinical_figure(
         figure,
@@ -289,9 +282,7 @@ def test_plot_clinical_signal_dashboard_writes_png(tmp_path: Path) -> None:
 
 
 def test_plot_recurrent_viral_feature_enrichment_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_feature_enrichment(
-        _recurrent_viral_feature_enrichment()
-    )
+    figure = plot_recurrent_viral_feature_enrichment(_recurrent_viral_feature_enrichment())
 
     out = save_recurrent_viral_feature_enrichment_figure(
         figure,
@@ -304,9 +295,7 @@ def test_plot_recurrent_viral_feature_enrichment_writes_png(tmp_path: Path) -> N
 
 
 def test_plot_recurrent_viral_stratified_null_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_stratified_null(
-        _recurrent_viral_stratified_null()
-    )
+    figure = plot_recurrent_viral_stratified_null(_recurrent_viral_stratified_null())
 
     out = save_recurrent_viral_stratified_null_figure(
         figure,
@@ -332,9 +321,7 @@ def test_plot_recurrent_viral_target_summary_writes_png(tmp_path: Path) -> None:
 
 
 def test_plot_recurrent_viral_species_sensitivity_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_species_sensitivity(
-        _recurrent_viral_species_sensitivity()
-    )
+    figure = plot_recurrent_viral_species_sensitivity(_recurrent_viral_species_sensitivity())
 
     out = save_recurrent_viral_species_sensitivity_figure(
         figure,
@@ -347,9 +334,7 @@ def test_plot_recurrent_viral_species_sensitivity_writes_png(tmp_path: Path) -> 
 
 
 def test_plot_recurrent_viral_epitope_sensitivity_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_epitope_sensitivity(
-        _recurrent_viral_epitope_sensitivity()
-    )
+    figure = plot_recurrent_viral_epitope_sensitivity(_recurrent_viral_epitope_sensitivity())
 
     out = save_recurrent_viral_epitope_sensitivity_figure(
         figure,
@@ -362,9 +347,7 @@ def test_plot_recurrent_viral_epitope_sensitivity_writes_png(tmp_path: Path) -> 
 
 
 def test_plot_recurrent_viral_sample_sensitivity_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_sample_sensitivity(
-        _recurrent_viral_sample_sensitivity()
-    )
+    figure = plot_recurrent_viral_sample_sensitivity(_recurrent_viral_sample_sensitivity())
 
     out = save_recurrent_viral_sample_sensitivity_figure(
         figure,
@@ -377,9 +360,7 @@ def test_plot_recurrent_viral_sample_sensitivity_writes_png(tmp_path: Path) -> N
 
 
 def test_plot_recurrent_viral_vdjdb_sensitivity_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_vdjdb_sensitivity(
-        _recurrent_viral_vdjdb_sensitivity()
-    )
+    figure = plot_recurrent_viral_vdjdb_sensitivity(_recurrent_viral_vdjdb_sensitivity())
 
     out = save_recurrent_viral_vdjdb_sensitivity_figure(
         figure,
@@ -392,9 +373,7 @@ def test_plot_recurrent_viral_vdjdb_sensitivity_writes_png(tmp_path: Path) -> No
 
 
 def test_plot_recurrent_viral_target_sensitivity_writes_png(tmp_path: Path) -> None:
-    figure = plot_recurrent_viral_target_sensitivity(
-        _recurrent_viral_target_sensitivity()
-    )
+    figure = plot_recurrent_viral_target_sensitivity(_recurrent_viral_target_sensitivity())
 
     out = save_recurrent_viral_target_sensitivity_figure(
         figure,
@@ -433,9 +412,7 @@ def test_plot_deng_beta_atlas_sample_burden_writes_png(tmp_path: Path) -> None:
 
 
 def test_plot_deng_beta_atlas_cohort_burden_writes_png(tmp_path: Path) -> None:
-    figure = plot_deng_beta_atlas_cohort_burden(
-        _deng_beta_atlas_sample_cohort_burden()
-    )
+    figure = plot_deng_beta_atlas_cohort_burden(_deng_beta_atlas_sample_cohort_burden())
 
     out = save_deng_beta_atlas_cohort_burden_figure(
         figure,
@@ -475,6 +452,19 @@ def test_plot_deng_beta_atlas_hla_beta_group_summary_writes_png(
     out = save_deng_beta_atlas_hla_beta_group_figure(
         figure,
         tmp_path / DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_epitope_heatmap_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_epitope_heatmap(_deng_specificity_epitope_matrix())
+
+    out = save_deng_specificity_heatmap_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -942,6 +932,38 @@ def _deng_hla_beta_group_summary() -> pd.DataFrame:
             "exact_viral_reuse_match_rows": [3, 0, 1],
             "sample_count": [7, 4, 3],
             "boltz_succeeded_candidate_count": [1, 0, 0],
+        }
+    )
+
+
+def _deng_specificity_epitope_matrix() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["C1", "C1", "P1", "P1", "S1", "S1"],
+            "cohort_status": [
+                "Control",
+                "Control",
+                "Previvor",
+                "Previvor",
+                "Survivor",
+                "Survivor",
+            ],
+            "input_material": ["PBMCs", "PBMCs", "Blood", "Blood", "PBMCs", "PBMCs"],
+            "productive_beta_rows": [100000] * 6,
+            "productive_templates": [120000] * 6,
+            "rarefaction_depth": [8000] * 6,
+            "epitope_id": ["RNF43-3", "MSH3", "RNF43-3", "MSH3", "RNF43-3", "MSH3"],
+            "hla": [
+                "HLA-A*02:01",
+                "HLA-B*07:02",
+                "HLA-A*02:01",
+                "HLA-B*07:02",
+                "HLA-A*02:01",
+                "HLA-B*07:02",
+            ],
+            "donor_has_hla": [True, False, True, False, False, True],
+            "viral_neighbor_beta_groups": [1, 0, 4, 0, 0, 2],
+            "rarefied_viral_neighbor_beta_groups": [0.08, 0.0, 0.32, 0.0, 0.0, 0.16],
         }
     )
 

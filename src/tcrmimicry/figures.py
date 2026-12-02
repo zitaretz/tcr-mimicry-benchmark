@@ -46,53 +46,24 @@ MODEL_INPUT_FIGURE_OUTPUTS = {
 }
 
 STRUCTURE_DECOY_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clinical_context.png"
-STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = (
-    "ls_viral_boltz_decoy_clone_clinical_context.png"
-)
-CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = (
-    "ls_viral_clinical_source_enrichment.png"
-)
-RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_feature_enrichment.png"
-)
-RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_stratified_null.png"
-)
-CLINICAL_SIGNAL_DASHBOARD_FIGURE_OUTPUT = (
-    "ls_viral_clinical_signal_dashboard.png"
-)
+STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clone_clinical_context.png"
+CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = "ls_viral_clinical_source_enrichment.png"
+RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = "ls_recurrent_viral_feature_enrichment.png"
+RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = "ls_recurrent_viral_stratified_null.png"
+CLINICAL_SIGNAL_DASHBOARD_FIGURE_OUTPUT = "ls_viral_clinical_signal_dashboard.png"
 RECURRENT_VIRAL_TARGET_FIGURE_OUTPUT = "ls_recurrent_viral_target_summary.png"
-RECURRENT_VIRAL_SPECIES_SENSITIVITY_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_species_sensitivity.png"
-)
-RECURRENT_VIRAL_TARGET_SENSITIVITY_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_target_sensitivity.png"
-)
-RECURRENT_VIRAL_EPITOPE_SENSITIVITY_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_epitope_sensitivity.png"
-)
-RECURRENT_VIRAL_SAMPLE_SENSITIVITY_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_sample_sensitivity.png"
-)
-RECURRENT_VIRAL_VDJDB_SENSITIVITY_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_vdjdb_sensitivity.png"
-)
-RECURRENT_VIRAL_SAMPLE_BURDEN_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_sample_burden.png"
-)
-RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = (
-    "ls_recurrent_viral_robustness_dashboard.png"
-)
+RECURRENT_VIRAL_SPECIES_SENSITIVITY_FIGURE_OUTPUT = "ls_recurrent_viral_species_sensitivity.png"
+RECURRENT_VIRAL_TARGET_SENSITIVITY_FIGURE_OUTPUT = "ls_recurrent_viral_target_sensitivity.png"
+RECURRENT_VIRAL_EPITOPE_SENSITIVITY_FIGURE_OUTPUT = "ls_recurrent_viral_epitope_sensitivity.png"
+RECURRENT_VIRAL_SAMPLE_SENSITIVITY_FIGURE_OUTPUT = "ls_recurrent_viral_sample_sensitivity.png"
+RECURRENT_VIRAL_VDJDB_SENSITIVITY_FIGURE_OUTPUT = "ls_recurrent_viral_vdjdb_sensitivity.png"
+RECURRENT_VIRAL_SAMPLE_BURDEN_FIGURE_OUTPUT = "ls_recurrent_viral_sample_burden.png"
+RECURRENT_VIRAL_ROBUSTNESS_DASHBOARD_FIGURE_OUTPUT = "ls_recurrent_viral_robustness_dashboard.png"
 DENG_BETA_ATLAS_SAMPLE_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_sample_burden.png"
-DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = (
-    "deng_beta_atlas_cohort_burden.png"
-)
-DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = (
-    "deng_beta_atlas_hla_epitope_summary.png"
-)
-DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = (
-    "deng_beta_atlas_hla_beta_group_summary.png"
-)
+DENG_BETA_ATLAS_COHORT_BURDEN_FIGURE_OUTPUT = "deng_beta_atlas_cohort_burden.png"
+DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = "deng_beta_atlas_hla_epitope_summary.png"
+DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = "deng_beta_atlas_hla_beta_group_summary.png"
+DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT = "deng_specificity_epitope_heatmap.png"
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
@@ -131,9 +102,7 @@ def build_report_figures(
     """Build all report figures."""
     return {
         "positive_clones": plot_positive_clones(positive_clones),
-        "positive_viral_species": plot_positive_viral_species(
-            positive_viral_species
-        ),
+        "positive_viral_species": plot_positive_viral_species(positive_viral_species),
         "baseline_leaderboard": plot_baseline_leaderboard(baseline_leaderboard),
     }
 
@@ -155,12 +124,8 @@ def build_neighbor_figures(
 ) -> dict[str, Figure]:
     """Build figures for LS-vs-viral nearest-neighbor report tables."""
     return {
-        "neighbor_clone_cdr3b": plot_neighbor_clone_cdr3b(
-            neighbor_clone_summary
-        ),
-        "neighbor_viral_species": plot_neighbor_viral_species(
-            neighbor_viral_species_summary
-        ),
+        "neighbor_clone_cdr3b": plot_neighbor_clone_cdr3b(neighbor_clone_summary),
+        "neighbor_viral_species": plot_neighbor_viral_species(neighbor_viral_species_summary),
     }
 
 
@@ -178,9 +143,7 @@ def build_clinical_figures(
 ) -> dict[str, Figure]:
     """Build figures for LS-vs-viral candidate clinical overlap rows."""
     return {
-        "clinical_clone_overlap": plot_clinical_clone_overlap(
-            clinical_clone_summary
-        ),
+        "clinical_clone_overlap": plot_clinical_clone_overlap(clinical_clone_summary),
     }
 
 
@@ -263,10 +226,7 @@ def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
         for row in plot_df.itertuples()
     ]
     scores = plot_df["triage_score"].astype(float).tolist()
-    colors = [
-        TIER_COLORS.get(str(row.candidate_tier), "#969696")
-        for row in plot_df.itertuples()
-    ]
+    colors = [TIER_COLORS.get(str(row.candidate_tier), "#969696") for row in plot_df.itertuples()]
 
     figure_height = max(4.2, 0.55 * len(labels) + 1.7)
     xmax = max(6, int(plot_df["triage_score"].max()) + 2)
@@ -313,10 +273,7 @@ def plot_candidate_shortlist(candidate_shortlist: pd.DataFrame) -> Figure:
             )
 
     axis.legend(
-        handles=[
-            Patch(facecolor=color, label=tier)
-            for tier, color in TIER_COLORS.items()
-        ]
+        handles=[Patch(facecolor=color, label=tier) for tier, color in TIER_COLORS.items()]
         + [
             Line2D(
                 [0],
@@ -533,9 +490,7 @@ def plot_model_input_status(model_input_summary: pd.DataFrame) -> Figure:
     for spine in ("top", "right", "left"):
         axis.spines[spine].set_visible(False)
 
-    for index, (ready, missing, total) in enumerate(
-        zip(ready_counts, missing_counts, totals)
-    ):
+    for index, (ready, missing, total) in enumerate(zip(ready_counts, missing_counts, totals)):
         if ready:
             axis.text(
                 ready / 2,
@@ -620,14 +575,8 @@ def plot_known_crossreactive_pair_scores(
         ["label", "peptide_edit_similarity", "pair_id"],
         ascending=[True, True, True],
     )
-    labels = [
-        f"{row.epitope_a} vs {row.epitope_b}\n{row.hla_a}"
-        for row in plot_df.itertuples()
-    ]
-    colors = [
-        "#238b45" if int(row.label) == 1 else "#e6550d"
-        for row in plot_df.itertuples()
-    ]
+    labels = [f"{row.epitope_a} vs {row.epitope_b}\n{row.hla_a}" for row in plot_df.itertuples()]
+    colors = ["#238b45" if int(row.label) == 1 else "#e6550d" for row in plot_df.itertuples()]
 
     figure = _barh(
         values=plot_df["peptide_edit_similarity"].astype(float).tolist(),
@@ -669,10 +618,7 @@ def plot_structure_decoy_clinical_context(context: pd.DataFrame) -> Figure:
         ("mmrd_crc_associated", "MMRd\nCRC"),
         ("is_public", "Public"),
     )
-    labels = [
-        _structure_clinical_label(row)
-        for row in plot_df.to_dict("records")
-    ]
+    labels = [_structure_clinical_label(row) for row in plot_df.to_dict("records")]
 
     _use_matplotlib_agg()
 
@@ -695,11 +641,7 @@ def plot_structure_decoy_clinical_context(context: pd.DataFrame) -> Figure:
             zorder=3,
         )
         observed = int(row["observed_decoy_group_count"])
-        score = (
-            f"{int(row['observed_beat_all_decoy_count'])}/{observed}"
-            if observed
-            else "-"
-        )
+        score = f"{int(row['observed_beat_all_decoy_count'])}/{observed}" if observed else "-"
         axis.text(
             0,
             y_position,
@@ -764,7 +706,11 @@ def plot_structure_decoy_clinical_context(context: pd.DataFrame) -> Figure:
     axis.set_yticks(list(y_positions), labels=labels)
     axis.set_xticks(
         range(1 + len(count_columns) + len(bool_columns)),
-        labels=["Boltz\nnull", *[label for _, label in count_columns], *[label for _, label in bool_columns]],
+        labels=[
+            "Boltz\nnull",
+            *[label for _, label in count_columns],
+            *[label for _, label in bool_columns],
+        ],
     )
     axis.tick_params(axis="x", length=0)
     axis.tick_params(axis="y", length=0)
@@ -857,10 +803,7 @@ def plot_structure_decoy_clone_clinical_context(context: pd.DataFrame) -> Figure
         ("mmrd_crc_associated", "MMRd\nCRC"),
         ("is_public", "Public"),
     )
-    labels = [
-        _structure_decoy_clone_label(row)
-        for row in plot_df.to_dict("records")
-    ]
+    labels = [_structure_decoy_clone_label(row) for row in plot_df.to_dict("records")]
 
     _use_matplotlib_agg()
 
@@ -878,7 +821,9 @@ def plot_structure_decoy_clone_clinical_context(context: pd.DataFrame) -> Figure
         score = (
             f"{int(row['beat_all_decoy_candidate_count'])}/{observed}"
             if observed
-            else "-" if decoy_candidates else ""
+            else "-"
+            if decoy_candidates
+            else ""
         )
         axis.scatter(
             0,
@@ -1131,9 +1076,7 @@ def plot_recurrent_viral_feature_enrichment(enrichment: pd.DataFrame) -> Figure:
 
     for index, row in enumerate(plot_df.itertuples()):
         viral_label = f"{int(row.viral_neighbor_positive)}/{int(row.viral_neighbor_total)}"
-        non_neighbor_label = (
-            f"{int(row.non_neighbor_positive)}/{int(row.non_neighbor_total)}"
-        )
+        non_neighbor_label = f"{int(row.non_neighbor_positive)}/{int(row.non_neighbor_total)}"
         axis.text(
             min(float(row.viral_neighbor_fraction) + 0.02, 0.99),
             index - bar_height / 2,
@@ -1186,17 +1129,10 @@ def plot_recurrent_viral_stratified_null(
         errors="coerce",
     ).fillna(1)
     null_median = (
-        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0)
-        / viral_total
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0) / viral_total
     )
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0)
-        / viral_total
-    )
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
-        / viral_total
-    )
+    null_p05 = pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0) / viral_total
+    null_p95 = pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0) / viral_total
 
     _use_matplotlib_agg()
 
@@ -1522,16 +1458,13 @@ def plot_recurrent_viral_target_summary(
         .sort_values(ascending=False)
         .index.tolist()
     )
-    matrix = (
-        plot_df.pivot_table(
-            index="viral_target",
-            columns="ls_epitope",
-            values="beta_group_count",
-            aggfunc="sum",
-            fill_value=0,
-        )
-        .reindex(index=top_targets, columns=epitope_order, fill_value=0)
-    )
+    matrix = plot_df.pivot_table(
+        index="viral_target",
+        columns="ls_epitope",
+        values="beta_group_count",
+        aggfunc="sum",
+        fill_value=0,
+    ).reindex(index=top_targets, columns=epitope_order, fill_value=0)
 
     _use_matplotlib_agg()
 
@@ -1611,12 +1544,12 @@ def plot_recurrent_viral_species_sensitivity(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     _use_matplotlib_agg()
 
@@ -1664,9 +1597,7 @@ def plot_recurrent_viral_species_sensitivity(
         )
 
     y_labels = [
-        "all species"
-        if row.withheld_species == "none"
-        else f"without {row.withheld_species}"
+        "all species" if row.withheld_species == "none" else f"without {row.withheld_species}"
         for row in plot_df.itertuples()
     ]
     max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
@@ -1717,12 +1648,12 @@ def plot_recurrent_viral_epitope_sensitivity(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     _use_matplotlib_agg()
 
@@ -1770,9 +1701,7 @@ def plot_recurrent_viral_epitope_sensitivity(
         )
 
     y_labels = [
-        "all epitopes"
-        if row.withheld_epitope == "none"
-        else f"without {row.withheld_epitope}"
+        "all epitopes" if row.withheld_epitope == "none" else f"without {row.withheld_epitope}"
         for row in plot_df.itertuples()
     ]
     max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
@@ -1823,12 +1752,12 @@ def plot_recurrent_viral_sample_sensitivity(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     _use_matplotlib_agg()
 
@@ -1876,9 +1805,7 @@ def plot_recurrent_viral_sample_sensitivity(
         )
 
     y_labels = [
-        "all samples"
-        if row.withheld_sample_id == "none"
-        else f"without {row.withheld_sample_id}"
+        "all samples" if row.withheld_sample_id == "none" else f"without {row.withheld_sample_id}"
         for row in plot_df.itertuples()
     ]
     max_x = max(0.08, float(max(observed.max(), null_p95.max())) + 0.08)
@@ -1925,12 +1852,12 @@ def plot_recurrent_viral_vdjdb_sensitivity(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     _use_matplotlib_agg()
 
@@ -2026,12 +1953,12 @@ def plot_recurrent_viral_target_sensitivity(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     _use_matplotlib_agg()
 
@@ -2159,10 +2086,7 @@ def plot_recurrent_viral_sample_burden(burden: pd.DataFrame) -> Figure:
         axis.text(
             float(row.beta_group_total) + max(total.max(), 1) * 0.015,
             index,
-            (
-                f"{int(row.viral_neighbor_beta_group_total)}/"
-                f"{int(row.beta_group_total)}"
-            ),
+            (f"{int(row.viral_neighbor_beta_group_total)}/{int(row.beta_group_total)}"),
             va="center",
             ha="left",
             fontsize=8,
@@ -2256,10 +2180,7 @@ def plot_deng_beta_atlas_sample_burden(
         axis.text(
             x + max(float(total.max()), 1.0) * 0.015,
             index,
-            (
-                f"{int(row.viral_neighbor_ls_beta_rows)}/"
-                f"{int(row.recurrent_ls_beta_rows)}"
-            ),
+            (f"{int(row.viral_neighbor_ls_beta_rows)}/{int(row.recurrent_ls_beta_rows)}"),
             va="center",
             ha="left",
             fontsize=7,
@@ -2299,9 +2220,7 @@ def plot_deng_beta_atlas_cohort_burden(
     plot_df["cohort_status"] = plot_df["cohort_status"].astype(str)
     plot_df["input_material"] = plot_df["input_material"].astype(str)
     plot_df[metric] = pd.to_numeric(plot_df[metric], errors="coerce").fillna(0)
-    plot_df = plot_df.loc[
-        plot_df["cohort_status"].ne("") & plot_df["input_material"].ne("")
-    ]
+    plot_df = plot_df.loc[plot_df["cohort_status"].ne("") & plot_df["input_material"].ne("")]
     if plot_df.empty:
         raise ValueError("Cannot plot Deng samples without cohort metadata.")
 
@@ -2320,8 +2239,7 @@ def plot_deng_beta_atlas_cohort_burden(
         for material in materials:
             values = (
                 plot_df.loc[
-                    plot_df["cohort_status"].eq(status)
-                    & plot_df["input_material"].eq(material),
+                    plot_df["cohort_status"].eq(status) & plot_df["input_material"].eq(material),
                     metric,
                 ]
                 .sort_values()
@@ -2597,8 +2515,7 @@ def plot_deng_beta_atlas_hla_beta_group_summary(
         )
 
     labels = [
-        f"{row.epitope_id}  {row.cdr3b}\n{row.trbv}/{row.trbj}"
-        for row in selected.itertuples()
+        f"{row.epitope_id}  {row.cdr3b}\n{row.trbv}/{row.trbj}" for row in selected.itertuples()
     ]
     axis.set_yticks(positions, labels=labels)
     axis.invert_yaxis()
@@ -2653,6 +2570,186 @@ def plot_deng_beta_atlas_hla_beta_group_summary(
     return figure
 
 
+def plot_deng_specificity_epitope_heatmap(
+    epitope_matrix: pd.DataFrame,
+    positive_only: bool = True,
+) -> Figure:
+    """Plot rarefied LS-viral beta-group breadth by sample and epitope."""
+    if epitope_matrix.empty:
+        raise ValueError("Cannot plot an empty Deng specificity epitope matrix.")
+
+    plot_df = epitope_matrix.copy()
+    for column in (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "epitope_id",
+        "hla",
+    ):
+        plot_df[column] = plot_df[column].astype(str)
+    plot_df["rarefied_viral_neighbor_beta_groups"] = pd.to_numeric(
+        plot_df["rarefied_viral_neighbor_beta_groups"],
+        errors="coerce",
+    ).fillna(0.0)
+    plot_df["viral_neighbor_beta_groups"] = pd.to_numeric(
+        plot_df["viral_neighbor_beta_groups"],
+        errors="coerce",
+    ).fillna(0)
+    plot_df = plot_df.loc[
+        plot_df["sample_id"].ne("")
+        & plot_df["cohort_status"].ne("")
+        & plot_df["input_material"].ne("")
+    ].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng specificity rows without metadata.")
+
+    plot_df["donor_has_hla"] = plot_df["donor_has_hla"].map(_truthy)
+    plot_df["epitope_label"] = plot_df["epitope_id"] + "\n" + plot_df["hla"]
+    epitope_order = (
+        plot_df.groupby("epitope_label")["viral_neighbor_beta_groups"]
+        .sum()
+        .sort_values(ascending=False)
+        .index.tolist()
+    )
+
+    sample_meta = (
+        plot_df.groupby(["sample_id", "cohort_status", "input_material"], sort=True)
+        .agg(
+            rarefied_total=("rarefied_viral_neighbor_beta_groups", "sum"),
+            raw_total=("viral_neighbor_beta_groups", "sum"),
+        )
+        .reset_index()
+    )
+    if positive_only and sample_meta["raw_total"].gt(0).any():
+        sample_meta = sample_meta.loc[sample_meta["raw_total"].gt(0)].copy()
+    sample_meta["_status_order"] = (
+        sample_meta["cohort_status"].map({"Control": 0, "Previvor": 1, "Survivor": 2}).fillna(99)
+    )
+    sample_meta["_material_order"] = (
+        sample_meta["input_material"].map({"Blood": 0, "PBMCs": 1}).fillna(99)
+    )
+    sample_meta = sample_meta.sort_values(
+        [
+            "_status_order",
+            "_material_order",
+            "rarefied_total",
+            "raw_total",
+            "sample_id",
+        ],
+        ascending=[True, True, False, False, True],
+    )
+    sample_order = sample_meta["sample_id"].tolist()
+
+    values = (
+        plot_df.pivot_table(
+            index="sample_id",
+            columns="epitope_label",
+            values="rarefied_viral_neighbor_beta_groups",
+            aggfunc="sum",
+            fill_value=0.0,
+        )
+        .reindex(index=sample_order, columns=epitope_order, fill_value=0.0)
+        .astype(float)
+    )
+    compatible = (
+        plot_df.pivot_table(
+            index="sample_id",
+            columns="epitope_label",
+            values="donor_has_hla",
+            aggfunc="max",
+            fill_value=False,
+        )
+        .reindex(index=sample_order, columns=epitope_order, fill_value=False)
+        .astype(bool)
+    )
+    values = values.mask(~compatible)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import PowerNorm
+    from matplotlib.patches import Patch
+
+    figure, (axis_status, axis_material, axis, axis_colorbar) = plt.subplots(
+        1,
+        4,
+        figsize=(6.2, 8.2),
+        layout="constrained",
+        gridspec_kw={"width_ratios": [0.05, 0.05, 1.0, 0.07], "wspace": 0.04},
+        sharey=True,
+    )
+
+    status_colors = {"Control": "#969696", "Previvor": "#238b45", "Survivor": "#e6550d"}
+    material_colors = {"Blood": "#2c7fb8", "PBMCs": "#756bb1"}
+    positions = list(range(len(sample_meta)))
+    axis_status.barh(
+        positions,
+        [1.0] * len(sample_meta),
+        color=[status_colors.get(status, "#ffffff") for status in sample_meta["cohort_status"]],
+        height=1.0,
+        linewidth=0,
+    )
+    axis_material.barh(
+        positions,
+        [1.0] * len(sample_meta),
+        color=[
+            material_colors.get(material, "#ffffff") for material in sample_meta["input_material"]
+        ],
+        height=1.0,
+        linewidth=0,
+    )
+
+    heatmap = axis.imshow(
+        values.to_numpy(),
+        aspect="auto",
+        interpolation="nearest",
+        cmap=plt.cm.Greens.copy().with_extremes(bad="#dddddd"),
+        norm=PowerNorm(gamma=0.45, vmin=0.0),
+    )
+    figure.colorbar(
+        heatmap,
+        cax=axis_colorbar,
+        label="Rarefied viral-neighbor beta groups",
+    )
+
+    axis.set_xticks(range(len(epitope_order)), labels=epitope_order, rotation=0)
+    axis.set_yticks([])
+    axis_status.set_xticks([])
+    axis_material.set_xticks([])
+    axis_status.set_yticks([])
+    axis_status.set_xlim(0, 1)
+    axis_material.set_xlim(0, 1)
+    axis_status.set_ylim(len(sample_meta) - 0.5, -0.5)
+    ylabel = "Deng/Vilar positive samples" if positive_only else "Deng/Vilar samples"
+    axis_status.set_ylabel(ylabel)
+    axis.set_title(
+        "HLA-compatible LS-viral specificity profiles",
+        weight="bold",
+        pad=12,
+    )
+    axis.legend(
+        handles=[
+            *[Patch(facecolor=color, label=status) for status, color in status_colors.items()],
+            *[
+                Patch(facecolor=color, label=material)
+                for material, color in material_colors.items()
+            ],
+            Patch(facecolor="#dddddd", label="HLA-incompatible"),
+        ],
+        loc="upper center",
+        bbox_to_anchor=(0.5, -0.1),
+        frameon=False,
+        fontsize=8,
+        ncol=3,
+    )
+
+    for panel in (axis_status, axis_material, axis):
+        for spine in panel.spines.values():
+            spine.set_visible(False)
+
+    return figure
+
+
 def plot_deng_structure_priority_queue(
     priority_queue: pd.DataFrame,
     max_rows: int = 12,
@@ -2667,14 +2764,18 @@ def plot_deng_structure_priority_queue(
         errors="coerce",
     ).fillna(0)
 
-    colors = plot_df["priority_tier"].map(
-        {
-            "ready_non_cmv": "#238b45",
-            "ready_public_cmv": "#fd8d3c",
-            "already_modeled": "#2c7fb8",
-            "blocked_missing_alpha": "#969696",
-        }
-    ).fillna("#969696")
+    colors = (
+        plot_df["priority_tier"]
+        .map(
+            {
+                "ready_non_cmv": "#238b45",
+                "ready_public_cmv": "#fd8d3c",
+                "already_modeled": "#2c7fb8",
+                "blocked_missing_alpha": "#969696",
+            }
+        )
+        .fillna("#969696")
+    )
     labels = [
         f"{row.epitope_id} vs {row.viral_antigen_species} {row.viral_epitope}\n"
         f"{row.cdr3b}  {row.trbv}/{row.trbj}"
@@ -2745,10 +2846,7 @@ def plot_deng_boltz_decision_summary(decision: pd.DataFrame) -> Figure:
         ("ls_tcr_to_viral_cdr3b_pos_j_to_native", "LS->viral J", "#f2a65a"),
         ("viral_tcr_to_ls_cdr3b_pos_j_to_native", "viral->RNF43 J", "#2c7fb8"),
     )
-    labels = [
-        f"{row.pair}\n{row.interpretation}"
-        for row in plot_df.itertuples()
-    ]
+    labels = [f"{row.pair}\n{row.interpretation}" for row in plot_df.itertuples()]
 
     _use_matplotlib_agg()
 
@@ -2803,12 +2901,9 @@ def _cohort_epitope_values(
     material: str,
 ) -> list[float]:
     subset = cohort_df.loc[
-        cohort_df["cohort_status"].eq(status)
-        & cohort_df["input_material"].eq(material)
+        cohort_df["cohort_status"].eq(status) & cohort_df["input_material"].eq(material)
     ]
-    values = subset.groupby("epitope_key", sort=False)[
-        "viral_neighbor_match_rows"
-    ].sum()
+    values = subset.groupby("epitope_key", sort=False)["viral_neighbor_match_rows"].sum()
     return [float(values.get(key, 0.0)) for key in plot_df["epitope_key"]]
 
 
@@ -2999,6 +3094,17 @@ def save_deng_beta_atlas_hla_beta_group_figure(
     return out
 
 
+def save_deng_specificity_heatmap_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar specificity-profile heatmap."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_deng_structure_priority_figure(
     figure: Figure,
     out: Path,
@@ -3046,17 +3152,10 @@ def _plot_clinical_signal_null_panel(
         errors="coerce",
     ).fillna(1)
     null_median = (
-        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0)
-        / viral_total
+        pd.to_numeric(plot_df["null_median_positive"], errors="coerce").fillna(0) / viral_total
     )
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0)
-        / viral_total
-    )
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
-        / viral_total
-    )
+    null_p05 = pd.to_numeric(plot_df["null_p05_positive"], errors="coerce").fillna(0) / viral_total
+    null_p95 = pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0) / viral_total
     y_positions = list(range(len(plot_df)))
 
     axis.hlines(
@@ -3109,18 +3208,30 @@ def _plot_boltz_support_funnel(axis, context: pd.DataFrame) -> None:
         if "has_viral_candidate" in context
         else pd.Series([True] * len(context))
     )
-    decoy_tested = pd.to_numeric(
-        context["decoy_candidate_count"],
-        errors="coerce",
-    ).fillna(0).gt(0)
-    observed = pd.to_numeric(
-        context["observed_decoy_candidate_count"],
-        errors="coerce",
-    ).fillna(0).gt(0)
-    beat_decoys = pd.to_numeric(
-        context["beat_all_decoy_candidate_count"],
-        errors="coerce",
-    ).fillna(0).gt(0)
+    decoy_tested = (
+        pd.to_numeric(
+            context["decoy_candidate_count"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+    observed = (
+        pd.to_numeric(
+            context["observed_decoy_candidate_count"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
+    beat_decoys = (
+        pd.to_numeric(
+            context["beat_all_decoy_candidate_count"],
+            errors="coerce",
+        )
+        .fillna(0)
+        .gt(0)
+    )
     rows = [
         ("Viral\ncandidate", int(has_candidate.sum()), "#969696"),
         ("Decoy\ntested", int(decoy_tested.sum()), "#756bb1"),
@@ -3178,12 +3289,12 @@ def _plot_recurrent_viral_sensitivity_panel(
     null_median = (
         pd.to_numeric(plot_df["null_median_positive"], errors="coerce") / viral_total
     ).fillna(0)
-    null_p05 = (
-        pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total
-    ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p05 = (pd.to_numeric(plot_df["null_p05_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
     y_positions = list(range(len(plot_df)))
 
     axis.hlines(
@@ -3240,8 +3351,7 @@ def _matched_null_max_fraction(*tables: pd.DataFrame) -> float:
             errors="coerce",
         ).fillna(1)
         null_p95 = (
-            pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0)
-            / viral_total
+            pd.to_numeric(plot_df["null_p95_positive"], errors="coerce").fillna(0) / viral_total
         )
         observed = pd.to_numeric(
             plot_df["observed_fraction"],
@@ -3261,18 +3371,15 @@ def _recurrent_viral_sensitivity_max_fraction(plot_df: pd.DataFrame) -> float:
         plot_df["observed_fraction"],
         errors="coerce",
     ).fillna(0)
-    null_p95 = (
-        pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total
-    ).fillna(0)
+    null_p95 = (pd.to_numeric(plot_df["null_p95_positive"], errors="coerce") / viral_total).fillna(
+        0
+    )
 
     return float(max(observed.max(), null_p95.max()))
 
 
 def _ordered_clinical_signal_null(null: pd.DataFrame) -> pd.DataFrame:
-    order = {
-        feature_id: index
-        for index, feature_id in enumerate(CLINICAL_SIGNAL_FEATURE_ORDER)
-    }
+    order = {feature_id: index for index, feature_id in enumerate(CLINICAL_SIGNAL_FEATURE_ORDER)}
     return (
         null.loc[null["feature_id"].isin(order)]
         .assign(_order=lambda df: df["feature_id"].map(order))
@@ -3345,15 +3452,9 @@ def _structure_clinical_label(row: dict[str, object]) -> str:
 def _structure_decoy_clone_label(row: dict[str, object]) -> str:
     clone = _clone_label(row["ls_clone_id"])
     if str(row["best_decoy_viral_antigen_species"]):
-        best = (
-            f"{row['best_decoy_viral_antigen_species']} "
-            f"{row['best_decoy_viral_epitope']}"
-        )
+        best = f"{row['best_decoy_viral_antigen_species']} {row['best_decoy_viral_epitope']}"
     else:
-        best = (
-            f"{row['best_viral_antigen_species']} "
-            f"{row['best_viral_epitope']}"
-        )
+        best = f"{row['best_viral_antigen_species']} {row['best_viral_epitope']}"
 
     return f"{clone}\n{row['ls_epitope']} -> {best}"
 
