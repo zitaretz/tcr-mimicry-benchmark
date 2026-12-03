@@ -531,6 +531,23 @@ DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS = (
     "sample_count",
 )
 
+DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS = (
+    "alpha_rescue_rank",
+    "candidate_id",
+    "sequence_target_id",
+    "viral_source_record",
+    "viral_reference",
+    "viral_epitope",
+    "viral_antigen_species",
+    "source_epitope_records",
+    "source_epitope_paired_alpha_records",
+    "source_epitope_unique_paired_alphas",
+    "same_beta_records",
+    "same_beta_paired_alpha_records",
+    "exact_record_has_paired_alpha",
+    "rescue_status",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -2121,6 +2138,47 @@ def build_deng_beta_driver_alpha_rescue_queue(
     return rescue.loc[:, DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS]
 
 
+def build_deng_beta_driver_alpha_source_audit(
+    alpha_rescue_queue: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Audit source records for missing viral alpha rescue candidates."""
+    if alpha_rescue_queue.empty or viral_tcrs.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS)
+
+    rescue = alpha_rescue_queue.copy()
+    for column in ("viral_source_record", "alpha_rescue_rank"):
+        if column not in rescue:
+            rescue[column] = ""
+    rescue["viral_source_record"] = rescue["viral_source_record"].map(_text)
+    rescue = rescue.loc[rescue["viral_source_record"].ne("")].copy()
+    if rescue.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS)
+
+    viral = _deng_viral_tcr_alpha_audit_frame(viral_tcrs)
+    audit = rescue.merge(
+        viral,
+        left_on="viral_source_record",
+        right_on="source_record",
+        how="left",
+        validate="many_to_one",
+    )
+    audit = pd.concat(
+        [
+            _deng_alpha_source_audit_row(row, viral)
+            for row in audit.to_dict("records")
+        ],
+        axis=1,
+    ).T
+    audit = audit.sort_values(["alpha_rescue_rank", "candidate_id"]).reset_index(drop=True)
+
+    for column in DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS:
+        if column not in audit:
+            audit[column] = ""
+
+    return audit.loc[:, DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS]
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -3275,6 +3333,96 @@ def _deng_alpha_fill_status(sequence_fill_template: pd.DataFrame) -> pd.DataFram
         .drop_duplicates("sequence_target_id")
         .reset_index(drop=True)
     )
+
+
+def _deng_viral_tcr_alpha_audit_frame(viral_tcrs: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "source_record",
+        "reference",
+        "epitope",
+        "antigen_species",
+        "cdr3a",
+        "trav",
+        "traj",
+        "cdr3b",
+        "trbv",
+        "trbj",
+    )
+    viral = viral_tcrs.copy()
+    for column in columns:
+        if column not in viral:
+            viral[column] = ""
+        viral[column] = viral[column].map(_text)
+
+    return viral.loc[:, columns].drop_duplicates("source_record").reset_index(drop=True)
+
+
+def _deng_alpha_source_audit_row(row: dict, viral: pd.DataFrame) -> pd.Series:
+    reference = _text(row.get("reference"))
+    epitope = _text(row.get("epitope"))
+    antigen_species = _text(row.get("antigen_species"))
+    cdr3b = _text(row.get("cdr3b_y"))
+    trbv = _text(row.get("trbv_y"))
+    trbj = _text(row.get("trbj_y"))
+    exact_record_has_paired_alpha = _has_paired_alpha_fields(row)
+
+    source_epitope = viral.loc[
+        viral["reference"].eq(reference)
+        & viral["epitope"].eq(epitope)
+        & viral["antigen_species"].eq(antigen_species)
+    ].copy()
+    same_beta = source_epitope.loc[
+        source_epitope["cdr3b"].eq(cdr3b)
+        & source_epitope["trbv"].eq(trbv)
+        & source_epitope["trbj"].eq(trbj)
+    ]
+    paired = source_epitope.loc[
+        source_epitope.apply(_has_paired_alpha_fields, axis=1)
+    ]
+    same_beta_paired = same_beta.loc[same_beta.apply(_has_paired_alpha_fields, axis=1)]
+
+    return pd.Series(
+        {
+            "alpha_rescue_rank": row.get("alpha_rescue_rank", ""),
+            "candidate_id": _text(row.get("candidate_id")),
+            "sequence_target_id": _text(row.get("sequence_target_id")),
+            "viral_source_record": _text(row.get("viral_source_record")),
+            "viral_reference": reference,
+            "viral_epitope": epitope,
+            "viral_antigen_species": antigen_species,
+            "source_epitope_records": len(source_epitope),
+            "source_epitope_paired_alpha_records": len(paired),
+            "source_epitope_unique_paired_alphas": (
+                paired.loc[:, ["cdr3a", "trav", "traj"]].drop_duplicates().shape[0]
+            ),
+            "same_beta_records": len(same_beta),
+            "same_beta_paired_alpha_records": len(same_beta_paired),
+            "exact_record_has_paired_alpha": exact_record_has_paired_alpha,
+            "rescue_status": _deng_alpha_rescue_status(
+                exact_record_has_paired_alpha,
+                len(same_beta_paired),
+                len(paired),
+            ),
+        }
+    )
+
+
+def _has_paired_alpha_fields(row: pd.Series | dict) -> bool:
+    return all(_text(row.get(column)) for column in ("cdr3a", "trav", "traj"))
+
+
+def _deng_alpha_rescue_status(
+    exact_record_has_paired_alpha: bool,
+    same_beta_paired_alpha_records: int,
+    source_epitope_paired_alpha_records: int,
+) -> str:
+    if exact_record_has_paired_alpha:
+        return "exact_record_paired"
+    if same_beta_paired_alpha_records > 0:
+        return "same_beta_pair_available"
+    if source_epitope_paired_alpha_records > 0:
+        return "same_epitope_only"
+    return "beta_only_source_epitope"
 
 
 def _add_row_match_counts(
