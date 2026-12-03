@@ -12,6 +12,7 @@ from tcrmimicry.figures import (
     DENG_BETA_DRIVER_STRUCTURE_QUEUE_FIGURE_OUTPUT,
     DENG_BOLTZ_DECISION_FIGURE_OUTPUT,
     DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
@@ -35,6 +36,7 @@ from tcrmimicry.figures import (
     plot_deng_beta_driver_structure_queue,
     plot_deng_boltz_decision_summary,
     plot_deng_specificity_beta_group_drivers,
+    plot_deng_specificity_diversity_model,
     plot_deng_specificity_epitope_heatmap,
     plot_deng_specificity_epitope_status_model,
     plot_deng_specificity_status_model,
@@ -62,6 +64,7 @@ from tcrmimicry.figures import (
     save_deng_beta_driver_structure_queue_figure,
     save_deng_boltz_decision_figure,
     save_deng_specificity_beta_group_driver_figure,
+    save_deng_specificity_diversity_model_figure,
     save_deng_specificity_epitope_status_model_figure,
     save_deng_specificity_heatmap_figure,
     save_deng_specificity_status_model_figure,
@@ -490,6 +493,21 @@ def test_plot_deng_specificity_status_model_writes_png(tmp_path: Path) -> None:
     out = save_deng_specificity_status_model_figure(
         figure,
         tmp_path / DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_diversity_model_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_diversity_model(
+        _deng_specificity_diversity_model()
+    )
+
+    out = save_deng_specificity_diversity_model_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1047,6 +1065,29 @@ def _deng_specificity_status_model() -> pd.DataFrame:
             ],
             "observed_material_adjusted_diff": [0.12, 0.08, 0.04],
             "p_value_two_sided": [0.20, 0.28, 0.62],
+        }
+    )
+
+
+def _deng_specificity_diversity_model() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "endpoint": [
+                "viral_neighbor_signal_sum",
+                "viral_neighbor_signal_sum",
+                "viral_neighbor_signal_sum",
+                "viral_neighbor_profile_effective_beta_groups",
+                "viral_neighbor_profile_effective_beta_groups",
+                "viral_neighbor_profile_effective_beta_groups",
+            ],
+            "contrast": [
+                "Previvor_minus_Control",
+                "Survivor_minus_Control",
+                "Previvor_minus_Survivor",
+            ]
+            * 2,
+            "observed_material_adjusted_diff": [0.2, 0.1, 0.1, 1.5, 0.8, 0.7],
+            "p_value_two_sided": [0.3, 0.2, 0.8, 0.1, 0.4, 0.5],
         }
     )
 
