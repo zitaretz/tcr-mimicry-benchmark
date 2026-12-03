@@ -18,6 +18,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_HLA_MATCH_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
     DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS,
+    DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS,
     DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
@@ -41,6 +42,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
     build_deng_beta_driver_alpha_rescue_queue,
+    build_deng_beta_driver_alpha_source_audit,
     build_deng_beta_driver_structure_queue,
     build_deng_specificity_beta_group_status_drivers,
     build_deng_specificity_cohort_summary,
@@ -979,6 +981,44 @@ def test_build_deng_beta_driver_alpha_rescue_queue_lists_missing_viral_alpha() -
         "HTLV-1 TCR alpha variable domain",
     ]
     assert queue["missing_lookup_fields"].tolist() == ["CDR3; V gene; J gene"]
+
+
+def test_build_deng_beta_driver_alpha_source_audit_counts_paired_source_records() -> None:
+    audit = build_deng_beta_driver_alpha_source_audit(
+        alpha_rescue_queue=pd.DataFrame(
+            {
+                "alpha_rescue_rank": [1, 2],
+                "candidate_id": ["candidate-a", "candidate-b"],
+                "sequence_target_id": ["alpha-target-a", "alpha-target-b"],
+                "viral_source_record": ["VDJDB:1", "VDJDB:4"],
+            }
+        ),
+        viral_tcrs=pd.DataFrame(
+            {
+                "source_record": ["VDJDB:1", "VDJDB:2", "VDJDB:3", "VDJDB:4"],
+                "reference": ["PMID:1", "PMID:1", "PMID:1", "PMID:2"],
+                "epitope": ["LLFGYPVYV", "LLFGYPVYV", "NLVPMVATV", "YVLDHLIVV"],
+                "antigen_species": ["HTLV-1", "HTLV-1", "CMV", "EBV"],
+                "cdr3a": ["", "CAVS", "CAVA", ""],
+                "trav": ["", "TRAV1-2", "TRAV3", ""],
+                "traj": ["", "TRAJ1", "TRAJ2", ""],
+                "cdr3b": ["CASSA", "CASSB", "CASSC", "CASSD"],
+                "trbv": ["TRBV5-5", "TRBV6-1", "TRBV7-2", "TRBV7-3"],
+                "trbj": ["TRBJ2-1", "TRBJ2-2", "TRBJ2-3", "TRBJ2-4"],
+            }
+        ),
+    )
+
+    assert list(audit.columns) == list(DENG_BETA_DRIVER_ALPHA_SOURCE_AUDIT_COLUMNS)
+    assert audit["candidate_id"].tolist() == ["candidate-a", "candidate-b"]
+    assert audit["source_epitope_records"].tolist() == [2, 1]
+    assert audit["source_epitope_paired_alpha_records"].tolist() == [1, 0]
+    assert audit["same_beta_paired_alpha_records"].tolist() == [0, 0]
+    assert audit["exact_record_has_paired_alpha"].tolist() == [False, False]
+    assert audit["rescue_status"].tolist() == [
+        "same_epitope_only",
+        "beta_only_source_epitope",
+    ]
 
 
 def _deng_hla_matches() -> pd.DataFrame:
