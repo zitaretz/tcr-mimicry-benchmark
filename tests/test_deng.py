@@ -17,6 +17,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_HLA_MATCH_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
+    DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
     DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS,
@@ -38,6 +39,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
+    build_deng_beta_driver_structure_queue,
     build_deng_specificity_beta_group_status_drivers,
     build_deng_specificity_cohort_summary,
     build_deng_specificity_epitope_matrix,
@@ -854,6 +856,59 @@ def test_build_deng_structure_priority_queue_ranks_ready_unmodeled_rows() -> Non
     assert queue["priority_tier"].tolist() == ["ready_non_cmv", "already_modeled"]
     assert queue["beta_group_id"].tolist() == ["group-b", "group-a"]
     assert queue["ready_for_new_boltz"].tolist() == [True, False]
+
+
+def test_build_deng_beta_driver_structure_queue_promotes_ready_drivers() -> None:
+    queue = build_deng_beta_driver_structure_queue(
+        structure_priority_queue=pd.DataFrame(
+            {
+                "candidate_id": ["candidate-modeled", "candidate-ready"],
+                "structure_priority_rank": [1, 2],
+                "structure_priority_score": [10, 6],
+                "priority_tier": ["already_modeled", "ready_non_cmv"],
+                "ready_for_new_boltz": [False, True],
+                "already_boltz_modeled": [True, False],
+                "beta_group_id": ["group-a", "group-b"],
+                "epitope_id": ["RNF43-3", "TGFBR2-4"],
+                "hla": ["HLA-A*02:01", "HLA-B*07:02"],
+                "cdr3b": ["CASSA", "CASSB"],
+                "trbv": ["TRBV5-5", "TRBV7-9"],
+                "trbj": ["TRBJ1-6", "TRBJ2-7"],
+                "sample_count": [9, 4],
+            }
+        ),
+        beta_group_drivers=pd.DataFrame(
+            {
+                "beta_group_id": ["group-a", "group-a", "group-b"],
+                "contrast": [
+                    "Survivor_minus_Control",
+                    "Previvor_minus_Control",
+                    "Previvor_minus_Survivor",
+                ],
+                "observed_material_adjusted_diff": [0.1, -0.3, 0.2],
+                "abs_observed_material_adjusted_diff": [0.1, 0.3, 0.2],
+                "first_positive_sample_count": [1, 2, 3],
+                "second_positive_sample_count": [0, 1, 1],
+                "first_match_rows": [1, 3, 5],
+                "second_match_rows": [0, 2, 1],
+            }
+        ),
+        boltz_run_summary=pd.DataFrame(
+            {
+                "candidate_id": ["candidate-modeled"],
+                "boltz_status": ["succeeded"],
+            }
+        ),
+    )
+
+    assert list(queue.columns) == list(DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS)
+    assert queue["candidate_id"].tolist() == ["candidate-ready", "candidate-modeled"]
+    assert queue["driver_structure_rank"].tolist() == [1, 2]
+    assert queue["driver_contrast"].tolist() == [
+        "Previvor_minus_Survivor",
+        "Previvor_minus_Control",
+    ]
+    assert queue["driver_abs_adjusted_diff"].tolist() == [0.2, 0.3]
 
 
 def _deng_hla_matches() -> pd.DataFrame:

@@ -478,6 +478,37 @@ DENG_STRUCTURE_PRIORITY_COLUMNS = (
     "templates",
 )
 
+DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS = (
+    "driver_structure_rank",
+    "driver_abs_adjusted_diff",
+    "driver_observed_material_adjusted_diff",
+    "driver_contrast",
+    "driver_first_positive_sample_count",
+    "driver_second_positive_sample_count",
+    "driver_first_match_rows",
+    "driver_second_match_rows",
+    "ready_for_new_boltz",
+    "already_boltz_modeled",
+    "priority_tier",
+    "candidate_id",
+    "structure_priority_rank",
+    "structure_priority_score",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "beta_group_id",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_source_record",
+    "paired_alpha_available",
+    "structure_ready",
+    "likely_public_cmv",
+    "exact_cdr3b_reuse",
+    "sample_count",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -1926,6 +1957,79 @@ def build_deng_structure_priority_queue(
     return queue.loc[:, DENG_STRUCTURE_PRIORITY_COLUMNS]
 
 
+def build_deng_beta_driver_structure_queue(
+    structure_priority_queue: pd.DataFrame,
+    beta_group_drivers: pd.DataFrame,
+    boltz_run_summary: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Rank structure candidates by their strongest exact-beta status driver."""
+    if structure_priority_queue.empty or beta_group_drivers.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS)
+
+    queue = structure_priority_queue.copy()
+    drivers = _top_deng_beta_group_drivers(beta_group_drivers)
+    if drivers.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS)
+
+    for column in ("beta_group_id", "candidate_id"):
+        if column not in queue:
+            queue[column] = ""
+    queue["beta_group_id"] = queue["beta_group_id"].map(_text)
+    queue["candidate_id"] = queue["candidate_id"].map(_text)
+
+    driver_queue = queue.merge(
+        drivers,
+        on="beta_group_id",
+        how="inner",
+        validate="many_to_one",
+    )
+    if driver_queue.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS)
+
+    succeeded_candidate_ids = _boltz_succeeded_candidate_ids(boltz_run_summary)
+    for column in ("ready_for_new_boltz", "already_boltz_modeled"):
+        if column not in driver_queue:
+            driver_queue[column] = False
+        driver_queue[column] = driver_queue[column].map(_bool)
+    if succeeded_candidate_ids:
+        driver_queue["already_boltz_modeled"] = (
+            driver_queue["already_boltz_modeled"]
+            | driver_queue["candidate_id"].isin(succeeded_candidate_ids)
+        )
+        driver_queue["ready_for_new_boltz"] = (
+            driver_queue["ready_for_new_boltz"] & ~driver_queue["already_boltz_modeled"]
+        )
+    for column in ("structure_priority_score", "sample_count", "driver_abs_adjusted_diff"):
+        if column not in driver_queue:
+            driver_queue[column] = 0
+        driver_queue[column] = pd.to_numeric(
+            driver_queue[column],
+            errors="coerce",
+        ).fillna(0.0)
+
+    driver_queue = (
+        driver_queue.sort_values(
+            [
+                "ready_for_new_boltz",
+                "already_boltz_modeled",
+                "driver_abs_adjusted_diff",
+                "structure_priority_score",
+                "sample_count",
+                "candidate_id",
+            ],
+            ascending=[False, True, False, False, False, True],
+        )
+        .reset_index(drop=True)
+    )
+    driver_queue["driver_structure_rank"] = range(1, len(driver_queue) + 1)
+
+    for column in DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS:
+        if column not in driver_queue:
+            driver_queue[column] = ""
+
+    return driver_queue.loc[:, DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS]
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -2940,6 +3044,95 @@ def _deng_structure_priority_reason(row: dict) -> str:
     if _bool(row.get("already_boltz_modeled")):
         reasons.append("already modeled")
     return "; ".join(reasons)
+
+
+def _top_deng_beta_group_drivers(beta_group_drivers: pd.DataFrame) -> pd.DataFrame:
+    if beta_group_drivers.empty or "beta_group_id" not in beta_group_drivers:
+        return pd.DataFrame(
+            columns=[
+                "beta_group_id",
+                "driver_contrast",
+                "driver_abs_adjusted_diff",
+                "driver_observed_material_adjusted_diff",
+                "driver_first_positive_sample_count",
+                "driver_second_positive_sample_count",
+                "driver_first_match_rows",
+                "driver_second_match_rows",
+            ]
+        )
+
+    drivers = beta_group_drivers.copy()
+    for column in (
+        "beta_group_id",
+        "contrast",
+        "abs_observed_material_adjusted_diff",
+        "observed_material_adjusted_diff",
+        "first_positive_sample_count",
+        "second_positive_sample_count",
+        "first_match_rows",
+        "second_match_rows",
+    ):
+        if column not in drivers:
+            drivers[column] = ""
+    drivers["beta_group_id"] = drivers["beta_group_id"].map(_text)
+    for column in (
+        "abs_observed_material_adjusted_diff",
+        "observed_material_adjusted_diff",
+        "first_positive_sample_count",
+        "second_positive_sample_count",
+        "first_match_rows",
+        "second_match_rows",
+    ):
+        drivers[column] = pd.to_numeric(drivers[column], errors="coerce").fillna(0.0)
+
+    drivers = drivers.loc[drivers["beta_group_id"].ne("")].copy()
+    if drivers.empty:
+        return drivers
+
+    contrast_order = {
+        "Previvor_minus_Control": 0,
+        "Survivor_minus_Control": 1,
+        "Previvor_minus_Survivor": 2,
+    }
+    drivers["_contrast_order"] = drivers["contrast"].map(contrast_order).fillna(99)
+    drivers = drivers.sort_values(
+        [
+            "abs_observed_material_adjusted_diff",
+            "_contrast_order",
+            "beta_group_id",
+        ],
+        ascending=[False, True, True],
+    ).drop_duplicates("beta_group_id")
+
+    return (
+        drivers.rename(
+            columns={
+                "contrast": "driver_contrast",
+                "abs_observed_material_adjusted_diff": "driver_abs_adjusted_diff",
+                "observed_material_adjusted_diff": (
+                    "driver_observed_material_adjusted_diff"
+                ),
+                "first_positive_sample_count": "driver_first_positive_sample_count",
+                "second_positive_sample_count": "driver_second_positive_sample_count",
+                "first_match_rows": "driver_first_match_rows",
+                "second_match_rows": "driver_second_match_rows",
+            }
+        )
+        .loc[
+            :,
+            [
+                "beta_group_id",
+                "driver_contrast",
+                "driver_abs_adjusted_diff",
+                "driver_observed_material_adjusted_diff",
+                "driver_first_positive_sample_count",
+                "driver_second_positive_sample_count",
+                "driver_first_match_rows",
+                "driver_second_match_rows",
+            ],
+        ]
+        .reset_index(drop=True)
+    )
 
 
 def _add_row_match_counts(
