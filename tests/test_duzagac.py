@@ -3,10 +3,16 @@ from __future__ import annotations
 import pandas as pd
 
 from tcrmimicry.duzagac import (
+    DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
+    DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS,
+    DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS,
     DUZAGAC_PAIRED_TCR_COLUMNS,
     DUZAGAC_SAMPLE_COLUMNS,
+    build_duzagac_beta_group_matches,
     build_duzagac_single_cell_sample_manifest,
     normalize_10x_vdj_contigs,
+    summarize_duzagac_beta_group_matches_by_sample,
+    summarize_duzagac_beta_group_matches_by_status,
     summarize_duzagac_paired_tcrs,
 )
 
@@ -117,6 +123,107 @@ def test_summarize_duzagac_paired_tcrs_counts_top_clone_fraction() -> None:
     assert summary.loc[0, "top_clonotype_cell_fraction"] == 2 / 3
 
 
+def test_build_duzagac_beta_group_matches_scores_recurrent_exact_keys() -> None:
+    matches = build_duzagac_beta_group_matches(
+        paired_tcrs=pd.DataFrame(
+            [
+                {
+                    **_paired("cell1", "clone1", "CA", "CB1"),
+                    "cdr3b": " CASST ",
+                    "trbv": "TRBV1",
+                    "trbj": "TRBJ1",
+                    "epitope_id": "BMPR2",
+                },
+                {
+                    **_paired("cell2", "clone2", "CA", "CB2"),
+                    "cdr3b": "CASSX",
+                    "trbv": "TRBV2",
+                    "trbj": "TRBJ2",
+                    "epitope_id": "BMPR2",
+                },
+            ]
+        ),
+        beta_groups=pd.DataFrame(
+            [
+                {
+                    "beta_group_id": "group-a",
+                    "epitope_id": "BMPR2",
+                    "hla": "HLA-B*07:02",
+                    "cdr3b": "CASST",
+                    "trbv": "TRBV1",
+                    "trbj": "TRBJ1",
+                    "has_viral_neighbor": True,
+                    "has_exact_viral_cdr3b_reuse": False,
+                    "viral_neighbor_count": 2,
+                    "exact_viral_cdr3b_reuse_count": 0,
+                    "unique_viral_species": 1,
+                    "best_viral_antigen_species": "CMV",
+                    "best_viral_epitope": "TPRVTGGGAM",
+                }
+            ]
+        ),
+    )
+
+    assert list(matches.columns) == list(DUZAGAC_BETA_GROUP_MATCH_COLUMNS)
+    assert len(matches) == 1
+    assert matches.loc[0, "cell_id"] == "cell1"
+    assert matches.loc[0, "beta_group_id"] == "group-a"
+    assert bool(matches.loc[0, "same_sort_epitope"]) is True
+    assert matches.loc[0, "best_viral_antigen_species"] == "CMV"
+
+
+def test_summarize_duzagac_beta_group_matches_counts_cells_and_groups() -> None:
+    matches = pd.DataFrame(
+        [
+            {
+                **_match("cell1", "clone1", "group-a"),
+                "has_viral_neighbor": True,
+                "has_exact_viral_cdr3b_reuse": False,
+            },
+            {
+                **_match("cell2", "clone2", "group-b"),
+                "has_viral_neighbor": False,
+                "has_exact_viral_cdr3b_reuse": False,
+            },
+            {
+                **_match("cell3", "clone3", "group-c"),
+                "has_viral_neighbor": True,
+                "has_exact_viral_cdr3b_reuse": True,
+            },
+        ]
+    )
+
+    sample_score = summarize_duzagac_beta_group_matches_by_sample(
+        sample_summary=pd.DataFrame(
+            [
+                {
+                    "sample_accession": "GSM_TCR_1",
+                    "gex_sample_accession": "GSM_RNA_1",
+                    "patient_id": "P1",
+                    "ls_status": "Previvor",
+                    "sort_type": "antigen_specific",
+                    "epitope_id": "BMPR2",
+                    "paired_cell_count": 4,
+                    "paired_clonotype_count": 4,
+                }
+            ]
+        ),
+        matches=matches,
+    )
+    status_score = summarize_duzagac_beta_group_matches_by_status(sample_score)
+
+    assert list(sample_score.columns) == list(DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS)
+    assert sample_score.loc[0, "recurrent_match_cells"] == 3
+    assert sample_score.loc[0, "viral_neighbor_match_cells"] == 2
+    assert sample_score.loc[0, "exact_viral_reuse_match_cells"] == 1
+    assert sample_score.loc[0, "viral_neighbor_beta_groups"] == 2
+    assert sample_score.loc[0, "viral_neighbor_match_cell_fraction"] == 0.5
+
+    assert list(status_score.columns) == list(DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS)
+    assert status_score.loc[0, "viral_neighbor_positive_samples"] == 1
+    assert status_score.loc[0, "viral_neighbor_match_cells"] == 2
+
+
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
     return {
         "series_accession": series_accession,
@@ -189,4 +296,20 @@ def _paired(
         "trb_umis": 1,
         "tra_reads": 1,
         "trb_reads": 1,
+    }
+
+
+def _match(cell_id: str, clonotype_id: str, beta_group_id: str) -> dict[str, object]:
+    return {
+        **_paired(cell_id, clonotype_id, "CA", "CB"),
+        "sort_epitope_id": "BMPR2",
+        "beta_group_id": beta_group_id,
+        "beta_group_epitope_id": "BMPR2",
+        "beta_group_hla": "HLA-B*07:02",
+        "same_sort_epitope": True,
+        "viral_neighbor_count": 1,
+        "exact_viral_cdr3b_reuse_count": 0,
+        "unique_viral_species": 1,
+        "best_viral_antigen_species": "CMV",
+        "best_viral_epitope": "TPRVTGGGAM",
     }
