@@ -1,0 +1,128 @@
+"""Follow-up public dataset triage for LS viral mimicry analyses."""
+
+from __future__ import annotations
+
+import pandas as pd
+
+FOLLOWUP_DATASET_COLUMNS = (
+    "dataset_id",
+    "short_name",
+    "disease_context",
+    "assay",
+    "sample_context",
+    "sample_count",
+    "donor_count",
+    "paired_alpha_beta",
+    "hla_available",
+    "antigen_specific",
+    "tumor_tissue",
+    "ls_status_available",
+    "clinical_endpoint",
+    "access_route",
+    "source_accession",
+    "access_status",
+    "priority_grade",
+    "next_action",
+    "rationale",
+)
+
+FOLLOWUP_DATASET_TRIAGE_COLUMNS = (
+    "priority_rank",
+    "priority_score",
+    *FOLLOWUP_DATASET_COLUMNS,
+)
+
+_PRIORITY_GRADE_ORDER = {
+    "A": 0,
+    "B": 1,
+    "C": 2,
+    "blocked": 3,
+}
+
+
+def build_followup_dataset_triage(datasets: pd.DataFrame) -> pd.DataFrame:
+    """Rank follow-up datasets by immediate LS mimicry utility."""
+    if datasets.empty:
+        return pd.DataFrame(columns=FOLLOWUP_DATASET_TRIAGE_COLUMNS)
+
+    triage = datasets.copy()
+    for column in FOLLOWUP_DATASET_COLUMNS:
+        if column not in triage:
+            triage[column] = ""
+    for column in (
+        "dataset_id",
+        "short_name",
+        "disease_context",
+        "assay",
+        "sample_context",
+        "clinical_endpoint",
+        "access_route",
+        "source_accession",
+        "access_status",
+        "priority_grade",
+        "next_action",
+        "rationale",
+    ):
+        triage[column] = triage[column].fillna("").astype(str).str.strip()
+    for column in (
+        "paired_alpha_beta",
+        "hla_available",
+        "antigen_specific",
+        "tumor_tissue",
+        "ls_status_available",
+    ):
+        triage[column] = triage[column].map(_bool)
+    for column in ("sample_count", "donor_count"):
+        triage[column] = pd.to_numeric(triage[column], errors="coerce").fillna(0).astype(int)
+
+    triage = triage.loc[triage["dataset_id"].ne("")].copy()
+    if triage.empty:
+        return pd.DataFrame(columns=FOLLOWUP_DATASET_TRIAGE_COLUMNS)
+
+    triage["priority_score"] = _followup_dataset_priority_score(triage)
+    triage = (
+        triage.assign(
+            _grade_order=lambda df: df["priority_grade"]
+            .map(_PRIORITY_GRADE_ORDER)
+            .fillna(99),
+            _access_order=lambda df: df["access_status"].map(
+                {
+                    "public_check": 0,
+                    "needs_discovery": 1,
+                    "done": 2,
+                    "controlled": 3,
+                }
+            )
+            .fillna(99),
+        )
+        .sort_values(
+            [
+                "_grade_order",
+                "priority_score",
+                "_access_order",
+                "sample_count",
+                "dataset_id",
+            ],
+            ascending=[True, False, True, False, True],
+        )
+        .reset_index(drop=True)
+    )
+    triage["priority_rank"] = range(1, len(triage) + 1)
+    return triage.loc[:, FOLLOWUP_DATASET_TRIAGE_COLUMNS]
+
+
+def _followup_dataset_priority_score(datasets: pd.DataFrame) -> pd.Series:
+    score = pd.Series(0, index=datasets.index, dtype=int)
+    score += datasets["paired_alpha_beta"].astype(int) * 5
+    score += datasets["antigen_specific"].astype(int) * 5
+    score += datasets["tumor_tissue"].astype(int) * 4
+    score += datasets["hla_available"].astype(int) * 3
+    score += datasets["ls_status_available"].astype(int) * 2
+    score += datasets["access_status"].eq("public_check").astype(int) * 2
+    score += datasets["access_status"].eq("needs_discovery").astype(int)
+    score -= datasets["priority_grade"].eq("blocked").astype(int) * 100
+    return score
+
+
+def _bool(value: object) -> bool:
+    return str(value).strip().lower() in {"1", "true", "t", "yes", "y"}
