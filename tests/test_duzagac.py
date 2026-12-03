@@ -16,7 +16,9 @@ from tcrmimicry.duzagac import (
     build_duzagac_beta_group_matches,
     build_duzagac_gex_state_readiness,
     build_duzagac_single_cell_sample_manifest,
+    ftp_to_https,
     normalize_10x_vdj_contigs,
+    resolve_duzagac_seurat_download,
     summarize_duzagac_beta_group_matches_by_sample,
     summarize_duzagac_beta_group_matches_by_status,
     summarize_duzagac_paired_tcrs,
@@ -332,6 +334,31 @@ def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
         readiness.loc[0, "next_action"]
         == "Extract Seurat metadata and score T cell states"
     )
+
+
+def test_duzagac_seurat_download_resolves_one_https_url(tmp_path: Path) -> None:
+    url, out = resolve_duzagac_seurat_download(
+        pd.DataFrame(
+            [
+                {
+                    "seurat_object_url": (
+                        "ftp://ftp.ncbi.nlm.nih.gov/geo/"
+                        "GSE313248_seurat_object.RDS"
+                    ),
+                    "seurat_object_local_path": (
+                        "data/raw/geo/supplementary/GSE313248_seurat_object.RDS"
+                    ),
+                }
+            ]
+        )
+    )
+
+    assert url == "https://ftp.ncbi.nlm.nih.gov/geo/GSE313248_seurat_object.RDS"
+    assert out == Path("data/raw/geo/supplementary/GSE313248_seurat_object.RDS")
+
+
+def test_ftp_to_https_leaves_other_urls_unchanged() -> None:
+    assert ftp_to_https("https://example.test/file.rds") == "https://example.test/file.rds"
 
 
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
