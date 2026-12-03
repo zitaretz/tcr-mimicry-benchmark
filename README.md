@@ -75,6 +75,21 @@ python scripts/build_vaccine_tcr_dataset_triage.py
 
 This writes `results/tables/cancer_vaccine_tcr_dataset_triage.tsv`.
 
+Fetch the public autogene-cevumeran GEO metadata and summarize the sample-level
+and patient-level GSE222011 scTCR/GEX access:
+
+```bash
+python scripts/fetch_geo_metadata.py \
+  --accessions data/references/pdac_vaccine_geo_accessions.tsv \
+  --raw-dir data/raw/geo/pdac_vaccine \
+  --out-dir results/tables \
+  --prefix pdac_vaccine_geo
+python scripts/build_pdac_vaccine_access_report.py
+```
+
+This writes `results/tables/pdac_vaccine_geo_sample_access.tsv` and
+`results/tables/pdac_vaccine_geo_patient_access.tsv`.
+
 ## GEO inventory
 
 Fetch the Lynch syndrome GEO Series records and their linked sample metadata:
