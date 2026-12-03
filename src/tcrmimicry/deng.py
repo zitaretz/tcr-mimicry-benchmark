@@ -509,6 +509,28 @@ DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS = (
     "sample_count",
 )
 
+DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS = (
+    "alpha_rescue_rank",
+    "candidate_id",
+    "sequence_target_id",
+    "sequence_name",
+    "fill_status",
+    "missing_lookup_fields",
+    "driver_structure_rank",
+    "driver_abs_adjusted_diff",
+    "driver_observed_material_adjusted_diff",
+    "driver_contrast",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "viral_antigen_species",
+    "viral_epitope",
+    "viral_source_record",
+    "sample_count",
+)
+
 IMMUNOSEQ_USECOLS = (
     "sample_name",
     "amino_acid",
@@ -2030,6 +2052,75 @@ def build_deng_beta_driver_structure_queue(
     return driver_queue.loc[:, DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS]
 
 
+def build_deng_beta_driver_alpha_rescue_queue(
+    beta_driver_structure_queue: pd.DataFrame,
+    sequence_requirements: pd.DataFrame,
+    sequence_fill_template: pd.DataFrame,
+) -> pd.DataFrame:
+    """List missing viral alpha chains that block Deng-supported structure drivers."""
+    if beta_driver_structure_queue.empty or sequence_requirements.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+
+    queue = beta_driver_structure_queue.copy()
+    for column in ("candidate_id", "driver_structure_rank"):
+        if column not in queue:
+            queue[column] = ""
+    for column in ("structure_ready", "already_boltz_modeled"):
+        if column not in queue:
+            queue[column] = False
+        queue[column] = queue[column].map(_bool)
+
+    queue["candidate_id"] = queue["candidate_id"].map(_text)
+    blocked = queue.loc[
+        queue["candidate_id"].ne("")
+        & ~queue["structure_ready"]
+        & ~queue["already_boltz_modeled"]
+    ].copy()
+    if blocked.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+
+    requirements = _deng_viral_alpha_requirements(sequence_requirements)
+    if requirements.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+
+    fill = _deng_alpha_fill_status(sequence_fill_template)
+    rescue = blocked.merge(
+        requirements,
+        on="candidate_id",
+        how="inner",
+        validate="one_to_many",
+    )
+    if rescue.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+
+    rescue = rescue.merge(
+        fill,
+        on="sequence_target_id",
+        how="left",
+        validate="many_to_one",
+    )
+    rescue["fill_status"] = rescue["fill_status"].map(_text)
+    rescue["missing_lookup_fields"] = rescue["missing_lookup_fields"].map(_text)
+    rescue = rescue.loc[rescue["fill_status"].ne("filled")].copy()
+    if rescue.empty:
+        return pd.DataFrame(columns=DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+
+    rescue["fill_status"] = rescue["fill_status"].where(
+        rescue["fill_status"].ne(""),
+        "missing_sequence_target",
+    )
+    rescue = rescue.sort_values(
+        ["driver_structure_rank", "candidate_id", "sequence_target_id"]
+    ).reset_index(drop=True)
+    rescue["alpha_rescue_rank"] = range(1, len(rescue) + 1)
+
+    for column in DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS:
+        if column not in rescue:
+            rescue[column] = ""
+
+    return rescue.loc[:, DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS]
+
+
 def write_normalized_archive(
     archive_path: Path,
     output_path: Path,
@@ -3131,6 +3222,57 @@ def _top_deng_beta_group_drivers(beta_group_drivers: pd.DataFrame) -> pd.DataFra
                 "driver_second_match_rows",
             ],
         ]
+        .reset_index(drop=True)
+    )
+
+
+def _deng_viral_alpha_requirements(
+    sequence_requirements: pd.DataFrame,
+) -> pd.DataFrame:
+    columns = (
+        "candidate_id",
+        "sequence_target_id",
+        "target_context",
+        "sequence_role",
+        "sequence_name",
+    )
+    requirements = sequence_requirements.copy()
+    for column in columns:
+        if column not in requirements:
+            requirements[column] = ""
+        requirements[column] = requirements[column].map(_text)
+
+    return (
+        requirements.loc[
+            requirements["candidate_id"].ne("")
+            & requirements["sequence_target_id"].ne("")
+            & requirements["target_context"].eq("viral")
+            & requirements["sequence_role"].eq("tcr_alpha_variable"),
+            ["candidate_id", "sequence_target_id", "sequence_name"],
+        ]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+
+def _deng_alpha_fill_status(sequence_fill_template: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "sequence_target_id",
+        "fill_status",
+        "missing_lookup_fields",
+    )
+    if sequence_fill_template.empty:
+        return pd.DataFrame(columns=columns)
+
+    fill = sequence_fill_template.copy()
+    for column in columns:
+        if column not in fill:
+            fill[column] = ""
+        fill[column] = fill[column].map(_text)
+
+    return (
+        fill.loc[fill["sequence_target_id"].ne(""), columns]
+        .drop_duplicates("sequence_target_id")
         .reset_index(drop=True)
     )
 
