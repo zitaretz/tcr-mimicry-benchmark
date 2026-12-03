@@ -28,6 +28,8 @@ from tcrmimicry.deng import (
     DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS,
+    DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS,
+    DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS,
     DENG_SPECIFICITY_PROFILE_COLUMNS,
     DENG_SPECIFICITY_SAMPLE_COLUMNS,
     DENG_SPECIFICITY_STATUS_MODEL_COLUMNS,
@@ -52,6 +54,8 @@ from tcrmimicry.deng import (
     build_deng_specificity_diversity_status_model,
     build_deng_specificity_epitope_matrix,
     build_deng_specificity_epitope_status_model,
+    build_deng_specificity_profile_cluster_summary,
+    build_deng_specificity_profile_clusters,
     build_deng_specificity_profile_matrix,
     build_deng_specificity_sample_summary,
     build_deng_specificity_status_model,
@@ -801,6 +805,34 @@ def test_build_deng_specificity_diversity_status_model_reuses_material_model() -
     assert round(signal_sum["observed_material_adjusted_diff"], 6) == 0.6
 
 
+def test_build_deng_specificity_profile_clusters_groups_nonempty_profiles() -> None:
+    clusters = build_deng_specificity_profile_clusters(
+        _deng_specificity_cluster_profile(),
+        n_clusters=2,
+    )
+    summary = build_deng_specificity_profile_cluster_summary(clusters)
+
+    assert list(clusters.columns) == list(DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS)
+    assert list(summary.columns) == list(DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS)
+    assert clusters.shape[0] == 4
+    assert summary.shape[0] == 3
+
+    zero_sample = clusters.loc[clusters["sample_id"].eq("C1")].iloc[0]
+    assert zero_sample["profile_cluster"] == "C00_no_signal"
+    assert zero_sample["viral_neighbor_signal_sum"] == 0.0
+    assert zero_sample["dominant_beta_group_id"] == ""
+
+    p1 = clusters.loc[clusters["sample_id"].eq("P1")].iloc[0]
+    assert p1["dominant_beta_group_id"] == "group-a"
+    assert p1["dominant_epitope_id"] == "RNF43-3"
+    assert p1["dominant_signal_share"] == 1.0
+
+    positive = clusters.loc[clusters["profile_cluster"].ne("C00_no_signal")]
+    assert set(positive["profile_cluster"]) == {"C01", "C02"}
+    assert summary["sample_count"].sum() == 4
+    assert summary["survivor_sample_count"].sum() == 1
+
+
 def test_build_deng_specificity_epitope_status_model_uses_hla_carriers() -> None:
     model = build_deng_specificity_epitope_status_model(
         _deng_specificity_epitope_status_matrix(),
@@ -1207,6 +1239,39 @@ def _deng_specificity_diversity() -> pd.DataFrame:
             "viral_neighbor_profile_evenness": [0.0, 1.0, 1.0, 0.0, 0.8, 0.7],
             "viral_neighbor_top_beta_group_share": [0.0, 0.5, 1.0, 0.0, 0.4, 0.6],
         }
+    )
+
+
+def _deng_specificity_cluster_profile() -> pd.DataFrame:
+    samples = {
+        "C1": ("Control", "Blood", [0.0, 0.0, 0.0]),
+        "P1": ("Previvor", "Blood", [0.4, 0.0, 0.0]),
+        "S1": ("Survivor", "PBMCs", [0.3, 0.1, 0.0]),
+        "P2": ("Previvor", "PBMCs", [0.0, 0.0, 0.5]),
+    }
+    beta_groups = [
+        ("group-a", "RNF43-3", "HLA-A*02:01"),
+        ("group-b", "MSH3", "HLA-B*07:02"),
+        ("group-c", "TGFBR2-4", "HLA-B*07:02"),
+    ]
+
+    return pd.DataFrame(
+        [
+            {
+                "sample_id": sample_id,
+                "cohort_status": status,
+                "input_material": material,
+                "productive_beta_rows": 100,
+                "productive_templates": 120,
+                "rarefaction_depth": 80,
+                "beta_group_id": beta_group_id,
+                "epitope_id": epitope_id,
+                "hla": hla,
+                "rarefied_viral_neighbor_match_probability": scores[index],
+            }
+            for sample_id, (status, material, scores) in samples.items()
+            for index, (beta_group_id, epitope_id, hla) in enumerate(beta_groups)
+        ]
     )
 
 

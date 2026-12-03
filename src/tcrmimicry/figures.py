@@ -68,6 +68,9 @@ DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT = "deng_specificity_status_model.png
 DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT = (
     "deng_specificity_diversity_model.png"
 )
+DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT = (
+    "deng_specificity_profile_clusters.png"
+)
 DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT = (
     "deng_specificity_epitope_status_model.png"
 )
@@ -2949,6 +2952,115 @@ def plot_deng_specificity_diversity_model(status_model: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_deng_specificity_profile_clusters(cluster_summary: pd.DataFrame) -> Figure:
+    """Plot cohort and material composition of Deng/Vilar LS-viral profile clusters."""
+    if cluster_summary.empty:
+        raise ValueError("Cannot plot an empty Deng specificity profile cluster table.")
+
+    plot_df = cluster_summary.copy()
+    for column in ("profile_cluster", "cluster_label", "top_dominant_epitope_id"):
+        if column not in plot_df:
+            plot_df[column] = ""
+        plot_df[column] = plot_df[column].astype(str)
+    for column in (
+        "sample_count",
+        "control_sample_count",
+        "previvor_sample_count",
+        "survivor_sample_count",
+        "blood_sample_count",
+        "pbmc_sample_count",
+    ):
+        if column not in plot_df:
+            plot_df[column] = 0
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0)
+    plot_df = plot_df.sort_values("profile_cluster").reset_index(drop=True)
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng specificity profile clusters without rows.")
+
+    labels = [
+        f"{row.profile_cluster}: {row.top_dominant_epitope_id or 'none'}\nn={int(row.sample_count)}"
+        for row in plot_df.itertuples()
+    ]
+    positions = list(range(len(plot_df)))
+    xmax = max(1.0, float(plot_df["sample_count"].max()) * 1.12)
+    figure_height = max(3.6, 0.55 * len(plot_df) + 1.4)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+
+    figure, axes = plt.subplots(
+        1,
+        2,
+        figsize=(8.2, figure_height),
+        layout="constrained",
+        sharey=True,
+    )
+    stacks = [
+        (
+            axes[0],
+            {
+                "Control": ("control_sample_count", "#969696"),
+                "Previvor": ("previvor_sample_count", "#238b45"),
+                "Survivor": ("survivor_sample_count", "#e6550d"),
+            },
+            "Cohort status",
+        ),
+        (
+            axes[1],
+            {
+                "Blood": ("blood_sample_count", "#2c7fb8"),
+                "PBMCs": ("pbmc_sample_count", "#756bb1"),
+            },
+            "Input material",
+        ),
+    ]
+
+    for axis, stack, title in stacks:
+        left = pd.Series(0.0, index=plot_df.index)
+        for label, (column, color) in stack.items():
+            values = plot_df[column].astype(float)
+            axis.barh(
+                positions,
+                values,
+                left=left,
+                height=0.68,
+                color=color,
+                label=label,
+            )
+            left = left + values
+        axis.set_title(title, weight="bold")
+        axis.set_xlim(0, xmax)
+        axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        axis.tick_params(axis="y", length=0)
+        for spine in ("top", "right", "left"):
+            axis.spines[spine].set_visible(False)
+        axis.legend(
+            handles=[
+                Patch(facecolor=color, label=label)
+                for label, (_, color) in stack.items()
+            ],
+            loc="upper center",
+            bbox_to_anchor=(0.5, -0.12),
+            frameon=False,
+            fontsize=8,
+            ncol=len(stack),
+        )
+
+    axes[0].set_yticks(positions, labels=labels)
+    axes[0].invert_yaxis()
+    axes[0].set_xlabel("Samples")
+    axes[1].set_xlabel("Samples")
+    figure.suptitle(
+        "Deng/Vilar LS-viral beta profile clusters",
+        weight="bold",
+    )
+
+    return figure
+
+
 def plot_deng_specificity_epitope_status_model(status_model: pd.DataFrame) -> Figure:
     """Plot HLA-compatible Deng/Vilar cohort contrasts by LS epitope."""
     if status_model.empty:
@@ -3616,6 +3728,17 @@ def save_deng_specificity_diversity_model_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng LS-viral diversity-status model figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_specificity_profile_cluster_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng/Vilar profile-cluster composition figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
