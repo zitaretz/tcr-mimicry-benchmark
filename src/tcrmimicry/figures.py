@@ -72,6 +72,7 @@ DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
     "deng_specificity_beta_group_drivers.png"
 )
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
+DENG_BETA_DRIVER_STRUCTURE_QUEUE_FIGURE_OUTPUT = "deng_beta_driver_structure_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 
 TIER_COLORS = {
@@ -3132,6 +3133,89 @@ def plot_deng_structure_priority_queue(
     return figure
 
 
+def plot_deng_beta_driver_structure_queue(
+    queue: pd.DataFrame,
+    max_rows: int = 12,
+) -> Figure:
+    """Plot Deng exact-beta drivers with structure-ready viral candidates."""
+    if queue.empty:
+        raise ValueError("Cannot plot an empty Deng beta-driver structure queue.")
+
+    plot_df = queue.head(max_rows).iloc[::-1].reset_index(drop=True)
+    for column in ("driver_observed_material_adjusted_diff", "driver_abs_adjusted_diff"):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+    for column in ("ready_for_new_boltz", "already_boltz_modeled"):
+        plot_df[column] = plot_df[column].astype(bool)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+
+    colors = [
+        "#238b45" if ready else "#969696" if modeled else "#e6550d"
+        for ready, modeled in zip(
+            plot_df["ready_for_new_boltz"],
+            plot_df["already_boltz_modeled"],
+        )
+    ]
+    labels = [
+        (
+            f"{row.epitope_id} -> {row.viral_antigen_species} "
+            f"{row.viral_epitope}\n{row.cdr3b} {row.trbv}/{row.trbj}"
+        )
+        for row in plot_df.itertuples()
+    ]
+
+    figure, axis = plt.subplots(
+        figsize=(8.2, max(4.2, 0.5 * len(plot_df) + 1.3)),
+        layout="constrained",
+    )
+    positions = list(range(len(plot_df)))
+    axis.barh(
+        positions,
+        plot_df["driver_abs_adjusted_diff"],
+        color=colors,
+        height=0.62,
+    )
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.driver_abs_adjusted_diff) + 0.003,
+            index,
+            f"{float(row.driver_observed_material_adjusted_diff):+.3f}",
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    max_x = max(0.1, float(plot_df["driver_abs_adjusted_diff"].max()))
+    axis.set_yticks(positions, labels=labels, fontsize=8)
+    axis.set_xlim(0, max_x * 1.2)
+    axis.set_xlabel("Strongest exact-beta adjusted status difference")
+    axis.set_title(
+        "Deng-supported exact TCRbeta drivers for structure modeling",
+        weight="bold",
+        pad=12,
+    )
+    axis.legend(
+        handles=[
+            Patch(facecolor="#238b45", label="ready"),
+            Patch(facecolor="#969696", label="already modeled"),
+            Patch(facecolor="#e6550d", label="blocked / deprioritized"),
+        ],
+        frameon=False,
+        loc="lower right",
+        fontsize=8,
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
 def plot_deng_boltz_decision_summary(decision: pd.DataFrame) -> Figure:
     """Plot native and reciprocal cross-dock CDR3-beta footprint overlap."""
     if decision.empty:
@@ -3441,6 +3525,17 @@ def save_deng_structure_priority_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng-supported structure-priority figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_beta_driver_structure_queue_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng exact-beta driver structure queue figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
