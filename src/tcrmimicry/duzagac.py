@@ -154,6 +154,24 @@ DUZAGAC_ANTIGEN_PAN_T_COLUMNS = (
     "log2_viral_neighbor_cell_odds_ratio",
 )
 
+DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "paired_cell_count",
+    "gex_sample_in_geo",
+    "gex_sample_supplementary_file_count",
+    "seurat_object_filename",
+    "seurat_object_url",
+    "seurat_object_local_path",
+    "seurat_object_cached",
+    "ready_for_state_scoring",
+    "next_action",
+)
+
 DUZAGAC_BETA_GROUP_COLUMNS = (
     "beta_group_id",
     "epitope_id",
@@ -618,6 +636,64 @@ def build_duzagac_antigen_pan_t_enrichment(
     return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_PAN_T_COLUMNS)
 
 
+def build_duzagac_gex_state_readiness(
+    sample_summary: pd.DataFrame,
+    geo_samples: pd.DataFrame,
+    supplementary_files: pd.DataFrame,
+    raw_dir: Path,
+) -> pd.DataFrame:
+    """Summarize whether Duzagac paired VDJ samples can be joined to scRNA states."""
+    if sample_summary.empty:
+        return pd.DataFrame(columns=DUZAGAC_GEX_STATE_READINESS_COLUMNS)
+
+    gex_samples = geo_samples.loc[
+        geo_samples["series_accession"].map(_text).eq(DUZAGAC_SCRNA_SERIES)
+    ].copy()
+    gex_accessions = set(gex_samples["sample_accession"].map(_text))
+    gex_supplementary_counts = (
+        gex_samples.assign(
+            supplementary_file_count=lambda df: pd.to_numeric(
+                df.get("supplementary_file_count"),
+                errors="coerce",
+            ).fillna(0),
+        )
+        .set_index("sample_accession")["supplementary_file_count"]
+        .to_dict()
+    )
+
+    seurat_object = _duzagac_seurat_object(supplementary_files, raw_dir)
+    rows = []
+    for sample in sample_summary.to_dict("records"):
+        gex_sample_accession = _text(sample.get("gex_sample_accession"))
+        has_gex_sample = gex_sample_accession in gex_accessions
+        is_cached = seurat_object["seurat_object_cached"]
+        ready = has_gex_sample and is_cached
+        rows.append(
+            {
+                "sample_accession": _text(sample.get("sample_accession")),
+                "gex_sample_accession": gex_sample_accession,
+                "patient_id": _text(sample.get("patient_id")),
+                "ls_status": _text(sample.get("ls_status")),
+                "sort_type": _text(sample.get("sort_type")),
+                "epitope_id": _text(sample.get("epitope_id")),
+                "paired_cell_count": _int(sample.get("paired_cell_count")) or 0,
+                "gex_sample_in_geo": has_gex_sample,
+                "gex_sample_supplementary_file_count": int(
+                    gex_supplementary_counts.get(gex_sample_accession, 0)
+                ),
+                **seurat_object,
+                "ready_for_state_scoring": ready,
+                "next_action": _duzagac_state_next_action(
+                    has_gex_sample,
+                    is_cached,
+                    _text(seurat_object["seurat_object_filename"]),
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_GEX_STATE_READINESS_COLUMNS)
+
+
 def _parse_sample_title(title: object) -> dict[str, str]:
     match = SAMPLE_TITLE_RE.match(_text(title))
     if match is None:
@@ -640,6 +716,49 @@ def _parse_sample_title(title: object) -> dict[str, str]:
         "sort_type": sort_type,
         "epitope_id": epitope_id,
     }
+
+
+def _duzagac_seurat_object(
+    supplementary_files: pd.DataFrame,
+    raw_dir: Path,
+) -> dict[str, object]:
+    files = supplementary_files.loc[
+        supplementary_files["series_accession"].map(_text).eq(DUZAGAC_SCRNA_SERIES)
+        & supplementary_files["record_type"].map(_text).eq("series")
+        & supplementary_files["filename"].map(_text).str.endswith(".RDS")
+    ]
+
+    if files.empty:
+        return {
+            "seurat_object_filename": "",
+            "seurat_object_url": "",
+            "seurat_object_local_path": "",
+            "seurat_object_cached": False,
+        }
+
+    row = files.iloc[0]
+    filename = _text(row["filename"])
+    local_path = raw_dir / filename
+    return {
+        "seurat_object_filename": filename,
+        "seurat_object_url": _text(row["url"]),
+        "seurat_object_local_path": str(local_path),
+        "seurat_object_cached": local_path.exists(),
+    }
+
+
+def _duzagac_state_next_action(
+    has_gex_sample: bool,
+    is_cached: bool,
+    seurat_filename: str,
+) -> str:
+    if not seurat_filename:
+        return "Add GSE313248 Seurat object to the GEO supplementary inventory"
+    if not has_gex_sample:
+        return "Recover the matching GSE313248 gene-expression sample"
+    if not is_cached:
+        return f"Download {seurat_filename}"
+    return "Extract Seurat metadata and score T cell states"
 
 
 def _gex_sample_lookup(samples: pd.DataFrame) -> dict[tuple[str, str, str], str]:

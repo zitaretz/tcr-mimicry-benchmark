@@ -132,6 +132,15 @@ python scripts/build_duzagac_antigen_pan_t_enrichment.py
 
 This writes a target-level enrichment summary under `results/tables/`.
 
+Check whether the paired VDJ barcodes are ready to join against the public
+GSE313248 scRNA Seurat object for cell-state scoring:
+
+```bash
+python scripts/build_duzagac_gex_state_readiness.py
+```
+
+This writes `results/tables/duzagac_gex_state_readiness.tsv`.
+
 ## Supplement inventory
 
 Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:
