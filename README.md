@@ -141,6 +141,18 @@ python scripts/build_duzagac_gex_state_readiness.py
 
 This writes `results/tables/duzagac_gex_state_readiness.tsv`.
 
+Download the public GSE313248 Seurat object and export its cell-level metadata:
+
+```bash
+python scripts/fetch_duzagac_seurat_object.py
+/usr/local/bin/Rscript scripts/export_duzagac_seurat_metadata.R \
+  data/raw/geo/supplementary/GSE313248_seurat_object.RDS \
+  data/processed/duzagac_gex_cell_metadata.tsv \
+  results/tables/duzagac_seurat_object_summary.tsv
+```
+
+The RDS is about 7.4 GB and is ignored by git.
+
 ## Supplement inventory
 
 Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:

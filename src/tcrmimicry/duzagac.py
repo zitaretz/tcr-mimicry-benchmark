@@ -694,6 +694,28 @@ def build_duzagac_gex_state_readiness(
     return pd.DataFrame(rows, columns=DUZAGAC_GEX_STATE_READINESS_COLUMNS)
 
 
+def ftp_to_https(url: str) -> str:
+    """Prefer HTTPS for NCBI FTP URLs."""
+    return url.replace("ftp://ftp.ncbi.nlm.nih.gov/", "https://ftp.ncbi.nlm.nih.gov/", 1)
+
+
+def resolve_duzagac_seurat_download(readiness: pd.DataFrame) -> tuple[str, Path]:
+    """Return the unique Seurat URL and local path from the readiness table."""
+    downloads = readiness.fillna("").loc[
+        lambda df: df["seurat_object_url"].ne("")
+        & df["seurat_object_local_path"].ne(""),
+        ["seurat_object_url", "seurat_object_local_path"],
+    ].drop_duplicates()
+
+    if downloads.empty:
+        raise ValueError("Readiness table does not list a Seurat object")
+    if len(downloads) > 1:
+        raise ValueError("Readiness table lists multiple Seurat objects")
+
+    row = downloads.iloc[0]
+    return ftp_to_https(row["seurat_object_url"]), Path(row["seurat_object_local_path"])
+
+
 def _parse_sample_title(title: object) -> dict[str, str]:
     match = SAMPLE_TITLE_RE.match(_text(title))
     if match is None:
