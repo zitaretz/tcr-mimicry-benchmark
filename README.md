@@ -76,6 +76,17 @@ This writes cached SOFT records under `data/raw/geo/` and parsed summaries under
 `results/tables/`. Both locations are ignored by git because they can be
 rebuilt.
 
+Build paired barcode-level alpha-beta TCR tables from the Duzagac single-cell
+10x VDJ outputs linked from the GEO inventory:
+
+```bash
+python scripts/build_duzagac_single_cell_tcrs.py
+```
+
+This reads `GSE313246` TCR contig CSVs matched to the sibling `GSE313248`
+scRNA samples and writes normalized paired-cell rows under `data/processed/`
+plus a per-sample yield summary under `results/tables/`.
+
 ## Supplement inventory
 
 Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:
