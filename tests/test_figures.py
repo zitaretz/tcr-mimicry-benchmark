@@ -15,6 +15,7 @@ from tcrmimicry.figures import (
     DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT,
+    DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
@@ -39,6 +40,7 @@ from tcrmimicry.figures import (
     plot_deng_specificity_diversity_model,
     plot_deng_specificity_epitope_heatmap,
     plot_deng_specificity_epitope_status_model,
+    plot_deng_specificity_profile_clusters,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
     plot_recurrent_viral_epitope_sensitivity,
@@ -67,6 +69,7 @@ from tcrmimicry.figures import (
     save_deng_specificity_diversity_model_figure,
     save_deng_specificity_epitope_status_model_figure,
     save_deng_specificity_heatmap_figure,
+    save_deng_specificity_profile_cluster_figure,
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
     save_literature_case_figures,
@@ -508,6 +511,21 @@ def test_plot_deng_specificity_diversity_model_writes_png(tmp_path: Path) -> Non
     out = save_deng_specificity_diversity_model_figure(
         figure,
         tmp_path / DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_deng_specificity_profile_clusters_writes_png(tmp_path: Path) -> None:
+    figure = plot_deng_specificity_profile_clusters(
+        _deng_specificity_profile_cluster_summary()
+    )
+
+    out = save_deng_specificity_profile_cluster_figure(
+        figure,
+        tmp_path / DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1088,6 +1106,23 @@ def _deng_specificity_diversity_model() -> pd.DataFrame:
             * 2,
             "observed_material_adjusted_diff": [0.2, 0.1, 0.1, 1.5, 0.8, 0.7],
             "p_value_two_sided": [0.3, 0.2, 0.8, 0.1, 0.4, 0.5],
+        }
+    )
+
+
+def _deng_specificity_profile_cluster_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "profile_cluster": ["C00_no_signal", "C01", "C02"],
+            "cluster_label": ["No LS-viral signal", "C01", "C02"],
+            "sample_count": [8, 3, 2],
+            "positive_sample_count": [0, 3, 2],
+            "control_sample_count": [2, 1, 0],
+            "previvor_sample_count": [3, 1, 1],
+            "survivor_sample_count": [3, 1, 1],
+            "blood_sample_count": [3, 1, 1],
+            "pbmc_sample_count": [5, 2, 1],
+            "top_dominant_epitope_id": ["", "RNF43-3", "TGFBR2-4"],
         }
     )
 

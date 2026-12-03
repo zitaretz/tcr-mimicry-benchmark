@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+from sklearn.cluster import AgglomerativeClustering
 
 from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
 
@@ -418,6 +419,43 @@ DENG_SPECIFICITY_DIVERSITY_COLUMNS = (
 )
 
 DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS = DENG_SPECIFICITY_STATUS_MODEL_COLUMNS
+
+DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    "rarefaction_depth",
+    "profile_cluster",
+    "cluster_label",
+    "viral_neighbor_signal_sum",
+    "viral_neighbor_positive_beta_groups",
+    "viral_neighbor_profile_effective_beta_groups",
+    "viral_neighbor_profile_evenness",
+    "viral_neighbor_top_beta_group_share",
+    "dominant_beta_group_id",
+    "dominant_epitope_id",
+    "dominant_hla",
+    "dominant_signal",
+    "dominant_signal_share",
+)
+
+DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS = (
+    "profile_cluster",
+    "cluster_label",
+    "sample_count",
+    "positive_sample_count",
+    "control_sample_count",
+    "previvor_sample_count",
+    "survivor_sample_count",
+    "blood_sample_count",
+    "pbmc_sample_count",
+    "median_signal_sum",
+    "median_effective_beta_groups",
+    "median_top_beta_group_share",
+    "top_dominant_epitope_id",
+)
 
 DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS = (
     "epitope_id",
@@ -1845,6 +1883,237 @@ def build_deng_specificity_diversity_status_model(
     return model.loc[:, DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS]
 
 
+def build_deng_specificity_profile_clusters(
+    profile_matrix: pd.DataFrame,
+    n_clusters: int = 6,
+) -> pd.DataFrame:
+    """Cluster non-empty Deng/Vilar samples by their LS-viral beta-group profiles."""
+    if profile_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS)
+
+    data = profile_matrix.copy()
+    columns = (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+        "beta_group_id",
+        "epitope_id",
+        "hla",
+        "rarefied_viral_neighbor_match_probability",
+    )
+    for column in columns:
+        if column not in data:
+            data[column] = ""
+    for column in ("sample_id", "cohort_status", "input_material", "beta_group_id"):
+        data[column] = data[column].map(_text)
+    for column in ("epitope_id", "hla"):
+        data[column] = data[column].fillna("").map(_text)
+    for column in (
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+        "rarefied_viral_neighbor_match_probability",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0.0)
+    data = data.loc[data["sample_id"].ne("") & data["beta_group_id"].ne("")].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS)
+
+    values = data.pivot_table(
+        index="sample_id",
+        columns="beta_group_id",
+        values="rarefied_viral_neighbor_match_probability",
+        aggfunc="sum",
+        fill_value=0.0,
+    ).astype(float)
+    metadata = (
+        data.sort_values("sample_id")
+        .drop_duplicates("sample_id")
+        .set_index("sample_id")
+        .loc[values.index]
+    )
+    beta_metadata = (
+        data.sort_values("beta_group_id")
+        .drop_duplicates("beta_group_id")
+        .set_index("beta_group_id")
+    )
+
+    signal_sum = values.sum(axis=1)
+    positive_ids = signal_sum.loc[signal_sum.gt(0)].index
+    profile_cluster = pd.Series("C00_no_signal", index=values.index, dtype=object)
+    cluster_label = pd.Series("No LS-viral signal", index=values.index, dtype=object)
+    if len(positive_ids):
+        cluster_count = min(max(int(n_clusters), 1), len(positive_ids))
+        normalized = values.loc[positive_ids].div(signal_sum.loc[positive_ids], axis=0)
+        if cluster_count == 1:
+            raw_clusters = pd.Series(0, index=positive_ids)
+        else:
+            model = AgglomerativeClustering(
+                n_clusters=cluster_count,
+                metric="cosine",
+                linkage="average",
+            )
+            raw_clusters = pd.Series(
+                model.fit_predict(normalized.to_numpy()),
+                index=positive_ids,
+            )
+        cluster_summary = (
+            pd.DataFrame(
+                {
+                    "raw_cluster": raw_clusters,
+                    "signal_sum": signal_sum.loc[positive_ids],
+                }
+            )
+            .groupby("raw_cluster")
+            .agg(
+                sample_count=("signal_sum", "size"),
+                mean_signal_sum=("signal_sum", "mean"),
+            )
+            .reset_index()
+            .sort_values(
+                ["sample_count", "mean_signal_sum", "raw_cluster"],
+                ascending=[False, False, True],
+            )
+        )
+        cluster_ids = {
+            int(row.raw_cluster): f"C{index:02d}"
+            for index, row in enumerate(cluster_summary.itertuples(), start=1)
+        }
+        for raw_cluster, cluster_id in cluster_ids.items():
+            members = raw_clusters.loc[raw_clusters.eq(raw_cluster)].index
+            profile_cluster.loc[members] = cluster_id
+            cluster_label.loc[members] = cluster_id
+
+    dominant_signal = values.max(axis=1)
+    dominant_beta_group = pd.Series("", index=values.index, dtype=object)
+    dominant_beta_group.loc[positive_ids] = values.loc[positive_ids].idxmax(axis=1)
+    dominant_epitope = dominant_beta_group.map(
+        beta_metadata["epitope_id"].to_dict()
+    ).fillna("")
+    dominant_hla = dominant_beta_group.map(beta_metadata["hla"].to_dict()).fillna("")
+    dominant_share = dominant_signal.div(signal_sum).fillna(0.0)
+    diversity = values.apply(
+        _deng_specificity_diversity_metrics,
+        axis=1,
+        result_type="expand",
+    )
+
+    result = metadata.loc[
+        :,
+        [
+            "cohort_status",
+            "input_material",
+            "productive_beta_rows",
+            "productive_templates",
+            "rarefaction_depth",
+        ],
+    ].copy()
+    result["profile_cluster"] = profile_cluster
+    result["cluster_label"] = cluster_label
+    result["viral_neighbor_signal_sum"] = diversity["viral_neighbor_signal_sum"]
+    result["viral_neighbor_positive_beta_groups"] = diversity[
+        "viral_neighbor_positive_beta_groups"
+    ]
+    result["viral_neighbor_profile_effective_beta_groups"] = diversity[
+        "viral_neighbor_profile_effective_beta_groups"
+    ]
+    result["viral_neighbor_profile_evenness"] = diversity[
+        "viral_neighbor_profile_evenness"
+    ]
+    result["viral_neighbor_top_beta_group_share"] = diversity[
+        "viral_neighbor_top_beta_group_share"
+    ]
+    result["dominant_beta_group_id"] = dominant_beta_group
+    result["dominant_epitope_id"] = dominant_epitope
+    result["dominant_hla"] = dominant_hla
+    result["dominant_signal"] = dominant_signal.where(signal_sum.gt(0), 0.0)
+    result["dominant_signal_share"] = dominant_share.where(signal_sum.gt(0), 0.0)
+    result = result.reset_index()
+
+    for column in (
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+        "viral_neighbor_positive_beta_groups",
+    ):
+        result[column] = pd.to_numeric(result[column], errors="coerce").fillna(0).astype(int)
+
+    return (
+        result.sort_values(
+            ["profile_cluster", "viral_neighbor_signal_sum", "sample_id"],
+            ascending=[True, False, True],
+        )
+        .loc[:, DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_deng_specificity_profile_cluster_summary(
+    profile_clusters: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize cohort and material composition of Deng/Vilar profile clusters."""
+    if profile_clusters.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS)
+
+    data = profile_clusters.copy()
+    for column in DENG_SPECIFICITY_PROFILE_CLUSTER_COLUMNS:
+        if column not in data:
+            data[column] = ""
+    for column in (
+        "profile_cluster",
+        "cluster_label",
+        "cohort_status",
+        "input_material",
+        "dominant_epitope_id",
+    ):
+        data[column] = data[column].map(_text)
+    for column in (
+        "viral_neighbor_signal_sum",
+        "viral_neighbor_profile_effective_beta_groups",
+        "viral_neighbor_top_beta_group_share",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0.0)
+    data = data.loc[data["profile_cluster"].ne("")].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS)
+
+    rows = []
+    for (cluster_id, cluster_label), group in data.groupby(
+        ["profile_cluster", "cluster_label"], sort=True
+    ):
+        rows.append(
+            {
+                "profile_cluster": cluster_id,
+                "cluster_label": cluster_label,
+                "sample_count": int(group["sample_id"].nunique()),
+                "positive_sample_count": int(group["viral_neighbor_signal_sum"].gt(0).sum()),
+                "control_sample_count": int(group["cohort_status"].eq("Control").sum()),
+                "previvor_sample_count": int(group["cohort_status"].eq("Previvor").sum()),
+                "survivor_sample_count": int(group["cohort_status"].eq("Survivor").sum()),
+                "blood_sample_count": int(group["input_material"].eq("Blood").sum()),
+                "pbmc_sample_count": int(group["input_material"].eq("PBMCs").sum()),
+                "median_signal_sum": float(group["viral_neighbor_signal_sum"].median()),
+                "median_effective_beta_groups": float(
+                    group["viral_neighbor_profile_effective_beta_groups"].median()
+                ),
+                "median_top_beta_group_share": float(
+                    group["viral_neighbor_top_beta_group_share"].median()
+                ),
+                "top_dominant_epitope_id": _top_text(group["dominant_epitope_id"]),
+            }
+        )
+
+    return (
+        pd.DataFrame(rows)
+        .sort_values("profile_cluster")
+        .loc[:, DENG_SPECIFICITY_PROFILE_CLUSTER_SUMMARY_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def build_deng_specificity_epitope_status_model(
     epitope_matrix: pd.DataFrame,
     endpoints: Iterable[str] = (
@@ -3208,6 +3477,16 @@ def _deng_specificity_diversity_metrics(values: pd.Series) -> dict[str, float | 
         "viral_neighbor_profile_evenness": evenness,
         "viral_neighbor_top_beta_group_share": float(shares.max()),
     }
+
+
+def _top_text(values: pd.Series) -> str:
+    texts = values.map(_text)
+    counts = texts.loc[texts.ne("")].value_counts()
+    if counts.empty:
+        return ""
+
+    top_count = int(counts.max())
+    return min(counts.loc[counts.eq(top_count)].index)
 
 
 def _boltz_succeeded_candidate_ids(
