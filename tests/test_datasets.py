@@ -4,7 +4,9 @@ import pandas as pd
 
 from tcrmimicry.datasets import (
     FOLLOWUP_DATASET_TRIAGE_COLUMNS,
+    VACCINE_TCR_DATASET_TRIAGE_COLUMNS,
     build_followup_dataset_triage,
+    build_vaccine_tcr_dataset_triage,
 )
 
 
@@ -67,3 +69,63 @@ def test_build_followup_dataset_triage_handles_empty_inputs() -> None:
 
     assert list(triage.columns) == list(FOLLOWUP_DATASET_TRIAGE_COLUMNS)
     assert triage.empty
+
+
+def test_build_vaccine_tcr_dataset_triage_prioritizes_pre_post_clone_maps() -> None:
+    triage = build_vaccine_tcr_dataset_triage(
+        pd.DataFrame(
+            [
+                {
+                    "study_id": "historical",
+                    "short_name": "Historical",
+                    "year": 2017,
+                    "patient_count": 6,
+                    "has_pre_vaccine_tcr": True,
+                    "has_post_vaccine_tcr": True,
+                    "has_paired_alpha_beta": False,
+                    "has_peptide_clone_map": False,
+                    "hla_available": True,
+                    "clone_timecourse": False,
+                    "clinical_endpoint": "recurrence",
+                    "access_status": "on_request",
+                    "priority_grade": "C",
+                },
+                {
+                    "study_id": "mapped",
+                    "short_name": "Mapped",
+                    "year": 2025,
+                    "patient_count": 8,
+                    "has_pre_vaccine_tcr": True,
+                    "has_post_vaccine_tcr": True,
+                    "has_paired_alpha_beta": True,
+                    "has_peptide_clone_map": True,
+                    "hla_available": True,
+                    "clone_timecourse": True,
+                    "clinical_endpoint": "RFS",
+                    "access_status": "public_check",
+                    "priority_grade": "A",
+                },
+                {
+                    "study_id": "blocked",
+                    "short_name": "Blocked",
+                    "year": 2024,
+                    "patient_count": 1,
+                    "has_pre_vaccine_tcr": False,
+                    "has_post_vaccine_tcr": True,
+                    "has_paired_alpha_beta": False,
+                    "has_peptide_clone_map": True,
+                    "hla_available": True,
+                    "clone_timecourse": False,
+                    "clinical_endpoint": "",
+                    "access_status": "controlled",
+                    "priority_grade": "blocked",
+                },
+            ]
+        )
+    )
+
+    assert list(triage.columns) == list(VACCINE_TCR_DATASET_TRIAGE_COLUMNS)
+    assert triage["study_id"].tolist() == ["mapped", "historical", "blocked"]
+    assert triage["priority_rank"].tolist() == [1, 2, 3]
+    assert triage.loc[0, "priority_score"] > triage.loc[1, "priority_score"]
+    assert triage.loc[2, "priority_score"] < 0

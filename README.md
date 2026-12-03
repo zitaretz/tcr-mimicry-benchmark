@@ -64,6 +64,17 @@ python scripts/check_rebuilt_outputs.py
 Use the fetch scripts below only when the raw ignored caches need to be
 refreshed.
 
+## Cancer-vaccine TCR dataset inventory
+
+Rank candidate neoantigen-vaccine TCR datasets by whether they can test
+pre-vaccine viral-memory recall of post-vaccine tumour-specific clones:
+
+```bash
+python scripts/build_vaccine_tcr_dataset_triage.py
+```
+
+This writes `results/tables/cancer_vaccine_tcr_dataset_triage.tsv`.
+
 ## GEO inventory
 
 Fetch the Lynch syndrome GEO Series records and their linked sample metadata:
