@@ -17,6 +17,7 @@ from tcrmimicry.deng import (
     DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_COLUMNS,
     DENG_BETA_ATLAS_HLA_MATCH_COLUMNS,
     DENG_BETA_ATLAS_SAMPLE_BURDEN_COLUMNS,
+    DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS,
     DENG_BETA_DRIVER_STRUCTURE_QUEUE_COLUMNS,
     DENG_SAMPLE_COLUMNS,
     DENG_SAMPLE_METADATA_COLUMNS,
@@ -39,6 +40,7 @@ from tcrmimicry.deng import (
     build_deng_beta_atlas_hla_compatible_cohort_summary,
     build_deng_beta_atlas_hla_epitope_summary,
     build_deng_beta_atlas_sample_burden,
+    build_deng_beta_driver_alpha_rescue_queue,
     build_deng_beta_driver_structure_queue,
     build_deng_specificity_beta_group_status_drivers,
     build_deng_specificity_cohort_summary,
@@ -909,6 +911,74 @@ def test_build_deng_beta_driver_structure_queue_promotes_ready_drivers() -> None
         "Previvor_minus_Control",
     ]
     assert queue["driver_abs_adjusted_diff"].tolist() == [0.2, 0.3]
+
+
+def test_build_deng_beta_driver_alpha_rescue_queue_lists_missing_viral_alpha() -> None:
+    queue = build_deng_beta_driver_alpha_rescue_queue(
+        beta_driver_structure_queue=pd.DataFrame(
+            {
+                "candidate_id": ["blocked-candidate", "ready-candidate"],
+                "driver_structure_rank": [2, 1],
+                "driver_abs_adjusted_diff": [0.31, 0.42],
+                "driver_observed_material_adjusted_diff": [-0.31, 0.42],
+                "driver_contrast": [
+                    "Previvor_minus_Control",
+                    "Survivor_minus_Control",
+                ],
+                "epitope_id": ["RNF43-3", "MSH3"],
+                "hla": ["HLA-A*02:01", "HLA-A*02:01"],
+                "cdr3b": ["CASSLSGGGETQYF", "CASSQDLRDTQYF"],
+                "trbv": ["TRBV7-3", "TRBV4-1"],
+                "trbj": ["TRBJ2-5", "TRBJ2-3"],
+                "viral_antigen_species": ["HTLV-1", "CMV"],
+                "viral_epitope": ["LLFGYPVYV", "NLVPMVATV"],
+                "viral_source_record": ["VDJDB:1", "VDJDB:2"],
+                "sample_count": [3, 1],
+                "structure_ready": [False, True],
+                "already_boltz_modeled": [False, False],
+            }
+        ),
+        sequence_requirements=pd.DataFrame(
+            {
+                "candidate_id": [
+                    "blocked-candidate",
+                    "blocked-candidate",
+                    "ready-candidate",
+                ],
+                "sequence_target_id": [
+                    "alpha-target",
+                    "beta-target",
+                    "ready-alpha-target",
+                ],
+                "target_context": ["viral", "viral", "viral"],
+                "sequence_role": [
+                    "tcr_alpha_variable",
+                    "tcr_beta_variable",
+                    "tcr_alpha_variable",
+                ],
+                "sequence_name": [
+                    "HTLV-1 TCR alpha variable domain",
+                    "HTLV-1 TCR beta variable domain",
+                    "CMV TCR alpha variable domain",
+                ],
+            }
+        ),
+        sequence_fill_template=pd.DataFrame(
+            {
+                "sequence_target_id": ["alpha-target", "beta-target"],
+                "fill_status": ["blocked_lookup_fields", "filled"],
+                "missing_lookup_fields": ["CDR3; V gene; J gene", ""],
+            }
+        ),
+    )
+
+    assert list(queue.columns) == list(DENG_BETA_DRIVER_ALPHA_RESCUE_QUEUE_COLUMNS)
+    assert queue["candidate_id"].tolist() == ["blocked-candidate"]
+    assert queue["sequence_target_id"].tolist() == ["alpha-target"]
+    assert queue["sequence_name"].tolist() == [
+        "HTLV-1 TCR alpha variable domain",
+    ]
+    assert queue["missing_lookup_fields"].tolist() == ["CDR3; V gene; J gene"]
 
 
 def _deng_hla_matches() -> pd.DataFrame:
