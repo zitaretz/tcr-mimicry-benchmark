@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -12,6 +14,7 @@ from tcrmimicry.duzagac import (
     DUZAGAC_SAMPLE_COLUMNS,
     build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
+    build_duzagac_gex_state_readiness,
     build_duzagac_single_cell_sample_manifest,
     normalize_10x_vdj_contigs,
     summarize_duzagac_beta_group_matches_by_sample,
@@ -277,6 +280,58 @@ def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_match
     assert enrichment.loc[0, "pan_t_viral_neighbor_cell_fraction"] == 0.01
     assert enrichment.loc[0, "viral_neighbor_cell_fraction_delta"] == pytest.approx(0.09)
     assert enrichment.loc[0, "viral_neighbor_cell_fraction_fold"] > 1
+
+
+def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
+    tmp_path: Path,
+) -> None:
+    rds_path = tmp_path / "GSE313248_seurat_object.RDS"
+    rds_path.write_text("toy")
+
+    readiness = build_duzagac_gex_state_readiness(
+        sample_summary=pd.DataFrame(
+            [
+                {
+                    "sample_accession": "GSM_TCR_1",
+                    "gex_sample_accession": "GSM_RNA_1",
+                    "patient_id": "P1",
+                    "ls_status": "Previvor",
+                    "sort_type": "antigen_specific",
+                    "epitope_id": "BMPR2",
+                    "paired_cell_count": 42,
+                }
+            ]
+        ),
+        geo_samples=pd.DataFrame(
+            [
+                {
+                    "series_accession": "GSE313248",
+                    "sample_accession": "GSM_RNA_1",
+                    "supplementary_file_count": 0,
+                }
+            ]
+        ),
+        supplementary_files=pd.DataFrame(
+            [
+                {
+                    "series_accession": "GSE313248",
+                    "record_type": "series",
+                    "url": "ftp://example/GSE313248_seurat_object.RDS",
+                    "filename": "GSE313248_seurat_object.RDS",
+                }
+            ]
+        ),
+        raw_dir=tmp_path,
+    )
+
+    assert readiness.loc[0, "paired_cell_count"] == 42
+    assert readiness.loc[0, "gex_sample_in_geo"]
+    assert readiness.loc[0, "seurat_object_cached"]
+    assert readiness.loc[0, "ready_for_state_scoring"]
+    assert (
+        readiness.loc[0, "next_action"]
+        == "Extract Seurat metadata and score T cell states"
+    )
 
 
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
