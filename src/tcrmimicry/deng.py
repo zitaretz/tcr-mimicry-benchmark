@@ -401,6 +401,24 @@ DENG_SPECIFICITY_STATUS_MODEL_COLUMNS = (
     "p_value_two_sided",
 )
 
+DENG_SPECIFICITY_DIVERSITY_COLUMNS = (
+    "sample_id",
+    "cohort_status",
+    "input_material",
+    "productive_beta_rows",
+    "productive_templates",
+    "rarefaction_depth",
+    "viral_neighbor_signal_sum",
+    "viral_neighbor_positive_beta_groups",
+    "viral_neighbor_profile_shannon",
+    "viral_neighbor_profile_effective_beta_groups",
+    "viral_neighbor_profile_gini_simpson",
+    "viral_neighbor_profile_evenness",
+    "viral_neighbor_top_beta_group_share",
+)
+
+DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS = DENG_SPECIFICITY_STATUS_MODEL_COLUMNS
+
 DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS = (
     "epitope_id",
     "hla",
@@ -1748,6 +1766,85 @@ def build_deng_specificity_status_model(
     return pd.DataFrame(rows).loc[:, DENG_SPECIFICITY_STATUS_MODEL_COLUMNS].reset_index(drop=True)
 
 
+def build_deng_specificity_diversity(
+    profile_matrix: pd.DataFrame,
+) -> pd.DataFrame:
+    """Score per-sample breadth and evenness of LS-viral beta-group profiles."""
+    if profile_matrix.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_DIVERSITY_COLUMNS)
+
+    data = profile_matrix.copy()
+    columns = (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+        "rarefied_viral_neighbor_match_probability",
+    )
+    for column in columns:
+        if column not in data:
+            data[column] = ""
+    for column in ("sample_id", "cohort_status", "input_material"):
+        data[column] = data[column].map(_text)
+    for column in (
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+        "rarefied_viral_neighbor_match_probability",
+    ):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0.0)
+    data = data.loc[data["sample_id"].ne("")].copy()
+    if data.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_DIVERSITY_COLUMNS)
+
+    rows = []
+    group_columns = (
+        "sample_id",
+        "cohort_status",
+        "input_material",
+        "productive_beta_rows",
+        "productive_templates",
+        "rarefaction_depth",
+    )
+    for keys, group in data.groupby(list(group_columns), sort=True, dropna=False):
+        rows.append(
+            {
+                **dict(zip(group_columns, keys)),
+                **_deng_specificity_diversity_metrics(
+                    group["rarefied_viral_neighbor_match_probability"]
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows).loc[:, DENG_SPECIFICITY_DIVERSITY_COLUMNS].reset_index(drop=True)
+
+
+def build_deng_specificity_diversity_status_model(
+    diversity: pd.DataFrame,
+    endpoints: Iterable[str] = (
+        "viral_neighbor_signal_sum",
+        "viral_neighbor_profile_effective_beta_groups",
+        "viral_neighbor_profile_evenness",
+        "viral_neighbor_top_beta_group_share",
+    ),
+    permutations: int = 5_000,
+    seed: int = 43,
+) -> pd.DataFrame:
+    """Compare Deng/Vilar LS-viral profile diversity by cohort status."""
+    model = build_deng_specificity_status_model(
+        diversity,
+        endpoints=endpoints,
+        permutations=permutations,
+        seed=seed,
+    )
+    if model.empty:
+        return pd.DataFrame(columns=DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS)
+
+    return model.loc[:, DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS]
+
+
 def build_deng_specificity_epitope_status_model(
     epitope_matrix: pd.DataFrame,
     endpoints: Iterable[str] = (
@@ -3079,6 +3176,38 @@ def _permute_status_within_material(
         rng.shuffle(statuses)
         permuted.loc[index, "cohort_status"] = statuses
     return permuted
+
+
+def _deng_specificity_diversity_metrics(values: pd.Series) -> dict[str, float | int]:
+    positive = pd.to_numeric(values, errors="coerce").fillna(0.0)
+    positive = positive.loc[positive.gt(0)]
+    positive_count = int(positive.shape[0])
+    signal_sum = float(positive.sum())
+    if signal_sum <= 0:
+        return {
+            "viral_neighbor_signal_sum": 0.0,
+            "viral_neighbor_positive_beta_groups": 0,
+            "viral_neighbor_profile_shannon": 0.0,
+            "viral_neighbor_profile_effective_beta_groups": 0.0,
+            "viral_neighbor_profile_gini_simpson": 0.0,
+            "viral_neighbor_profile_evenness": 0.0,
+            "viral_neighbor_top_beta_group_share": 0.0,
+        }
+
+    shares = positive / signal_sum
+    shannon = -float((shares * shares.map(math.log)).sum())
+    gini_simpson = 1.0 - float((shares * shares).sum())
+    evenness = shannon / math.log(positive_count) if positive_count > 1 else 1.0
+
+    return {
+        "viral_neighbor_signal_sum": signal_sum,
+        "viral_neighbor_positive_beta_groups": positive_count,
+        "viral_neighbor_profile_shannon": shannon,
+        "viral_neighbor_profile_effective_beta_groups": math.exp(shannon),
+        "viral_neighbor_profile_gini_simpson": gini_simpson,
+        "viral_neighbor_profile_evenness": evenness,
+        "viral_neighbor_top_beta_group_share": float(shares.max()),
+    }
 
 
 def _boltz_succeeded_candidate_ids(

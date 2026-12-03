@@ -24,6 +24,8 @@ from tcrmimicry.deng import (
     DENG_SAMPLE_METADATA_COLUMNS,
     DENG_SPECIFICITY_BETA_GROUP_STATUS_DRIVER_COLUMNS,
     DENG_SPECIFICITY_COHORT_COLUMNS,
+    DENG_SPECIFICITY_DIVERSITY_COLUMNS,
+    DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_COLUMNS,
     DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_COLUMNS,
     DENG_SPECIFICITY_PROFILE_COLUMNS,
@@ -46,6 +48,8 @@ from tcrmimicry.deng import (
     build_deng_beta_driver_structure_queue,
     build_deng_specificity_beta_group_status_drivers,
     build_deng_specificity_cohort_summary,
+    build_deng_specificity_diversity,
+    build_deng_specificity_diversity_status_model,
     build_deng_specificity_epitope_matrix,
     build_deng_specificity_epitope_status_model,
     build_deng_specificity_profile_matrix,
@@ -743,6 +747,60 @@ def test_build_deng_specificity_status_model_permutates_within_material() -> Non
     assert 0.0 < previvor_control["p_value_two_sided"] <= 1.0
 
 
+def test_build_deng_specificity_diversity_scores_profile_evenness() -> None:
+    diversity = build_deng_specificity_diversity(
+        _deng_specificity_diversity_profile()
+    )
+
+    assert list(diversity.columns) == list(DENG_SPECIFICITY_DIVERSITY_COLUMNS)
+
+    even_sample = diversity.loc[diversity["sample_id"].eq("P1")].iloc[0]
+    assert even_sample["viral_neighbor_signal_sum"] == 0.4
+    assert even_sample["viral_neighbor_positive_beta_groups"] == 2
+    assert round(even_sample["viral_neighbor_profile_shannon"], 6) == 0.693147
+    assert round(even_sample["viral_neighbor_profile_effective_beta_groups"], 6) == 2.0
+    assert round(even_sample["viral_neighbor_profile_gini_simpson"], 6) == 0.5
+    assert even_sample["viral_neighbor_profile_evenness"] == 1.0
+    assert even_sample["viral_neighbor_top_beta_group_share"] == 0.5
+
+    single_sample = diversity.loc[diversity["sample_id"].eq("S1")].iloc[0]
+    assert single_sample["viral_neighbor_profile_effective_beta_groups"] == 1.0
+    assert single_sample["viral_neighbor_profile_evenness"] == 1.0
+    assert single_sample["viral_neighbor_top_beta_group_share"] == 1.0
+
+    zero_sample = diversity.loc[diversity["sample_id"].eq("C1")].iloc[0]
+    assert zero_sample["viral_neighbor_signal_sum"] == 0.0
+    assert zero_sample["viral_neighbor_positive_beta_groups"] == 0
+    assert zero_sample["viral_neighbor_profile_effective_beta_groups"] == 0.0
+
+
+def test_build_deng_specificity_diversity_status_model_reuses_material_model() -> None:
+    model = build_deng_specificity_diversity_status_model(
+        _deng_specificity_diversity(),
+        permutations=20,
+        seed=7,
+    )
+
+    assert list(model.columns) == list(DENG_SPECIFICITY_DIVERSITY_STATUS_MODEL_COLUMNS)
+    assert model.shape[0] == 12
+    assert set(model["permutation_count"]) == {20}
+    assert set(model["endpoint"]) == {
+        "viral_neighbor_signal_sum",
+        "viral_neighbor_profile_effective_beta_groups",
+        "viral_neighbor_profile_evenness",
+        "viral_neighbor_top_beta_group_share",
+    }
+
+    signal_sum = model.loc[
+        model["endpoint"].eq("viral_neighbor_signal_sum")
+        & model["contrast"].eq("Previvor_minus_Control")
+    ].iloc[0]
+    assert signal_sum["first_sample_count"] == 2
+    assert signal_sum["second_sample_count"] == 2
+    assert signal_sum["material_count"] == 2
+    assert round(signal_sum["observed_material_adjusted_diff"], 6) == 0.6
+
+
 def test_build_deng_specificity_epitope_status_model_uses_hla_carriers() -> None:
     model = build_deng_specificity_epitope_status_model(
         _deng_specificity_epitope_status_matrix(),
@@ -1094,6 +1152,60 @@ def _deng_specificity_sample_summary() -> pd.DataFrame:
             "rarefied_viral_neighbor_beta_groups": [0.0, 1.0, 2.0, 0.0, 3.0, 1.0],
             "viral_neighbor_beta_groups": [0, 1, 2, 0, 4, 1],
             "viral_neighbor_epitopes": [0, 1, 1, 0, 2, 1],
+        }
+    )
+
+
+def _deng_specificity_diversity_profile() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["C1", "C1", "C1", "P1", "P1", "P1", "S1", "S1", "S1"],
+            "cohort_status": ["Control"] * 3
+            + ["Previvor"] * 3
+            + ["Survivor"] * 3,
+            "input_material": ["Blood"] * 9,
+            "productive_beta_rows": [100] * 9,
+            "productive_templates": [120] * 9,
+            "rarefaction_depth": [80] * 9,
+            "rarefied_viral_neighbor_match_probability": [
+                0.0,
+                0.0,
+                0.0,
+                0.2,
+                0.2,
+                0.0,
+                0.0,
+                0.4,
+                0.0,
+            ],
+        }
+    )
+
+
+def _deng_specificity_diversity() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["C1", "P1", "S1", "C2", "P2", "S2"],
+            "cohort_status": [
+                "Control",
+                "Previvor",
+                "Survivor",
+                "Control",
+                "Previvor",
+                "Survivor",
+            ],
+            "input_material": ["Blood", "Blood", "Blood", "PBMCs", "PBMCs", "PBMCs"],
+            "viral_neighbor_signal_sum": [0.0, 0.4, 0.2, 0.0, 0.8, 0.6],
+            "viral_neighbor_profile_effective_beta_groups": [
+                0.0,
+                2.0,
+                1.0,
+                0.0,
+                3.0,
+                2.0,
+            ],
+            "viral_neighbor_profile_evenness": [0.0, 1.0, 1.0, 0.0, 0.8, 0.7],
+            "viral_neighbor_top_beta_group_share": [0.0, 0.5, 1.0, 0.0, 0.4, 0.6],
         }
     )
 

@@ -65,6 +65,9 @@ DENG_BETA_ATLAS_HLA_EPITOPE_SUMMARY_FIGURE_OUTPUT = "deng_beta_atlas_hla_epitope
 DENG_BETA_ATLAS_HLA_BETA_GROUP_FIGURE_OUTPUT = "deng_beta_atlas_hla_beta_group_summary.png"
 DENG_SPECIFICITY_HEATMAP_FIGURE_OUTPUT = "deng_specificity_epitope_heatmap.png"
 DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT = "deng_specificity_status_model.png"
+DENG_SPECIFICITY_DIVERSITY_MODEL_FIGURE_OUTPUT = (
+    "deng_specificity_diversity_model.png"
+)
 DENG_SPECIFICITY_EPITOPE_STATUS_MODEL_FIGURE_OUTPUT = (
     "deng_specificity_epitope_status_model.png"
 )
@@ -2836,6 +2839,116 @@ def plot_deng_specificity_status_model(status_model: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_deng_specificity_diversity_model(status_model: pd.DataFrame) -> Figure:
+    """Plot material-adjusted Deng/Vilar LS-viral diversity contrasts."""
+    if status_model.empty:
+        raise ValueError("Cannot plot an empty Deng specificity diversity model.")
+
+    endpoint_labels = {
+        "viral_neighbor_signal_sum": "Signal sum",
+        "viral_neighbor_profile_effective_beta_groups": "Effective beta groups",
+        "viral_neighbor_profile_evenness": "Profile evenness",
+        "viral_neighbor_top_beta_group_share": "Top beta share",
+    }
+    plot_df = status_model.loc[status_model["endpoint"].isin(endpoint_labels)].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Deng diversity model without diversity endpoints.")
+
+    plot_df["observed_material_adjusted_diff"] = pd.to_numeric(
+        plot_df["observed_material_adjusted_diff"],
+        errors="coerce",
+    ).fillna(0.0)
+    plot_df["p_value_two_sided"] = pd.to_numeric(
+        plot_df["p_value_two_sided"],
+        errors="coerce",
+    ).fillna(1.0)
+
+    endpoint_order = {endpoint: index for index, endpoint in enumerate(endpoint_labels)}
+    contrast_order = {
+        "Previvor_minus_Control": 0,
+        "Survivor_minus_Control": 1,
+        "Previvor_minus_Survivor": 2,
+    }
+    endpoints = [
+        endpoint
+        for endpoint in endpoint_labels
+        if endpoint in set(plot_df["endpoint"].map(str))
+    ]
+    plot_df["_endpoint_order"] = plot_df["endpoint"].map(endpoint_order).fillna(99)
+    plot_df["_contrast_order"] = plot_df["contrast"].map(contrast_order).fillna(99)
+    plot_df = plot_df.sort_values(
+        ["_endpoint_order", "_contrast_order", "contrast"]
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(
+        len(endpoints),
+        1,
+        figsize=(7.4, 1.9 * len(endpoints) + 0.7),
+        layout="constrained",
+        squeeze=False,
+    )
+    contrast_labels = {
+        "Previvor_minus_Control": "Previvor - Control",
+        "Survivor_minus_Control": "Survivor - Control",
+        "Previvor_minus_Survivor": "Previvor - Survivor",
+    }
+
+    for axis, endpoint in zip(axes[:, 0], endpoints):
+        subset = plot_df.loc[plot_df["endpoint"].eq(endpoint)].copy()
+        positions = list(range(len(subset)))
+        colors = [
+            "#238b45" if value >= 0 else "#e6550d"
+            for value in subset["observed_material_adjusted_diff"]
+        ]
+        axis.barh(
+            positions,
+            subset["observed_material_adjusted_diff"],
+            color=colors,
+            height=0.6,
+        )
+        max_abs = max(0.1, float(subset["observed_material_adjusted_diff"].abs().max()))
+        for index, row in enumerate(subset.itertuples()):
+            diff = float(row.observed_material_adjusted_diff)
+            offset = 0.04 * max_abs * (1 if diff >= 0 else -1)
+            axis.text(
+                diff + offset,
+                index,
+                f"p={float(row.p_value_two_sided):.3f}",
+                va="center",
+                ha="left" if diff >= 0 else "right",
+                fontsize=8,
+            )
+
+        axis.axvline(0, color="#252525", linewidth=1)
+        axis.set_xlim(-max_abs * 1.55, max_abs * 1.55)
+        axis.set_yticks(
+            positions,
+            labels=[
+                contrast_labels.get(str(value), str(value))
+                for value in subset["contrast"]
+            ],
+        )
+        axis.tick_params(axis="y", length=0)
+        axis.invert_yaxis()
+        axis.set_title(endpoint_labels[endpoint], loc="left", weight="bold", fontsize=10)
+        axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        for spine in ("top", "right", "left"):
+            axis.spines[spine].set_visible(False)
+
+    axes[-1, 0].set_xlabel("Material-adjusted cohort difference")
+    figure.suptitle(
+        "Deng/Vilar LS-viral profile diversity by cohort status",
+        weight="bold",
+    )
+
+    return figure
+
+
 def plot_deng_specificity_epitope_status_model(status_model: pd.DataFrame) -> Figure:
     """Plot HLA-compatible Deng/Vilar cohort contrasts by LS epitope."""
     if status_model.empty:
@@ -3492,6 +3605,17 @@ def save_deng_specificity_status_model_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Deng/Vilar specificity status-model figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_deng_specificity_diversity_model_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Deng LS-viral diversity-status model figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
