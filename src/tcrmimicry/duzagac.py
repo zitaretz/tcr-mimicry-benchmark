@@ -60,6 +60,91 @@ DUZAGAC_SAMPLE_SUMMARY_COLUMNS = (
     "top_clonotype_cell_fraction",
 )
 
+DUZAGAC_BETA_GROUP_MATCH_COLUMNS = (
+    "cell_id",
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "sort_epitope_id",
+    "sample_clonotype_id",
+    "raw_clonotype_id",
+    "cdr3a",
+    "trav",
+    "traj",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "beta_group_id",
+    "beta_group_epitope_id",
+    "beta_group_hla",
+    "same_sort_epitope",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "viral_neighbor_count",
+    "exact_viral_cdr3b_reuse_count",
+    "unique_viral_species",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+)
+
+DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS = (
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "paired_cell_count",
+    "paired_clonotype_count",
+    "recurrent_match_cells",
+    "viral_neighbor_match_cells",
+    "exact_viral_reuse_match_cells",
+    "same_sort_epitope_viral_neighbor_cells",
+    "recurrent_match_clonotypes",
+    "viral_neighbor_match_clonotypes",
+    "exact_viral_reuse_match_clonotypes",
+    "recurrent_beta_groups",
+    "viral_neighbor_beta_groups",
+    "exact_viral_reuse_beta_groups",
+    "recurrent_match_cell_fraction",
+    "viral_neighbor_match_cell_fraction",
+)
+
+DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS = (
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "sample_count",
+    "paired_cell_count",
+    "paired_clonotype_count",
+    "viral_neighbor_positive_samples",
+    "recurrent_match_cells",
+    "viral_neighbor_match_cells",
+    "exact_viral_reuse_match_cells",
+    "recurrent_beta_groups",
+    "viral_neighbor_beta_groups",
+    "exact_viral_reuse_beta_groups",
+    "viral_neighbor_match_cell_fraction",
+)
+
+DUZAGAC_BETA_GROUP_COLUMNS = (
+    "beta_group_id",
+    "epitope_id",
+    "hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "viral_neighbor_count",
+    "exact_viral_cdr3b_reuse_count",
+    "unique_viral_species",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+)
+
 SAMPLE_TITLE_RE = re.compile(
     r"^(?:scTCR_)?Patient (?P<patient_id>[PS]\d+) (?P<sort_label>.+)$"
 )
@@ -246,6 +331,158 @@ def summarize_duzagac_paired_tcrs(
     return pd.DataFrame(rows, columns=DUZAGAC_SAMPLE_SUMMARY_COLUMNS)
 
 
+def build_duzagac_beta_group_matches(
+    paired_tcrs: pd.DataFrame,
+    beta_groups: pd.DataFrame,
+) -> pd.DataFrame:
+    """Match Duzagac paired single-cell TCRs to recurrent LS beta groups."""
+    if paired_tcrs.empty or beta_groups.empty:
+        return pd.DataFrame(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS)
+
+    cells = paired_tcrs.copy()
+    cells = cells.rename(columns={"epitope_id": "sort_epitope_id"})
+    for column in (
+        "cell_id",
+        "sample_accession",
+        "gex_sample_accession",
+        "patient_id",
+        "ls_status",
+        "sort_type",
+        "sort_epitope_id",
+        "sample_clonotype_id",
+        "raw_clonotype_id",
+        "cdr3a",
+        "trav",
+        "traj",
+    ):
+        cells[column] = cells[column].map(_text)
+    _normalize_beta_keys(cells)
+
+    groups = _normalize_beta_group_table(beta_groups)
+    matches = cells.merge(groups, on=["cdr3b", "trbv", "trbj"], how="inner")
+    if matches.empty:
+        return pd.DataFrame(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS)
+
+    matches["same_sort_epitope"] = (
+        matches["sort_epitope_id"].ne("")
+        & matches["sort_epitope_id"].eq(matches["beta_group_epitope_id"])
+    )
+
+    return (
+        matches.loc[:, DUZAGAC_BETA_GROUP_MATCH_COLUMNS]
+        .drop_duplicates()
+        .sort_values(
+            [
+                "sample_accession",
+                "cell_id",
+                "beta_group_epitope_id",
+                "beta_group_id",
+            ]
+        )
+        .reset_index(drop=True)
+    )
+
+
+def summarize_duzagac_beta_group_matches_by_sample(
+    sample_summary: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize single-cell recurrent-beta matches by Duzagac sample."""
+    rows = []
+    for sample in sample_summary.to_dict("records"):
+        sample_matches = matches.loc[
+            matches["sample_accession"].map(_text).eq(_text(sample["sample_accession"]))
+        ]
+        viral = sample_matches.loc[sample_matches["has_viral_neighbor"].map(_bool)]
+        exact = sample_matches.loc[sample_matches["has_exact_viral_cdr3b_reuse"].map(_bool)]
+        same_sort_viral = viral.loc[viral["same_sort_epitope"].map(_bool)]
+        paired_cell_count = _int(sample.get("paired_cell_count")) or 0
+
+        rows.append(
+            {
+                "sample_accession": sample["sample_accession"],
+                "gex_sample_accession": sample["gex_sample_accession"],
+                "patient_id": sample["patient_id"],
+                "ls_status": sample["ls_status"],
+                "sort_type": sample["sort_type"],
+                "epitope_id": _text(sample.get("epitope_id")),
+                "paired_cell_count": paired_cell_count,
+                "paired_clonotype_count": _int(sample.get("paired_clonotype_count")) or 0,
+                "recurrent_match_cells": sample_matches["cell_id"].nunique(),
+                "viral_neighbor_match_cells": viral["cell_id"].nunique(),
+                "exact_viral_reuse_match_cells": exact["cell_id"].nunique(),
+                "same_sort_epitope_viral_neighbor_cells": same_sort_viral[
+                    "cell_id"
+                ].nunique(),
+                "recurrent_match_clonotypes": sample_matches[
+                    "sample_clonotype_id"
+                ].nunique(),
+                "viral_neighbor_match_clonotypes": viral[
+                    "sample_clonotype_id"
+                ].nunique(),
+                "exact_viral_reuse_match_clonotypes": exact[
+                    "sample_clonotype_id"
+                ].nunique(),
+                "recurrent_beta_groups": sample_matches["beta_group_id"].nunique(),
+                "viral_neighbor_beta_groups": viral["beta_group_id"].nunique(),
+                "exact_viral_reuse_beta_groups": exact["beta_group_id"].nunique(),
+                "recurrent_match_cell_fraction": _fraction(
+                    sample_matches["cell_id"].nunique(),
+                    paired_cell_count,
+                ),
+                "viral_neighbor_match_cell_fraction": _fraction(
+                    viral["cell_id"].nunique(),
+                    paired_cell_count,
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS)
+
+
+def summarize_duzagac_beta_group_matches_by_status(
+    sample_scores: pd.DataFrame,
+) -> pd.DataFrame:
+    """Aggregate Duzagac single-cell beta-group scores by LS state and sort."""
+    if sample_scores.empty:
+        return pd.DataFrame(columns=DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS)
+
+    rows = []
+    group_columns = ["ls_status", "sort_type", "epitope_id"]
+    for group_key, group in sample_scores.groupby(group_columns, dropna=False, sort=True):
+        paired_cell_count = int(group["paired_cell_count"].sum())
+        viral_neighbor_cells = int(group["viral_neighbor_match_cells"].sum())
+        rows.append(
+            {
+                **dict(zip(group_columns, group_key)),
+                "sample_count": int(group["sample_accession"].nunique()),
+                "paired_cell_count": paired_cell_count,
+                "paired_clonotype_count": int(group["paired_clonotype_count"].sum()),
+                "viral_neighbor_positive_samples": int(
+                    group["viral_neighbor_match_cells"].gt(0).sum()
+                ),
+                "recurrent_match_cells": int(group["recurrent_match_cells"].sum()),
+                "viral_neighbor_match_cells": viral_neighbor_cells,
+                "exact_viral_reuse_match_cells": int(
+                    group["exact_viral_reuse_match_cells"].sum()
+                ),
+                "recurrent_beta_groups": int(group["recurrent_beta_groups"].sum()),
+                "viral_neighbor_beta_groups": int(
+                    group["viral_neighbor_beta_groups"].sum()
+                ),
+                "exact_viral_reuse_beta_groups": int(
+                    group["exact_viral_reuse_beta_groups"].sum()
+                ),
+                "viral_neighbor_match_cell_fraction": _fraction(
+                    viral_neighbor_cells,
+                    paired_cell_count,
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS)
+
+
 def _parse_sample_title(title: object) -> dict[str, str]:
     match = SAMPLE_TITLE_RE.match(_text(title))
     if match is None:
@@ -305,6 +542,40 @@ def _required_raw_path(raw_dir: Path, filename: object) -> Path:
     return path
 
 
+def _normalize_beta_group_table(beta_groups: pd.DataFrame) -> pd.DataFrame:
+    groups = beta_groups.copy()
+    for column in DUZAGAC_BETA_GROUP_COLUMNS:
+        if column not in groups:
+            groups[column] = False if column.startswith("has_") else ""
+
+    groups = groups.loc[:, DUZAGAC_BETA_GROUP_COLUMNS].rename(
+        columns={
+            "epitope_id": "beta_group_epitope_id",
+            "hla": "beta_group_hla",
+        }
+    )
+    for column in (
+        "beta_group_id",
+        "beta_group_epitope_id",
+        "beta_group_hla",
+        "unique_viral_species",
+        "best_viral_antigen_species",
+        "best_viral_epitope",
+    ):
+        groups[column] = groups[column].map(_text)
+    _normalize_beta_keys(groups)
+
+    for column in ("has_viral_neighbor", "has_exact_viral_cdr3b_reuse"):
+        groups[column] = groups[column].map(_bool)
+    for column in ("viral_neighbor_count", "exact_viral_cdr3b_reuse_count"):
+        groups[column] = pd.to_numeric(groups[column], errors="coerce").fillna(0).astype(int)
+
+    return groups.loc[
+        groups["beta_group_id"].ne("")
+        & groups[["cdr3b", "trbv", "trbj"]].ne("").all(axis=1)
+    ].drop_duplicates()
+
+
 def _chain_table(
     contigs: pd.DataFrame,
     chain: str,
@@ -336,6 +607,12 @@ def _chain_table(
             f"{prefix}_raw_clonotype_id",
         ],
     ]
+
+
+def _normalize_beta_keys(table: pd.DataFrame) -> None:
+    table["cdr3b"] = table["cdr3b"].map(_clean_cdr3)
+    table["trbv"] = table["trbv"].map(_clean_tcr_gene)
+    table["trbj"] = table["trbj"].map(_clean_tcr_gene)
 
 
 def _clonotype_table(clonotypes: pd.DataFrame) -> pd.DataFrame:
@@ -376,6 +653,13 @@ def _top_clonotype_cell_fraction(pairs: pd.DataFrame) -> float:
     return _top_clonotype_cell_count(pairs) / len(pairs)
 
 
+def _fraction(numerator: int, denominator: int) -> float:
+    if denominator <= 0:
+        return 0.0
+
+    return numerator / denominator
+
+
 def _clean_cdr3(value: object) -> str:
     text = _text(value)
     return normalize_cdr3(text) if text else ""
@@ -393,6 +677,13 @@ def _bool(value: object) -> bool:
         return value
 
     return _text(value).lower() in {"true", "1", "yes"}
+
+
+def _int(value: object) -> int | None:
+    if pd.isna(value) or _text(value) == "":
+        return None
+
+    return int(float(value))
 
 
 def _text(value: object) -> str:

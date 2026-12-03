@@ -87,6 +87,16 @@ This reads `GSE313246` TCR contig CSVs matched to the sibling `GSE313248`
 scRNA samples and writes normalized paired-cell rows under `data/processed/`
 plus a per-sample yield summary under `results/tables/`.
 
+After the broad recurrent viral-neighbor beta groups are built, score the
+Duzagac barcode-level TCRs against their exact CDR3-beta/V/J keys:
+
+```bash
+python scripts/build_duzagac_single_cell_beta_group_score.py
+```
+
+This writes per-cell beta-group matches and sample/status summaries under
+`results/tables/`.
+
 ## Supplement inventory
 
 Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:
