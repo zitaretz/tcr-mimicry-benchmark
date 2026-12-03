@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -127,6 +128,30 @@ DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS = (
     "viral_neighbor_beta_groups",
     "exact_viral_reuse_beta_groups",
     "viral_neighbor_match_cell_fraction",
+)
+
+DUZAGAC_ANTIGEN_PAN_T_COLUMNS = (
+    "patient_id",
+    "ls_status",
+    "epitope_id",
+    "antigen_sample_accession",
+    "pan_t_sample_accession",
+    "antigen_paired_cells",
+    "pan_t_paired_cells",
+    "antigen_viral_neighbor_cells",
+    "pan_t_viral_neighbor_cells",
+    "antigen_exact_viral_reuse_cells",
+    "pan_t_exact_viral_reuse_cells",
+    "antigen_viral_neighbor_clonotypes",
+    "pan_t_viral_neighbor_clonotypes",
+    "antigen_viral_neighbor_beta_groups",
+    "pan_t_viral_neighbor_beta_groups",
+    "antigen_viral_neighbor_cell_fraction",
+    "pan_t_viral_neighbor_cell_fraction",
+    "viral_neighbor_cell_fraction_delta",
+    "viral_neighbor_cell_fraction_fold",
+    "viral_neighbor_cell_odds_ratio",
+    "log2_viral_neighbor_cell_odds_ratio",
 )
 
 DUZAGAC_BETA_GROUP_COLUMNS = (
@@ -483,6 +508,116 @@ def summarize_duzagac_beta_group_matches_by_status(
     return pd.DataFrame(rows, columns=DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS)
 
 
+def build_duzagac_antigen_pan_t_enrichment(
+    sample_scores: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare target-matched viral-neighbor beta groups against patient pan-T wells."""
+    sample_scores = sample_scores.copy()
+    matches = matches.reindex(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS)
+    if sample_scores.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_PAN_T_COLUMNS)
+
+    for column in (
+        "sample_accession",
+        "patient_id",
+        "ls_status",
+        "sort_type",
+        "epitope_id",
+    ):
+        sample_scores[column] = sample_scores[column].map(_text)
+
+    rows = []
+    pan_t_samples = sample_scores.loc[sample_scores["sort_type"].eq("pan_t")]
+    antigen_samples = sample_scores.loc[
+        sample_scores["sort_type"].eq("antigen_specific")
+    ].sort_values(["patient_id", "epitope_id", "sample_accession"])
+
+    for sample in antigen_samples.to_dict("records"):
+        patient_id = sample["patient_id"]
+        epitope_id = sample["epitope_id"]
+        pan_t = pan_t_samples.loc[pan_t_samples["patient_id"].eq(patient_id)]
+
+        antigen_total = _int(sample.get("paired_cell_count")) or 0
+        pan_t_total = sum(_int(value) or 0 for value in pan_t["paired_cell_count"])
+
+        antigen = _target_sample_matches(
+            matches,
+            sample_accessions=[sample["sample_accession"]],
+            epitope_id=epitope_id,
+        )
+        pan = _target_sample_matches(
+            matches,
+            sample_accessions=pan_t["sample_accession"],
+            epitope_id=epitope_id,
+        )
+        antigen_viral = antigen.loc[antigen["has_viral_neighbor"].map(_bool)]
+        pan_viral = pan.loc[pan["has_viral_neighbor"].map(_bool)]
+        antigen_exact = antigen.loc[antigen["has_exact_viral_cdr3b_reuse"].map(_bool)]
+        pan_exact = pan.loc[pan["has_exact_viral_cdr3b_reuse"].map(_bool)]
+
+        antigen_viral_cells = _nunique_text(antigen_viral, "cell_id")
+        pan_viral_cells = _nunique_text(pan_viral, "cell_id")
+        antigen_fraction = _fraction(antigen_viral_cells, antigen_total)
+        pan_fraction = _fraction(pan_viral_cells, pan_t_total)
+        odds_ratio = _pseudocount_odds_ratio(
+            antigen_viral_cells,
+            antigen_total,
+            pan_viral_cells,
+            pan_t_total,
+        )
+
+        rows.append(
+            {
+                "patient_id": patient_id,
+                "ls_status": sample["ls_status"],
+                "epitope_id": epitope_id,
+                "antigen_sample_accession": sample["sample_accession"],
+                "pan_t_sample_accession": ",".join(
+                    sorted(pan_t["sample_accession"].map(_text))
+                ),
+                "antigen_paired_cells": antigen_total,
+                "pan_t_paired_cells": pan_t_total,
+                "antigen_viral_neighbor_cells": antigen_viral_cells,
+                "pan_t_viral_neighbor_cells": pan_viral_cells,
+                "antigen_exact_viral_reuse_cells": _nunique_text(
+                    antigen_exact,
+                    "cell_id",
+                ),
+                "pan_t_exact_viral_reuse_cells": _nunique_text(pan_exact, "cell_id"),
+                "antigen_viral_neighbor_clonotypes": _nunique_text(
+                    antigen_viral,
+                    "sample_clonotype_id",
+                ),
+                "pan_t_viral_neighbor_clonotypes": _nunique_text(
+                    pan_viral,
+                    "sample_clonotype_id",
+                ),
+                "antigen_viral_neighbor_beta_groups": _nunique_text(
+                    antigen_viral,
+                    "beta_group_id",
+                ),
+                "pan_t_viral_neighbor_beta_groups": _nunique_text(
+                    pan_viral,
+                    "beta_group_id",
+                ),
+                "antigen_viral_neighbor_cell_fraction": antigen_fraction,
+                "pan_t_viral_neighbor_cell_fraction": pan_fraction,
+                "viral_neighbor_cell_fraction_delta": antigen_fraction - pan_fraction,
+                "viral_neighbor_cell_fraction_fold": _pseudocount_fraction_fold(
+                    antigen_viral_cells,
+                    antigen_total,
+                    pan_viral_cells,
+                    pan_t_total,
+                ),
+                "viral_neighbor_cell_odds_ratio": odds_ratio,
+                "log2_viral_neighbor_cell_odds_ratio": math.log2(odds_ratio),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_PAN_T_COLUMNS)
+
+
 def _parse_sample_title(title: object) -> dict[str, str]:
     match = SAMPLE_TITLE_RE.match(_text(title))
     if match is None:
@@ -574,6 +709,51 @@ def _normalize_beta_group_table(beta_groups: pd.DataFrame) -> pd.DataFrame:
         groups["beta_group_id"].ne("")
         & groups[["cdr3b", "trbv", "trbj"]].ne("").all(axis=1)
     ].drop_duplicates()
+
+
+def _target_sample_matches(
+    matches: pd.DataFrame,
+    sample_accessions: pd.Series | list[str],
+    epitope_id: str,
+) -> pd.DataFrame:
+    accession_set = {_text(accession) for accession in sample_accessions}
+    accession_set.discard("")
+    if not accession_set:
+        return matches.iloc[0:0]
+
+    return matches.loc[
+        matches["sample_accession"].map(_text).isin(accession_set)
+        & matches["beta_group_epitope_id"].map(_text).eq(epitope_id)
+    ]
+
+
+def _nunique_text(table: pd.DataFrame, column: str) -> int:
+    if table.empty:
+        return 0
+
+    return int(table[column].map(_text).loc[lambda values: values.ne("")].nunique())
+
+
+def _pseudocount_fraction_fold(
+    antigen_cells: int,
+    antigen_total: int,
+    pan_t_cells: int,
+    pan_t_total: int,
+) -> float:
+    return ((antigen_cells + 0.5) / (antigen_total + 1)) / (
+        (pan_t_cells + 0.5) / (pan_t_total + 1)
+    )
+
+
+def _pseudocount_odds_ratio(
+    antigen_cells: int,
+    antigen_total: int,
+    pan_t_cells: int,
+    pan_t_total: int,
+) -> float:
+    return ((antigen_cells + 0.5) * (pan_t_total - pan_t_cells + 0.5)) / (
+        (antigen_total - antigen_cells + 0.5) * (pan_t_cells + 0.5)
+    )
 
 
 def _chain_table(

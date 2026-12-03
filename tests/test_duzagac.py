@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from tcrmimicry.duzagac import (
+    DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
     DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS,
     DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS,
     DUZAGAC_PAIRED_TCR_COLUMNS,
     DUZAGAC_SAMPLE_COLUMNS,
+    build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
     build_duzagac_single_cell_sample_manifest,
     normalize_10x_vdj_contigs,
@@ -224,6 +227,58 @@ def test_summarize_duzagac_beta_group_matches_counts_cells_and_groups() -> None:
     assert status_score.loc[0, "viral_neighbor_match_cells"] == 2
 
 
+def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_matches() -> None:
+    enrichment = build_duzagac_antigen_pan_t_enrichment(
+        sample_scores=pd.DataFrame(
+            [
+                _sample_score(
+                    "GSM_ANTIGEN",
+                    "P1",
+                    "antigen_specific",
+                    "BMPR2",
+                    10,
+                ),
+                _sample_score("GSM_PAN", "P1", "pan_t", "", 100),
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_ANTIGEN:BC1", "clone1", "group-a"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "beta_group_epitope_id": "BMPR2",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_ANTIGEN:BC2", "clone2", "group-b"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "beta_group_epitope_id": "RNF43-3",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_PAN:BC1", "clone3", "group-c"),
+                    "sample_accession": "GSM_PAN",
+                    "sort_type": "pan_t",
+                    "sort_epitope_id": "",
+                    "same_sort_epitope": False,
+                    "beta_group_epitope_id": "BMPR2",
+                    "has_viral_neighbor": True,
+                    "has_exact_viral_cdr3b_reuse": True,
+                },
+            ]
+        ),
+    )
+
+    assert list(enrichment.columns) == list(DUZAGAC_ANTIGEN_PAN_T_COLUMNS)
+    assert len(enrichment) == 1
+    assert enrichment.loc[0, "antigen_viral_neighbor_cells"] == 1
+    assert enrichment.loc[0, "pan_t_viral_neighbor_cells"] == 1
+    assert enrichment.loc[0, "pan_t_exact_viral_reuse_cells"] == 1
+    assert enrichment.loc[0, "pan_t_viral_neighbor_cell_fraction"] == 0.01
+    assert enrichment.loc[0, "viral_neighbor_cell_fraction_delta"] == pytest.approx(0.09)
+    assert enrichment.loc[0, "viral_neighbor_cell_fraction_fold"] > 1
+
+
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
     return {
         "series_accession": series_accession,
@@ -312,4 +367,22 @@ def _match(cell_id: str, clonotype_id: str, beta_group_id: str) -> dict[str, obj
         "unique_viral_species": 1,
         "best_viral_antigen_species": "CMV",
         "best_viral_epitope": "TPRVTGGGAM",
+    }
+
+
+def _sample_score(
+    sample_accession: str,
+    patient_id: str,
+    sort_type: str,
+    epitope_id: str,
+    paired_cell_count: int,
+) -> dict[str, object]:
+    return {
+        "sample_accession": sample_accession,
+        "gex_sample_accession": sample_accession.replace("TCR", "RNA"),
+        "patient_id": patient_id,
+        "ls_status": "Previvor",
+        "sort_type": sort_type,
+        "epitope_id": epitope_id,
+        "paired_cell_count": paired_cell_count,
     }

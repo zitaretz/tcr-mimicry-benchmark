@@ -97,6 +97,15 @@ python scripts/build_duzagac_single_cell_beta_group_score.py
 This writes per-cell beta-group matches and sample/status summaries under
 `results/tables/`.
 
+Compare each Duzagac antigen-sorted well to that same patient's pan-T well for
+the same recurrent viral-neighbor LS beta groups:
+
+```bash
+python scripts/build_duzagac_antigen_pan_t_enrichment.py
+```
+
+This writes a target-level enrichment summary under `results/tables/`.
+
 ## Supplement inventory
 
 Fetch the Lynch syndrome supplemental Excel workbooks and summarize their sheets:
