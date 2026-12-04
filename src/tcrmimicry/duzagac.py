@@ -225,6 +225,21 @@ DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS = (
     "dominant_cell_state_fraction",
 )
 
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS = (
+    *DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
+    "driver_state_joined_cells",
+    "background_state_joined_cells",
+    "dominant_cell_state",
+    "driver_dominant_state_cells",
+    "background_dominant_state_cells",
+    "driver_dominant_state_fraction",
+    "background_dominant_state_fraction",
+    "dominant_state_pseudocount_odds_ratio",
+    "dominant_state_log2_pseudocount_odds_ratio",
+    "dominant_state_fisher_exact_odds_ratio",
+    "dominant_state_fisher_exact_p_value",
+)
+
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "sample_accession",
     "gex_sample_accession",
@@ -1151,6 +1166,133 @@ def build_duzagac_antigen_beta_group_driver_states(
         rows,
         columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
     )
+
+
+def build_duzagac_antigen_beta_group_driver_state_enrichment(
+    drivers: pd.DataFrame,
+    matches: pd.DataFrame,
+    tcr_states: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare each beta driver's dominant state against its antigen well."""
+    if drivers.empty:
+        return pd.DataFrame(
+            columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS
+        )
+
+    drivers = drivers.reindex(columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS).fillna("")
+    matches = matches.reindex(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS).fillna("")
+    states = (
+        tcr_states.reindex(columns=DUZAGAC_TCR_STATE_COLUMNS)
+        .loc[:, ["cell_id", "sample_accession", "cell_state", "state_joined"]]
+        .fillna("")
+        .drop_duplicates("cell_id")
+    )
+    states["cell_state"] = states["cell_state"].map(_text)
+    states["state_joined"] = states["state_joined"].map(_bool)
+    states = states.loc[states["state_joined"] & states["cell_state"].ne("")].copy()
+
+    rows = []
+    for driver in drivers.to_dict("records"):
+        antigen_sample = _text(driver["antigen_sample_accession"])
+        sample_states = states.loc[
+            states["sample_accession"].map(_text).eq(antigen_sample)
+        ].copy()
+        if sample_states.empty:
+            rows.append(_empty_driver_state_enrichment_row(driver))
+            continue
+
+        group = _target_sample_matches(
+            matches,
+            sample_accessions=[antigen_sample],
+            epitope_id=_text(driver["epitope_id"]),
+        )
+        driver_cell_ids = set(
+            group.loc[
+                group["has_viral_neighbor"].map(_bool)
+                & group["beta_group_id"].map(_text).eq(_text(driver["beta_group_id"])),
+                "cell_id",
+            ].map(_text)
+        )
+
+        driver_states = sample_states.loc[
+            sample_states["cell_id"].map(_text).isin(driver_cell_ids)
+        ]
+        background_states = sample_states.loc[
+            ~sample_states["cell_id"].map(_text).isin(driver_cell_ids)
+        ]
+        dominant_state, driver_dominant = _top_text_count(
+            driver_states["cell_state"].value_counts()
+        )
+        driver_total = int(driver_states["cell_id"].nunique())
+        background_total = int(background_states["cell_id"].nunique())
+        if not dominant_state:
+            rows.append(_empty_driver_state_enrichment_row(driver, background_total))
+            continue
+
+        background_dominant = int(
+            background_states["cell_state"].eq(dominant_state).sum()
+        )
+        odds_ratio = _pseudocount_odds_ratio(
+            driver_dominant,
+            driver_total,
+            background_dominant,
+            background_total,
+        )
+        fisher = fisher_exact(
+            [
+                [driver_dominant, driver_total - driver_dominant],
+                [background_dominant, background_total - background_dominant],
+            ],
+            alternative="two-sided",
+        )
+
+        rows.append(
+            {
+                **driver,
+                "driver_state_joined_cells": driver_total,
+                "background_state_joined_cells": background_total,
+                "dominant_cell_state": dominant_state,
+                "driver_dominant_state_cells": driver_dominant,
+                "background_dominant_state_cells": background_dominant,
+                "driver_dominant_state_fraction": _fraction(
+                    driver_dominant,
+                    driver_total,
+                ),
+                "background_dominant_state_fraction": _fraction(
+                    background_dominant,
+                    background_total,
+                ),
+                "dominant_state_pseudocount_odds_ratio": odds_ratio,
+                "dominant_state_log2_pseudocount_odds_ratio": math.log2(odds_ratio),
+                "dominant_state_fisher_exact_odds_ratio": float(fisher.statistic),
+                "dominant_state_fisher_exact_p_value": float(fisher.pvalue),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS,
+    )
+
+
+def _empty_driver_state_enrichment_row(
+    driver: dict[str, object],
+    background_state_joined_cells: int = 0,
+) -> dict[str, object]:
+    return {
+        **driver,
+        "driver_state_joined_cells": 0,
+        "background_state_joined_cells": background_state_joined_cells,
+        "dominant_cell_state": "",
+        "driver_dominant_state_cells": 0,
+        "background_dominant_state_cells": 0,
+        "driver_dominant_state_fraction": 0.0,
+        "background_dominant_state_fraction": 0.0,
+        "dominant_state_pseudocount_odds_ratio": 0.0,
+        "dominant_state_log2_pseudocount_odds_ratio": 0.0,
+        "dominant_state_fisher_exact_odds_ratio": 0.0,
+        "dominant_state_fisher_exact_p_value": 1.0,
+    }
 
 
 def build_duzagac_gex_state_readiness(
