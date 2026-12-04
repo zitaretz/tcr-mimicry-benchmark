@@ -8,6 +8,7 @@ import pytest
 from tcrmimicry.duzagac import (
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
+    DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
@@ -21,6 +22,7 @@ from tcrmimicry.duzagac import (
     DUZAGAC_TCR_STATE_COLUMNS,
     DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
+    build_duzagac_antigen_beta_group_driver_state_enrichment,
     build_duzagac_antigen_beta_group_driver_states,
     build_duzagac_antigen_beta_group_drivers,
     build_duzagac_antigen_pan_t_enrichment,
@@ -506,6 +508,56 @@ def test_build_duzagac_antigen_beta_group_driver_states_summarizes_states() -> N
     assert driver_states.loc[0, "cell_state_counts"] == "Tem:2;Tcm:1"
     assert driver_states.loc[0, "dominant_cell_state"] == "Tem"
     assert driver_states.loc[0, "dominant_cell_state_fraction"] == 2 / 3
+
+
+def test_build_duzagac_antigen_beta_group_driver_state_enrichment_uses_well_background() -> None:
+    enrichment = build_duzagac_antigen_beta_group_driver_state_enrichment(
+        drivers=pd.DataFrame(
+            [
+                {
+                    **_driver("group-a", antigen_match_cells=3),
+                    "antigen_sample_accession": "GSM_TCR_1",
+                }
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_TCR_1:BC1", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC2", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC3", "clone2", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+            ]
+        ),
+        tcr_states=pd.DataFrame(
+            [
+                _state("GSM_TCR_1:BC1", "Tem"),
+                _state("GSM_TCR_1:BC2", "Tem"),
+                _state("GSM_TCR_1:BC3", "Tcm"),
+                _state("GSM_TCR_1:BC4", "Tcm"),
+                _state("GSM_TCR_1:BC5", "Tcm"),
+            ]
+        ),
+    )
+
+    assert list(enrichment.columns) == list(
+        DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS
+    )
+    assert len(enrichment) == 1
+    assert enrichment.loc[0, "driver_state_joined_cells"] == 3
+    assert enrichment.loc[0, "background_state_joined_cells"] == 2
+    assert enrichment.loc[0, "dominant_cell_state"] == "Tem"
+    assert enrichment.loc[0, "driver_dominant_state_cells"] == 2
+    assert enrichment.loc[0, "background_dominant_state_cells"] == 0
+    assert enrichment.loc[0, "driver_dominant_state_fraction"] == 2 / 3
+    assert enrichment.loc[0, "dominant_state_log2_pseudocount_odds_ratio"] > 0
 
 
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
