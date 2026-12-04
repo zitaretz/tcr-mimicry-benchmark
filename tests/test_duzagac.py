@@ -7,6 +7,7 @@ import pytest
 
 from tcrmimicry.duzagac import (
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
+    DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
@@ -20,6 +21,7 @@ from tcrmimicry.duzagac import (
     DUZAGAC_TCR_STATE_COLUMNS,
     DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
+    build_duzagac_antigen_beta_group_driver_states,
     build_duzagac_antigen_beta_group_drivers,
     build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
@@ -454,6 +456,58 @@ def test_build_duzagac_antigen_beta_group_drivers_keeps_paired_alpha_detail() ->
     assert group_a["log2_viral_neighbor_cell_odds_ratio"] > 0
 
 
+def test_build_duzagac_antigen_beta_group_driver_states_summarizes_states() -> None:
+    driver_states = build_duzagac_antigen_beta_group_driver_states(
+        drivers=pd.DataFrame(
+            [
+                {
+                    **_driver("group-a", antigen_match_cells=3),
+                    "antigen_sample_accession": "GSM_TCR_1",
+                }
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_TCR_1:BC1", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC2", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC3", "clone2", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC4", "clone3", "group-b"),
+                    "has_viral_neighbor": True,
+                },
+            ]
+        ),
+        tcr_states=pd.DataFrame(
+            [
+                _state("GSM_TCR_1:BC1", "Tem"),
+                _state("GSM_TCR_1:BC2", "Tem"),
+                _state("GSM_TCR_1:BC3", "Tcm"),
+                _state("GSM_TCR_1:BC4", "Tap"),
+            ]
+        ),
+    )
+
+    assert list(driver_states.columns) == list(
+        DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS
+    )
+    assert len(driver_states) == 1
+    assert driver_states.loc[0, "state_joined_cells"] == 3
+    assert driver_states.loc[0, "state_joined_fraction"] == 1.0
+    assert driver_states.loc[0, "unique_cell_states"] == 2
+    assert driver_states.loc[0, "cell_state_counts"] == "Tem:2;Tcm:1"
+    assert driver_states.loc[0, "dominant_cell_state"] == "Tem"
+    assert driver_states.loc[0, "dominant_cell_state_fraction"] == 2 / 3
+
+
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
     tmp_path: Path,
 ) -> None:
@@ -847,6 +901,39 @@ def _antigen_pan_t_status_row(
         "pan_t_viral_neighbor_clonotypes": 0,
         "log2_viral_neighbor_clonotype_odds_ratio": clonotype_log2,
         "log2_viral_neighbor_cell_odds_ratio": cell_log2,
+    }
+
+
+def _driver(beta_group_id: str, antigen_match_cells: int) -> dict[str, object]:
+    return {
+        "patient_id": "P1",
+        "ls_status": "Previvor",
+        "epitope_id": "BMPR2",
+        "antigen_sample_accession": "GSM_ANTIGEN",
+        "pan_t_sample_accession": "GSM_PAN",
+        "beta_group_id": beta_group_id,
+        "beta_group_hla": "HLA-B*07:02",
+        "cdr3b": "CB",
+        "trbv": "TRBV1",
+        "trbj": "TRBJ1",
+        "best_viral_antigen_species": "CMV",
+        "best_viral_epitope": "TPRVTGGGAM",
+        "viral_neighbor_count": 1,
+        "exact_viral_cdr3b_reuse_count": 0,
+        "antigen_match_cells": antigen_match_cells,
+        "pan_t_match_cells": 0,
+        "antigen_match_clonotypes": 1,
+        "pan_t_match_clonotypes": 0,
+        "antigen_unique_alpha_beta_count": 1,
+        "pan_t_unique_alpha_beta_count": 0,
+        "antigen_dominant_alpha_beta_cells": antigen_match_cells,
+        "antigen_dominant_alpha_beta_fraction": 1.0,
+        "antigen_cell_fraction": 0.1,
+        "pan_t_cell_fraction": 0.0,
+        "viral_neighbor_cell_fraction_delta": 0.1,
+        "viral_neighbor_cell_fraction_fold": 1.0,
+        "viral_neighbor_cell_odds_ratio": 1.0,
+        "log2_viral_neighbor_cell_odds_ratio": 0.0,
     }
 
 

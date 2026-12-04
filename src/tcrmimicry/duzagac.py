@@ -214,6 +214,17 @@ DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS = (
     "log2_viral_neighbor_cell_odds_ratio",
 )
 
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS = (
+    *DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
+    "state_joined_cells",
+    "state_joined_fraction",
+    "unique_cell_states",
+    "cell_state_counts",
+    "dominant_cell_state",
+    "dominant_cell_state_cells",
+    "dominant_cell_state_fraction",
+)
+
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "sample_accession",
     "gex_sample_accession",
@@ -1060,6 +1071,85 @@ def build_duzagac_antigen_beta_group_drivers(
         ],
         ascending=[True, True, False, True, True],
         ignore_index=True,
+    )
+
+
+def build_duzagac_antigen_beta_group_driver_states(
+    drivers: pd.DataFrame,
+    matches: pd.DataFrame,
+    tcr_states: pd.DataFrame,
+) -> pd.DataFrame:
+    """Annotate antigen beta-group drivers with Seurat states of matched cells."""
+    if drivers.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS)
+
+    drivers = drivers.reindex(columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS).fillna("")
+    matches = matches.reindex(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS).fillna("")
+    states = (
+        tcr_states.reindex(columns=DUZAGAC_TCR_STATE_COLUMNS)
+        .loc[:, ["cell_id", "cell_state", "state_joined"]]
+        .fillna("")
+        .drop_duplicates("cell_id")
+    )
+
+    rows = []
+    for driver in drivers.to_dict("records"):
+        group = _target_sample_matches(
+            matches,
+            sample_accessions=[driver["antigen_sample_accession"]],
+            epitope_id=_text(driver["epitope_id"]),
+        )
+        group = group.loc[
+            group["has_viral_neighbor"].map(_bool)
+            & group["beta_group_id"].map(_text).eq(_text(driver["beta_group_id"]))
+        ]
+        group_states = (
+            group.loc[:, ["cell_id"]]
+            .drop_duplicates()
+            .merge(states, on="cell_id", how="left")
+        )
+        group_states["cell_state"] = group_states["cell_state"].map(_text)
+        group_states["state_joined"] = group_states["state_joined"].map(_bool)
+        joined = group_states.loc[
+            group_states["state_joined"] & group_states["cell_state"].ne("")
+        ]
+        state_counts = (
+            joined["cell_state"]
+            .value_counts()
+            .rename_axis("cell_state")
+            .reset_index(name="cell_count")
+            .sort_values(["cell_count", "cell_state"], ascending=[False, True])
+        )
+        dominant_state, dominant_count = _top_text_count(
+            state_counts.set_index("cell_state")["cell_count"]
+        )
+        joined_count = int(state_counts["cell_count"].sum())
+
+        rows.append(
+            {
+                **driver,
+                "state_joined_cells": joined_count,
+                "state_joined_fraction": _fraction(
+                    joined_count,
+                    _int(driver["antigen_match_cells"]) or 0,
+                ),
+                "unique_cell_states": len(state_counts),
+                "cell_state_counts": ";".join(
+                    f"{row.cell_state}:{int(row.cell_count)}"
+                    for row in state_counts.itertuples()
+                ),
+                "dominant_cell_state": dominant_state,
+                "dominant_cell_state_cells": dominant_count,
+                "dominant_cell_state_fraction": _fraction(
+                    dominant_count,
+                    joined_count,
+                ),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
     )
 
 
