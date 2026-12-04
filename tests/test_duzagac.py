@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.duzagac import (
+    DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
@@ -19,6 +20,7 @@ from tcrmimicry.duzagac import (
     DUZAGAC_TCR_STATE_COLUMNS,
     DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
+    build_duzagac_antigen_beta_group_drivers,
     build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
     build_duzagac_gex_sample_bridge,
@@ -370,6 +372,86 @@ def test_summarize_duzagac_antigen_pan_t_by_status_uses_powered_hits() -> None:
     survivor = summary.loc[summary["ls_status"].eq("Survivor")].iloc[0]
     assert survivor["powered_hit_comparison_count"] == 0
     assert survivor["median_powered_log2_clonotype_odds_ratio"] == 0.0
+
+
+def test_build_duzagac_antigen_beta_group_drivers_keeps_paired_alpha_detail() -> None:
+    drivers = build_duzagac_antigen_beta_group_drivers(
+        enrichment=pd.DataFrame(
+            [
+                {
+                    "patient_id": "P1",
+                    "ls_status": "Previvor",
+                    "epitope_id": "BMPR2",
+                    "antigen_sample_accession": "GSM_ANTIGEN",
+                    "pan_t_sample_accession": "GSM_PAN",
+                    "antigen_paired_cells": 10,
+                    "pan_t_paired_cells": 100,
+                }
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_ANTIGEN:BC1", "clone1", "group-a"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "cdr3a": "CA1",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_ANTIGEN:BC2", "clone1", "group-a"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "cdr3a": "CA1",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_ANTIGEN:BC3", "clone2", "group-a"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "cdr3a": "CA2",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_ANTIGEN:BC4", "clone3", "group-b"),
+                    "sample_accession": "GSM_ANTIGEN",
+                    "has_viral_neighbor": False,
+                },
+                {
+                    **_match("GSM_PAN:BC1", "clone4", "group-a"),
+                    "sample_accession": "GSM_PAN",
+                    "sort_type": "pan_t",
+                    "sort_epitope_id": "",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_PAN:BC2", "clone5", "group-c"),
+                    "sample_accession": "GSM_PAN",
+                    "sort_type": "pan_t",
+                    "sort_epitope_id": "",
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_PAN:BC3", "clone6", "group-d"),
+                    "sample_accession": "GSM_PAN",
+                    "sort_type": "pan_t",
+                    "sort_epitope_id": "",
+                    "beta_group_epitope_id": "RNF43-3",
+                    "has_viral_neighbor": True,
+                },
+            ]
+        ),
+    )
+
+    assert list(drivers.columns) == list(DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS)
+    assert list(drivers["beta_group_id"]) == ["group-a", "group-c"]
+
+    group_a = drivers.loc[drivers["beta_group_id"].eq("group-a")].iloc[0]
+    assert group_a["antigen_match_cells"] == 3
+    assert group_a["pan_t_match_cells"] == 1
+    assert group_a["antigen_match_clonotypes"] == 2
+    assert group_a["antigen_unique_alpha_beta_count"] == 2
+    assert group_a["antigen_dominant_alpha_beta_cells"] == 2
+    assert group_a["antigen_dominant_alpha_beta_fraction"] == 2 / 3
+    assert group_a["viral_neighbor_cell_fraction_delta"] == pytest.approx(0.29)
+    assert group_a["log2_viral_neighbor_cell_odds_ratio"] > 0
 
 
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
