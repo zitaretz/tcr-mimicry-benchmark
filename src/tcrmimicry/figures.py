@@ -86,6 +86,9 @@ DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
 DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT = (
     "duzagac_antigen_beta_group_driver_states.png"
 )
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT = (
+    "duzagac_antigen_beta_group_driver_state_enrichment.png"
+)
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
@@ -1707,6 +1710,121 @@ def plot_duzagac_antigen_beta_group_driver_states(
         "Single-cell states within the largest Duzagac viral-like beta drivers",
         pad=12,
         weight="bold",
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_antigen_beta_group_driver_state_enrichment(
+    enrichment: pd.DataFrame,
+    max_rows: int = 14,
+) -> Figure:
+    """Plot beta-driver dominant states against antigen-well backgrounds."""
+    if enrichment.empty:
+        raise ValueError("Cannot plot an empty Duzagac driver state-enrichment table.")
+
+    plot_df = enrichment.copy()
+    for column in (
+        "antigen_match_cells",
+        "driver_state_joined_cells",
+        "background_state_joined_cells",
+        "driver_dominant_state_cells",
+        "background_dominant_state_cells",
+        "driver_dominant_state_fraction",
+        "background_dominant_state_fraction",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0)
+    plot_df = (
+        plot_df.loc[plot_df["driver_state_joined_cells"].gt(0)]
+        .sort_values("antigen_match_cells", ascending=False)
+        .head(max_rows)
+        .iloc[::-1]
+        .reset_index(drop=True)
+    )
+    if plot_df.empty:
+        raise ValueError("Cannot plot Duzagac driver states with no joined cells.")
+
+    plot_df["plot_y"] = range(len(plot_df))
+    plot_df["dominant_cell_state"] = plot_df["dominant_cell_state"].map(str)
+    plot_df["driver_label"] = (
+        plot_df["patient_id"].map(str)
+        + " "
+        + plot_df["epitope_id"].map(str)
+        + "\n"
+        + plot_df["cdr3b"].map(str)
+    )
+    state_order = sorted(plot_df["dominant_cell_state"].unique())
+    colors = _state_color_lookup(state_order)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(
+        figsize=(9.6, max(4.0, 0.55 * len(plot_df) + 1.5)),
+        layout="constrained",
+    )
+    bar_height = 0.34
+    axis.barh(
+        plot_df["plot_y"] - bar_height / 2,
+        plot_df["background_dominant_state_fraction"],
+        height=bar_height,
+        color="#d9d9d9",
+        label="same well background",
+    )
+    for state, state_group in plot_df.groupby("dominant_cell_state", sort=True):
+        axis.barh(
+            state_group["plot_y"] + bar_height / 2,
+            state_group["driver_dominant_state_fraction"],
+            height=bar_height,
+            color=colors[state],
+            label=f"{state} beta driver",
+        )
+
+    for row in plot_df.itertuples():
+        driver_fraction = float(row.driver_dominant_state_fraction)
+        background_fraction = float(row.background_dominant_state_fraction)
+        axis.text(
+            driver_fraction + 0.018,
+            float(row.plot_y) + bar_height / 2,
+            f"{row.dominant_cell_state} {int(row.driver_dominant_state_cells)}/"
+            f"{int(row.driver_state_joined_cells)}",
+            va="center",
+            ha="left",
+            fontsize=7.5,
+            color="#252525",
+        )
+        axis.text(
+            background_fraction + 0.018,
+            float(row.plot_y) - bar_height / 2,
+            (
+                f"{int(row.background_dominant_state_cells)}/"
+                f"{int(row.background_state_joined_cells)}"
+            ),
+            va="center",
+            ha="left",
+            fontsize=7.5,
+            color="#737373",
+        )
+
+    axis.set_yticks(plot_df["plot_y"], labels=plot_df["driver_label"], fontsize=8)
+    axis.set_xlim(0, 1.24)
+    axis.set_xlabel("Fraction of joined cells in driver-dominant state")
+    axis.set_title(
+        "Largest Duzagac beta drivers are state-skewed against their own wells",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(
+        loc="center left",
+        bbox_to_anchor=(1.01, 0.5),
+        frameon=False,
+        fontsize=8,
     )
     axis.grid(axis="x", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
@@ -4104,6 +4222,17 @@ def save_duzagac_antigen_beta_group_driver_state_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Duzagac antigen beta-group driver-state figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_duzagac_antigen_beta_group_driver_state_enrichment_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac antigen beta-driver state-enrichment figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

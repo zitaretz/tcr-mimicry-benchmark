@@ -19,6 +19,7 @@ from tcrmimicry.figures import (
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
+    DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
     DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
@@ -47,6 +48,7 @@ from tcrmimicry.figures import (
     plot_deng_specificity_profile_clusters,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
+    plot_duzagac_antigen_beta_group_driver_state_enrichment,
     plot_duzagac_antigen_beta_group_driver_states,
     plot_duzagac_antigen_beta_group_drivers,
     plot_duzagac_antigen_pan_t_enrichment,
@@ -81,6 +83,7 @@ from tcrmimicry.figures import (
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
     save_duzagac_antigen_beta_group_driver_figure,
+    save_duzagac_antigen_beta_group_driver_state_enrichment_figure,
     save_duzagac_antigen_beta_group_driver_state_figure,
     save_duzagac_antigen_pan_t_figure,
     save_duzagac_state_enrichment_figure,
@@ -393,6 +396,24 @@ def test_plot_duzagac_antigen_beta_group_driver_states_writes_png(
     out = save_duzagac_antigen_beta_group_driver_state_figure(
         figure,
         tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_duzagac_antigen_beta_group_driver_state_enrichment_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_duzagac_antigen_beta_group_driver_state_enrichment(
+        _duzagac_antigen_beta_group_driver_state_enrichment(),
+        max_rows=4,
+    )
+
+    out = save_duzagac_antigen_beta_group_driver_state_enrichment_figure(
+        figure,
+        tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1496,5 +1517,23 @@ def _duzagac_antigen_beta_group_driver_states() -> pd.DataFrame:
                 "Tem:31;Tprol:21;Tcm:8;Tnp:4",
                 "Tex:33;Tefex:11;Tcm:8;Tem:7",
             ],
+        }
+    )
+
+
+def _duzagac_antigen_beta_group_driver_state_enrichment() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["P7", "S10", "P5", "P5"],
+            "epitope_id": ["BMPR2", "RNF43-2", "RNF43-3", "RNF43-3"],
+            "cdr3b": ["CASSSWT", "CASSSWT", "CASSPRI", "CASSEPG"],
+            "dominant_cell_state": ["Tem", "Tem", "Tem", "Tex"],
+            "antigen_match_cells": [2886, 215, 69, 67],
+            "driver_state_joined_cells": [2886, 215, 69, 67],
+            "background_state_joined_cells": [2030, 484, 702, 704],
+            "driver_dominant_state_cells": [1442, 95, 31, 33],
+            "background_dominant_state_cells": [290, 78, 127, 66],
+            "driver_dominant_state_fraction": [0.50, 0.44, 0.45, 0.49],
+            "background_dominant_state_fraction": [0.14, 0.16, 0.18, 0.09],
         }
     )
