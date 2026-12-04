@@ -128,6 +128,7 @@ the same recurrent viral-neighbor LS beta groups:
 
 ```bash
 python scripts/build_duzagac_antigen_pan_t_enrichment.py
+python scripts/build_duzagac_antigen_pan_t_figure.py
 ```
 
 This writes a target-level enrichment summary under `results/tables/`.

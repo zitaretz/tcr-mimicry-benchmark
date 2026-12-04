@@ -254,8 +254,16 @@ def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_match
                     "antigen_specific",
                     "BMPR2",
                     10,
+                    paired_clonotype_count=5,
                 ),
-                _sample_score("GSM_PAN", "P1", "pan_t", "", 100),
+                _sample_score(
+                    "GSM_PAN",
+                    "P1",
+                    "pan_t",
+                    "",
+                    100,
+                    paired_clonotype_count=20,
+                ),
             ]
         ),
         matches=pd.DataFrame(
@@ -291,9 +299,18 @@ def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_match
     assert enrichment.loc[0, "antigen_viral_neighbor_cells"] == 1
     assert enrichment.loc[0, "pan_t_viral_neighbor_cells"] == 1
     assert enrichment.loc[0, "pan_t_exact_viral_reuse_cells"] == 1
+    assert enrichment.loc[0, "antigen_viral_neighbor_clonotypes"] == 1
+    assert enrichment.loc[0, "pan_t_viral_neighbor_clonotypes"] == 1
+    assert enrichment.loc[0, "antigen_exact_viral_reuse_clonotypes"] == 0
+    assert enrichment.loc[0, "pan_t_exact_viral_reuse_clonotypes"] == 1
     assert enrichment.loc[0, "pan_t_viral_neighbor_cell_fraction"] == 0.01
+    assert enrichment.loc[0, "pan_t_viral_neighbor_clonotype_fraction"] == 0.05
     assert enrichment.loc[0, "viral_neighbor_cell_fraction_delta"] == pytest.approx(0.09)
+    assert enrichment.loc[0, "viral_neighbor_clonotype_fraction_delta"] == pytest.approx(
+        0.15
+    )
     assert enrichment.loc[0, "viral_neighbor_cell_fraction_fold"] > 1
+    assert enrichment.loc[0, "viral_neighbor_clonotype_fraction_fold"] > 1
 
 
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
@@ -657,6 +674,7 @@ def _sample_score(
     sort_type: str,
     epitope_id: str,
     paired_cell_count: int,
+    paired_clonotype_count: int | None = None,
 ) -> dict[str, object]:
     return {
         "sample_accession": sample_accession,
@@ -666,6 +684,7 @@ def _sample_score(
         "sort_type": sort_type,
         "epitope_id": epitope_id,
         "paired_cell_count": paired_cell_count,
+        "paired_clonotype_count": paired_clonotype_count or paired_cell_count,
     }
 
 

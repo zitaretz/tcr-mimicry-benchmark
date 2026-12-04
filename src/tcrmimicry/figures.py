@@ -80,6 +80,7 @@ DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BETA_DRIVER_STRUCTURE_QUEUE_FIGURE_OUTPUT = "deng_beta_driver_structure_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
+DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
 TIER_COLORS = {
@@ -1324,6 +1325,139 @@ def plot_duzagac_state_enrichment(
     axis.set_xlabel("log2 odds ratio in viral-neighbor recurrent TCRs")
     axis.set_title(
         "Duzagac cell-state signal before and after clonotype collapse",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_antigen_pan_t_enrichment(enrichment: pd.DataFrame) -> Figure:
+    """Plot Duzagac antigen-specific versus matched pan-T enrichment."""
+    if enrichment.empty:
+        raise ValueError("Cannot plot empty Duzagac antigen-vs-pan-T table.")
+
+    plot_df = enrichment.copy()
+    for column in (
+        "log2_viral_neighbor_cell_odds_ratio",
+        "log2_viral_neighbor_clonotype_odds_ratio",
+        "antigen_viral_neighbor_cells",
+        "pan_t_viral_neighbor_cells",
+        "antigen_viral_neighbor_clonotypes",
+        "pan_t_viral_neighbor_clonotypes",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+    plot_df = plot_df.loc[
+        plot_df[
+            [
+                "antigen_viral_neighbor_cells",
+                "pan_t_viral_neighbor_cells",
+                "antigen_viral_neighbor_clonotypes",
+                "pan_t_viral_neighbor_clonotypes",
+            ]
+        ]
+        .sum(axis=1)
+        .gt(0)
+    ].copy()
+    if plot_df.empty:
+        raise ValueError(
+            "Cannot plot Duzagac antigen-vs-pan-T table with no viral-neighbor hits."
+        )
+
+    plot_df["row_label"] = (
+        plot_df["patient_id"].map(str)
+        + " "
+        + plot_df["ls_status"].map(str)
+        + " "
+        + plot_df["epitope_id"].map(str)
+    )
+    plot_df = plot_df.sort_values(
+        [
+            "log2_viral_neighbor_clonotype_odds_ratio",
+            "log2_viral_neighbor_cell_odds_ratio",
+            "row_label",
+        ],
+        ascending=[True, True, True],
+    ).reset_index(drop=True)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(
+        figsize=(8.8, max(3.8, 0.52 * len(plot_df) + 1.4)),
+        layout="constrained",
+    )
+    positions = list(range(len(plot_df)))
+    bar_height = 0.34
+
+    axis.barh(
+        [position + bar_height / 2 for position in positions],
+        plot_df["log2_viral_neighbor_cell_odds_ratio"],
+        height=bar_height,
+        color="#bdbdbd",
+        label="cells",
+    )
+    axis.barh(
+        [position - bar_height / 2 for position in positions],
+        plot_df["log2_viral_neighbor_clonotype_odds_ratio"],
+        height=bar_height,
+        color="#238b45",
+        label="clonotypes",
+    )
+
+    max_abs = max(
+        0.4,
+        float(
+            plot_df[
+                [
+                    "log2_viral_neighbor_cell_odds_ratio",
+                    "log2_viral_neighbor_clonotype_odds_ratio",
+                ]
+            ]
+            .abs()
+            .max()
+            .max()
+        ),
+    )
+    label_offset = 0.035 * max_abs
+    for index, row in enumerate(plot_df.itertuples()):
+        cell_or = float(row.log2_viral_neighbor_cell_odds_ratio)
+        clonotype_or = float(row.log2_viral_neighbor_clonotype_odds_ratio)
+        axis.text(
+            cell_or + label_offset * (1 if cell_or >= 0 else -1),
+            index + bar_height / 2,
+            f"{int(row.antigen_viral_neighbor_cells)}/{int(row.pan_t_viral_neighbor_cells)}",
+            va="center",
+            ha="left" if cell_or >= 0 else "right",
+            fontsize=7.5,
+            color="#525252",
+        )
+        axis.text(
+            clonotype_or + label_offset * (1 if clonotype_or >= 0 else -1),
+            index - bar_height / 2,
+            (
+                f"{int(row.antigen_viral_neighbor_clonotypes)}/"
+                f"{int(row.pan_t_viral_neighbor_clonotypes)}"
+            ),
+            va="center",
+            ha="left" if clonotype_or >= 0 else "right",
+            fontsize=7.5,
+            color="#252525",
+        )
+
+    axis.axvline(0, color="#252525", linewidth=1)
+    axis.set_yticks(positions, labels=plot_df["row_label"].tolist())
+    axis.set_xlim(-max_abs * 1.25, max_abs * 1.25)
+    axis.set_xlabel("log2 odds ratio: antigen-specific well vs matched pan-T")
+    axis.set_title(
+        "Duzagac viral-neighbor enrichment is broader than cell expansion",
         pad=12,
         weight="bold",
     )
@@ -3691,6 +3825,17 @@ def save_duzagac_state_enrichment_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the Duzagac cell-vs-clonotype state-enrichment figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_duzagac_antigen_pan_t_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac antigen-specific versus pan-T figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
