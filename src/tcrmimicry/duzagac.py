@@ -229,6 +229,45 @@ DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS = (
     "fisher_exact_p_value",
 )
 
+DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS = (
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "sample_clonotype_id",
+    "raw_clonotype_id",
+    "paired_cell_count",
+    "state_joined_cell_count",
+    "recurrent_match_cells",
+    "viral_neighbor_match_cells",
+    "exact_viral_reuse_match_cells",
+    "has_recurrent_match",
+    "has_viral_neighbor",
+    "has_exact_viral_cdr3b_reuse",
+    "cell_states",
+    "dominant_cell_state",
+    "dominant_cell_state_count",
+    "dominant_cell_state_fraction",
+)
+
+DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS = (
+    "dominant_cell_state",
+    "viral_neighbor_clonotypes",
+    "other_recurrent_clonotypes",
+    "viral_neighbor_state_clonotypes",
+    "other_recurrent_state_clonotypes",
+    "viral_neighbor_nonstate_clonotypes",
+    "other_recurrent_nonstate_clonotypes",
+    "viral_neighbor_state_fraction",
+    "other_recurrent_state_fraction",
+    "pseudocount_odds_ratio",
+    "log2_pseudocount_odds_ratio",
+    "fisher_exact_odds_ratio",
+    "fisher_exact_p_value",
+)
+
 DUZAGAC_BETA_GROUP_COLUMNS = (
     "beta_group_id",
     "epitope_id",
@@ -1015,6 +1054,139 @@ def build_duzagac_tcr_state_enrichment(
     )
 
 
+def build_duzagac_tcr_clonotype_states(
+    tcr_states: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse joined Duzagac VDJ cells to one row per sample clonotype."""
+    if tcr_states.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS)
+
+    states = tcr_states.reindex(columns=DUZAGAC_TCR_STATE_COLUMNS).fillna("").copy()
+    flags = _duzagac_match_flags_by_cell(matches)
+    states = states.merge(flags, on="cell_id", how="left")
+    for column in (
+        "state_joined",
+        "has_recurrent_match",
+        "has_viral_neighbor",
+        "has_exact_viral_cdr3b_reuse",
+    ):
+        states[column] = states[column].map(_bool)
+    states["cell_state"] = states["cell_state"].map(_text)
+
+    group_columns = [
+        "sample_accession",
+        "gex_sample_accession",
+        "patient_id",
+        "ls_status",
+        "sort_type",
+        "epitope_id",
+        "sample_clonotype_id",
+        "raw_clonotype_id",
+    ]
+    rows = []
+    for group_key, group in states.groupby(group_columns, dropna=False, sort=True):
+        sample = dict(zip(group_columns, group_key))
+        joined = group.loc[group["state_joined"]]
+        state_counts = joined["cell_state"].loc[lambda values: values.ne("")].value_counts()
+        dominant_state, dominant_state_count = _top_text_count(state_counts)
+        joined_count = int(group["state_joined"].sum())
+        rows.append(
+            {
+                **sample,
+                "paired_cell_count": int(group["cell_id"].nunique()),
+                "state_joined_cell_count": joined_count,
+                "recurrent_match_cells": int(group["has_recurrent_match"].sum()),
+                "viral_neighbor_match_cells": int(group["has_viral_neighbor"].sum()),
+                "exact_viral_reuse_match_cells": int(
+                    group["has_exact_viral_cdr3b_reuse"].sum()
+                ),
+                "has_recurrent_match": bool(group["has_recurrent_match"].any()),
+                "has_viral_neighbor": bool(group["has_viral_neighbor"].any()),
+                "has_exact_viral_cdr3b_reuse": bool(
+                    group["has_exact_viral_cdr3b_reuse"].any()
+                ),
+                "cell_states": ";".join(sorted(set(state_counts.index))),
+                "dominant_cell_state": dominant_state,
+                "dominant_cell_state_count": dominant_state_count,
+                "dominant_cell_state_fraction": _fraction(
+                    dominant_state_count,
+                    joined_count,
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS)
+
+
+def build_duzagac_tcr_clonotype_state_enrichment(
+    clonotype_states: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compare dominant states for viral-like and other recurrent clonotypes."""
+    if clonotype_states.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS)
+
+    clonotypes = clonotype_states.reindex(
+        columns=DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS,
+    ).fillna("")
+    clonotypes = clonotypes.loc[
+        clonotypes["has_recurrent_match"].map(_bool)
+        & clonotypes["dominant_cell_state"].map(_text).ne("")
+    ].copy()
+    if clonotypes.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS)
+
+    clonotypes["has_viral_neighbor"] = clonotypes["has_viral_neighbor"].map(_bool)
+    total_viral = int(clonotypes["has_viral_neighbor"].sum())
+    total_other = int((~clonotypes["has_viral_neighbor"]).sum())
+
+    rows = []
+    for cell_state in sorted(clonotypes["dominant_cell_state"].map(_text).unique()):
+        is_state = clonotypes["dominant_cell_state"].map(_text).eq(cell_state)
+        is_viral = clonotypes["has_viral_neighbor"]
+        viral_state = int((is_state & is_viral).sum())
+        other_state = int((is_state & ~is_viral).sum())
+        odds_ratio = _pseudocount_odds_ratio(
+            viral_state,
+            total_viral,
+            other_state,
+            total_other,
+        )
+        fisher = fisher_exact(
+            [
+                [viral_state, total_viral - viral_state],
+                [other_state, total_other - other_state],
+            ],
+            alternative="two-sided",
+        )
+        rows.append(
+            {
+                "dominant_cell_state": cell_state,
+                "viral_neighbor_clonotypes": total_viral,
+                "other_recurrent_clonotypes": total_other,
+                "viral_neighbor_state_clonotypes": viral_state,
+                "other_recurrent_state_clonotypes": other_state,
+                "viral_neighbor_nonstate_clonotypes": total_viral - viral_state,
+                "other_recurrent_nonstate_clonotypes": total_other - other_state,
+                "viral_neighbor_state_fraction": _fraction(viral_state, total_viral),
+                "other_recurrent_state_fraction": _fraction(other_state, total_other),
+                "pseudocount_odds_ratio": odds_ratio,
+                "log2_pseudocount_odds_ratio": math.log2(odds_ratio),
+                "fisher_exact_odds_ratio": float(fisher.statistic),
+                "fisher_exact_p_value": float(fisher.pvalue),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS,
+    ).sort_values(
+        "pseudocount_odds_ratio",
+        ascending=False,
+        ignore_index=True,
+    )
+
+
 def _normalize_gex_cell_metadata(gex_cell_metadata: pd.DataFrame) -> pd.DataFrame:
     metadata = gex_cell_metadata.copy()
     if "seurat_cell_id" not in metadata:
@@ -1371,6 +1543,14 @@ def _top_clonotype_cell_count(pairs: pd.DataFrame) -> int:
     if pairs.empty:
         return 0
     return int(pairs.groupby("raw_clonotype_id").size().max())
+
+
+def _top_text_count(counts: pd.Series) -> tuple[str, int]:
+    if counts.empty:
+        return "", 0
+
+    top_count = int(counts.max())
+    return min(counts.loc[counts.eq(top_count)].index), top_count
 
 
 def _top_clonotype_cell_fraction(pairs: pd.DataFrame) -> float:

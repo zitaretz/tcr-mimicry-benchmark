@@ -13,6 +13,8 @@ from tcrmimicry.duzagac import (
     DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS,
     DUZAGAC_PAIRED_TCR_COLUMNS,
     DUZAGAC_SAMPLE_COLUMNS,
+    DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS,
+    DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_COLUMNS,
     DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
@@ -21,6 +23,8 @@ from tcrmimicry.duzagac import (
     build_duzagac_gex_sample_bridge,
     build_duzagac_gex_state_readiness,
     build_duzagac_single_cell_sample_manifest,
+    build_duzagac_tcr_clonotype_state_enrichment,
+    build_duzagac_tcr_clonotype_states,
     build_duzagac_tcr_state_enrichment,
     build_duzagac_tcr_state_join,
     ftp_to_https,
@@ -501,6 +505,61 @@ def test_build_duzagac_tcr_state_enrichment_compares_viral_to_other_recurrent() 
     assert tem["pseudocount_odds_ratio"] > 1
 
 
+def test_build_duzagac_tcr_clonotype_states_collapses_expanded_clones() -> None:
+    clonotypes = build_duzagac_tcr_clonotype_states(
+        tcr_states=pd.DataFrame(
+            [
+                _state_clone("GSM_TCR_1:BC1", "Tem", "clone1"),
+                _state_clone("GSM_TCR_1:BC2", "Tem", "clone1"),
+                _state_clone("GSM_TCR_1:BC3", "Tcm", "clone2"),
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_TCR_1:BC1", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC3", "clone2", "group-b"),
+                    "has_viral_neighbor": False,
+                },
+            ]
+        ),
+    )
+
+    assert list(clonotypes.columns) == list(DUZAGAC_TCR_CLONOTYPE_STATE_COLUMNS)
+    assert len(clonotypes) == 2
+    clone1 = clonotypes.loc[clonotypes["sample_clonotype_id"].eq("clone1")].iloc[0]
+    assert clone1["paired_cell_count"] == 2
+    assert clone1["viral_neighbor_match_cells"] == 1
+    assert clone1["has_viral_neighbor"]
+    assert clone1["dominant_cell_state"] == "Tem"
+    assert clone1["dominant_cell_state_count"] == 2
+
+
+def test_build_duzagac_tcr_clonotype_state_enrichment_uses_clonotypes() -> None:
+    enrichment = build_duzagac_tcr_clonotype_state_enrichment(
+        pd.DataFrame(
+            [
+                _clonotype_state("clone1", "Tem", True),
+                _clonotype_state("clone2", "Tem", True),
+                _clonotype_state("clone3", "Tcm", False),
+                _clonotype_state("clone4", "Tcm", False),
+            ]
+        )
+    )
+
+    assert list(enrichment.columns) == list(
+        DUZAGAC_TCR_CLONOTYPE_STATE_ENRICHMENT_COLUMNS
+    )
+    tem = enrichment.loc[enrichment["dominant_cell_state"].eq("Tem")].iloc[0]
+    assert tem["viral_neighbor_state_clonotypes"] == 2
+    assert tem["other_recurrent_state_clonotypes"] == 0
+    assert tem["viral_neighbor_state_fraction"] == 1.0
+    assert tem["pseudocount_odds_ratio"] > 1
+
+
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
     return {
         "series_accession": series_accession,
@@ -637,4 +696,45 @@ def _state(cell_id: str, cell_state: str) -> dict[str, object]:
         "cell_state": cell_state,
         "with_tcrseq": True,
         "state_joined": True,
+    }
+
+
+def _state_clone(
+    cell_id: str,
+    cell_state: str,
+    sample_clonotype_id: str,
+) -> dict[str, object]:
+    return {
+        **_state(cell_id, cell_state),
+        "sample_clonotype_id": sample_clonotype_id,
+        "raw_clonotype_id": sample_clonotype_id,
+    }
+
+
+def _clonotype_state(
+    sample_clonotype_id: str,
+    dominant_cell_state: str,
+    has_viral_neighbor: bool,
+) -> dict[str, object]:
+    return {
+        "sample_accession": "GSM_TCR_1",
+        "gex_sample_accession": "GSM_RNA_1",
+        "patient_id": "P1",
+        "ls_status": "Previvor",
+        "sort_type": "antigen_specific",
+        "epitope_id": "BMPR2",
+        "sample_clonotype_id": sample_clonotype_id,
+        "raw_clonotype_id": sample_clonotype_id,
+        "paired_cell_count": 1,
+        "state_joined_cell_count": 1,
+        "recurrent_match_cells": 1,
+        "viral_neighbor_match_cells": int(has_viral_neighbor),
+        "exact_viral_reuse_match_cells": 0,
+        "has_recurrent_match": True,
+        "has_viral_neighbor": has_viral_neighbor,
+        "has_exact_viral_cdr3b_reuse": False,
+        "cell_states": dominant_cell_state,
+        "dominant_cell_state": dominant_cell_state,
+        "dominant_cell_state_count": 1,
+        "dominant_cell_state_fraction": 1.0,
     }
