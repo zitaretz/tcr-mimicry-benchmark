@@ -1365,9 +1365,16 @@ def plot_duzagac_antigen_pan_t_enrichment(enrichment: pd.DataFrame) -> Figure:
         .sum(axis=1)
         .gt(0)
     ].copy()
+    if "clonotype_comparison_powered" in plot_df.columns:
+        plot_df = plot_df.loc[
+            plot_df["clonotype_comparison_powered"]
+            .map(str)
+            .str.lower()
+            .isin({"true", "1", "yes"})
+        ].copy()
     if plot_df.empty:
         raise ValueError(
-            "Cannot plot Duzagac antigen-vs-pan-T table with no viral-neighbor hits."
+            "Cannot plot Duzagac antigen-vs-pan-T table with no powered hits."
         )
 
     plot_df["row_label"] = (
