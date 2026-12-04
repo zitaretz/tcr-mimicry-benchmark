@@ -183,6 +183,37 @@ DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS = (
     "median_powered_log2_cell_odds_ratio",
 )
 
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS = (
+    "patient_id",
+    "ls_status",
+    "epitope_id",
+    "antigen_sample_accession",
+    "pan_t_sample_accession",
+    "beta_group_id",
+    "beta_group_hla",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+    "viral_neighbor_count",
+    "exact_viral_cdr3b_reuse_count",
+    "antigen_match_cells",
+    "pan_t_match_cells",
+    "antigen_match_clonotypes",
+    "pan_t_match_clonotypes",
+    "antigen_unique_alpha_beta_count",
+    "pan_t_unique_alpha_beta_count",
+    "antigen_dominant_alpha_beta_cells",
+    "antigen_dominant_alpha_beta_fraction",
+    "antigen_cell_fraction",
+    "pan_t_cell_fraction",
+    "viral_neighbor_cell_fraction_delta",
+    "viral_neighbor_cell_fraction_fold",
+    "viral_neighbor_cell_odds_ratio",
+    "log2_viral_neighbor_cell_odds_ratio",
+)
+
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "sample_accession",
     "gex_sample_accession",
@@ -892,6 +923,144 @@ def summarize_duzagac_antigen_pan_t_by_status(
         )
 
     return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS)
+
+
+def build_duzagac_antigen_beta_group_drivers(
+    enrichment: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse Duzagac antigen-vs-pan-T signal to viral-like beta drivers."""
+    if enrichment.empty or matches.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS)
+
+    comparisons = enrichment.reindex(columns=DUZAGAC_ANTIGEN_PAN_T_COLUMNS).fillna("")
+    matches = matches.reindex(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS).fillna("")
+
+    rows = []
+    for comparison in comparisons.to_dict("records"):
+        epitope_id = _text(comparison["epitope_id"])
+        antigen_total = _int(comparison["antigen_paired_cells"]) or 0
+        pan_t_total = _int(comparison["pan_t_paired_cells"]) or 0
+
+        antigen = _target_sample_matches(
+            matches,
+            sample_accessions=[_text(comparison["antigen_sample_accession"])],
+            epitope_id=epitope_id,
+        )
+        pan_t = _target_sample_matches(
+            matches,
+            sample_accessions=_split_accessions(comparison["pan_t_sample_accession"]),
+            epitope_id=epitope_id,
+        )
+        antigen = antigen.loc[antigen["has_viral_neighbor"].map(_bool)].copy()
+        pan_t = pan_t.loc[pan_t["has_viral_neighbor"].map(_bool)].copy()
+
+        beta_group_ids = sorted(
+            {
+                *antigen["beta_group_id"].map(_text),
+                *pan_t["beta_group_id"].map(_text),
+            }
+            - {""}
+        )
+        for beta_group_id in beta_group_ids:
+            antigen_group = antigen.loc[
+                antigen["beta_group_id"].map(_text).eq(beta_group_id)
+            ]
+            pan_t_group = pan_t.loc[
+                pan_t["beta_group_id"].map(_text).eq(beta_group_id)
+            ]
+            driver = antigen_group if not antigen_group.empty else pan_t_group
+            driver_row = driver.iloc[0]
+
+            antigen_cells = _nunique_text(antigen_group, "cell_id")
+            pan_t_cells = _nunique_text(pan_t_group, "cell_id")
+            odds_ratio = _pseudocount_odds_ratio(
+                antigen_cells,
+                antigen_total,
+                pan_t_cells,
+                pan_t_total,
+            )
+            dominant_alpha_beta_cells = _dominant_alpha_beta_cells(antigen_group)
+
+            rows.append(
+                {
+                    "patient_id": _text(comparison["patient_id"]),
+                    "ls_status": _text(comparison["ls_status"]),
+                    "epitope_id": epitope_id,
+                    "antigen_sample_accession": _text(
+                        comparison["antigen_sample_accession"],
+                    ),
+                    "pan_t_sample_accession": _text(
+                        comparison["pan_t_sample_accession"],
+                    ),
+                    "beta_group_id": beta_group_id,
+                    "beta_group_hla": _text(driver_row["beta_group_hla"]),
+                    "cdr3b": _text(driver_row["cdr3b"]),
+                    "trbv": _text(driver_row["trbv"]),
+                    "trbj": _text(driver_row["trbj"]),
+                    "best_viral_antigen_species": _text(
+                        driver_row["best_viral_antigen_species"],
+                    ),
+                    "best_viral_epitope": _text(driver_row["best_viral_epitope"]),
+                    "viral_neighbor_count": _int(
+                        driver_row["viral_neighbor_count"],
+                    )
+                    or 0,
+                    "exact_viral_cdr3b_reuse_count": _int(
+                        driver_row["exact_viral_cdr3b_reuse_count"],
+                    )
+                    or 0,
+                    "antigen_match_cells": antigen_cells,
+                    "pan_t_match_cells": pan_t_cells,
+                    "antigen_match_clonotypes": _nunique_text(
+                        antigen_group,
+                        "sample_clonotype_id",
+                    ),
+                    "pan_t_match_clonotypes": _nunique_text(
+                        pan_t_group,
+                        "sample_clonotype_id",
+                    ),
+                    "antigen_unique_alpha_beta_count": _nunique_alpha_beta(
+                        antigen_group,
+                    ),
+                    "pan_t_unique_alpha_beta_count": _nunique_alpha_beta(pan_t_group),
+                    "antigen_dominant_alpha_beta_cells": dominant_alpha_beta_cells,
+                    "antigen_dominant_alpha_beta_fraction": _fraction(
+                        dominant_alpha_beta_cells,
+                        antigen_cells,
+                    ),
+                    "antigen_cell_fraction": _fraction(
+                        antigen_cells,
+                        antigen_total,
+                    ),
+                    "pan_t_cell_fraction": _fraction(pan_t_cells, pan_t_total),
+                    "viral_neighbor_cell_fraction_delta": _fraction(
+                        antigen_cells,
+                        antigen_total,
+                    )
+                    - _fraction(pan_t_cells, pan_t_total),
+                    "viral_neighbor_cell_fraction_fold": _pseudocount_fraction_fold(
+                        antigen_cells,
+                        antigen_total,
+                        pan_t_cells,
+                        pan_t_total,
+                    ),
+                    "viral_neighbor_cell_odds_ratio": odds_ratio,
+                    "log2_viral_neighbor_cell_odds_ratio": math.log2(odds_ratio),
+                }
+            )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS).sort_values(
+        [
+            "patient_id",
+            "epitope_id",
+            "antigen_match_cells",
+            "pan_t_match_cells",
+            "beta_group_id",
+        ],
+        ascending=[True, True, False, True, True],
+        ignore_index=True,
+    )
 
 
 def build_duzagac_gex_state_readiness(
@@ -1611,6 +1780,34 @@ def _nunique_text(table: pd.DataFrame, column: str) -> int:
         return 0
 
     return int(table[column].map(_text).loc[lambda values: values.ne("")].nunique())
+
+
+def _nunique_alpha_beta(table: pd.DataFrame) -> int:
+    if table.empty:
+        return 0
+
+    columns = ["cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj"]
+    return int(table.loc[:, columns].map(_text).drop_duplicates().shape[0])
+
+
+def _dominant_alpha_beta_cells(table: pd.DataFrame) -> int:
+    if table.empty:
+        return 0
+
+    columns = ["cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj"]
+    counts = (
+        table.drop_duplicates(["cell_id", *columns])
+        .groupby(columns, dropna=False)["cell_id"]
+        .nunique()
+    )
+    if counts.empty:
+        return 0
+
+    return int(counts.max())
+
+
+def _split_accessions(value: object) -> list[str]:
+    return [_text(accession) for accession in _text(value).split(",") if _text(accession)]
 
 
 def _pseudocount_fraction_fold(
