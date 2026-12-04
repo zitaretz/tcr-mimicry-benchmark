@@ -14,12 +14,14 @@ from tcrmimicry.duzagac import (
     DUZAGAC_PAIRED_TCR_COLUMNS,
     DUZAGAC_SAMPLE_COLUMNS,
     DUZAGAC_TCR_STATE_COLUMNS,
+    DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS,
     DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
     build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
     build_duzagac_gex_sample_bridge,
     build_duzagac_gex_state_readiness,
     build_duzagac_single_cell_sample_manifest,
+    build_duzagac_tcr_state_enrichment,
     build_duzagac_tcr_state_join,
     ftp_to_https,
     normalize_10x_vdj_contigs,
@@ -457,6 +459,46 @@ def test_summarize_duzagac_tcr_states_counts_viral_neighbors_by_state() -> None:
     assert tcm["recurrent_match_cells"] == 1
     assert tcm["viral_neighbor_match_cells"] == 1
     assert tcm["state_cell_fraction"] == 0.5
+
+
+def test_build_duzagac_tcr_state_enrichment_compares_viral_to_other_recurrent() -> None:
+    enrichment = build_duzagac_tcr_state_enrichment(
+        tcr_states=pd.DataFrame(
+            [
+                _state("GSM_TCR_1:BC1", "Tem"),
+                _state("GSM_TCR_1:BC2", "Tem"),
+                _state("GSM_TCR_1:BC3", "Tcm"),
+                _state("GSM_TCR_1:BC4", "Tcm"),
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_TCR_1:BC1", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC2", "clone2", "group-b"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC3", "clone3", "group-c"),
+                    "has_viral_neighbor": False,
+                },
+                {
+                    **_match("GSM_TCR_1:BC4", "clone4", "group-d"),
+                    "has_viral_neighbor": False,
+                },
+            ]
+        ),
+    )
+
+    assert list(enrichment.columns) == list(DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS)
+    tem = enrichment.loc[enrichment["cell_state"].eq("Tem")].iloc[0]
+    assert tem["viral_neighbor_state_cells"] == 2
+    assert tem["other_recurrent_state_cells"] == 0
+    assert tem["viral_neighbor_state_fraction"] == 1.0
+    assert tem["pseudocount_odds_ratio"] > 1
 
 
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
