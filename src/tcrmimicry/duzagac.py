@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pandas as pd
+from scipy.stats import fisher_exact
 
 from tcrmimicry.ls_supplements import normalize_epitope_id
 from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
@@ -210,6 +211,22 @@ DUZAGAC_TCR_STATE_SUMMARY_COLUMNS = (
     "exact_viral_reuse_match_cells",
     "state_cell_fraction",
     "state_viral_neighbor_cell_fraction",
+)
+
+DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS = (
+    "cell_state",
+    "viral_neighbor_cells",
+    "other_recurrent_cells",
+    "viral_neighbor_state_cells",
+    "other_recurrent_state_cells",
+    "viral_neighbor_nonstate_cells",
+    "other_recurrent_nonstate_cells",
+    "viral_neighbor_state_fraction",
+    "other_recurrent_state_fraction",
+    "pseudocount_odds_ratio",
+    "log2_pseudocount_odds_ratio",
+    "fisher_exact_odds_ratio",
+    "fisher_exact_p_value",
 )
 
 DUZAGAC_BETA_GROUP_COLUMNS = (
@@ -929,6 +946,73 @@ def summarize_duzagac_tcr_states(
         )
 
     return pd.DataFrame(rows, columns=DUZAGAC_TCR_STATE_SUMMARY_COLUMNS)
+
+
+def build_duzagac_tcr_state_enrichment(
+    tcr_states: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Test whether viral-like recurrent-beta cells skew toward each state."""
+    if tcr_states.empty or matches.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS)
+
+    states = tcr_states.reindex(columns=DUZAGAC_TCR_STATE_COLUMNS).fillna("").copy()
+    flags = _duzagac_match_flags_by_cell(matches)
+    states = states.merge(flags, on="cell_id", how="inner")
+    states = states.loc[
+        states["state_joined"].map(_bool)
+        & states["has_recurrent_match"].map(_bool)
+    ].copy()
+    if states.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS)
+
+    states["cell_state"] = states["cell_state"].map(_text)
+    states["has_viral_neighbor"] = states["has_viral_neighbor"].map(_bool)
+    total_viral = int(states["has_viral_neighbor"].sum())
+    total_other = int((~states["has_viral_neighbor"]).sum())
+
+    rows = []
+    for cell_state in sorted(states["cell_state"].loc[lambda values: values.ne("")].unique()):
+        is_state = states["cell_state"].eq(cell_state)
+        is_viral = states["has_viral_neighbor"]
+        viral_state = int((is_state & is_viral).sum())
+        other_state = int((is_state & ~is_viral).sum())
+        odds_ratio = _pseudocount_odds_ratio(
+            viral_state,
+            total_viral,
+            other_state,
+            total_other,
+        )
+        fisher = fisher_exact(
+            [
+                [viral_state, total_viral - viral_state],
+                [other_state, total_other - other_state],
+            ],
+            alternative="two-sided",
+        )
+        rows.append(
+            {
+                "cell_state": cell_state,
+                "viral_neighbor_cells": total_viral,
+                "other_recurrent_cells": total_other,
+                "viral_neighbor_state_cells": viral_state,
+                "other_recurrent_state_cells": other_state,
+                "viral_neighbor_nonstate_cells": total_viral - viral_state,
+                "other_recurrent_nonstate_cells": total_other - other_state,
+                "viral_neighbor_state_fraction": _fraction(viral_state, total_viral),
+                "other_recurrent_state_fraction": _fraction(other_state, total_other),
+                "pseudocount_odds_ratio": odds_ratio,
+                "log2_pseudocount_odds_ratio": math.log2(odds_ratio),
+                "fisher_exact_odds_ratio": float(fisher.statistic),
+                "fisher_exact_p_value": float(fisher.pvalue),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_TCR_STATE_ENRICHMENT_COLUMNS).sort_values(
+        "pseudocount_odds_ratio",
+        ascending=False,
+        ignore_index=True,
+    )
 
 
 def _normalize_gex_cell_metadata(gex_cell_metadata: pd.DataFrame) -> pd.DataFrame:
