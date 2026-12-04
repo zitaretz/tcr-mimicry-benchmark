@@ -18,6 +18,7 @@ from tcrmimicry.figures import (
     DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
+    DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
     DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
@@ -44,6 +45,7 @@ from tcrmimicry.figures import (
     plot_deng_specificity_profile_clusters,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
+    plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -74,6 +76,7 @@ from tcrmimicry.figures import (
     save_deng_specificity_profile_cluster_figure,
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
+    save_duzagac_antigen_pan_t_figure,
     save_duzagac_state_enrichment_figure,
     save_literature_case_figures,
     save_model_input_figures,
@@ -337,6 +340,19 @@ def test_plot_duzagac_state_enrichment_writes_png(tmp_path: Path) -> None:
     out = save_duzagac_state_enrichment_figure(
         figure,
         tmp_path / DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_duzagac_antigen_pan_t_enrichment_writes_png(tmp_path: Path) -> None:
+    figure = plot_duzagac_antigen_pan_t_enrichment(_duzagac_antigen_pan_t())
+
+    out = save_duzagac_antigen_pan_t_figure(
+        figure,
+        tmp_path / DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1387,5 +1403,21 @@ def _duzagac_clonotype_state_enrichment() -> pd.DataFrame:
             "viral_neighbor_state_clonotypes": [31, 248, 383],
             "other_recurrent_state_clonotypes": [7, 169, 262],
             "log2_pseudocount_odds_ratio": [1.4, -0.18, -0.22],
+        }
+    )
+
+
+def _duzagac_antigen_pan_t() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["P1", "S2", "S10"],
+            "ls_status": ["Previvor", "Survivor", "Survivor"],
+            "epitope_id": ["BMPR2", "RNF43-3", "TGFBR2-4"],
+            "antigen_viral_neighbor_cells": [153, 279, 639],
+            "pan_t_viral_neighbor_cells": [32, 278, 371],
+            "antigen_viral_neighbor_clonotypes": [10, 184, 141],
+            "pan_t_viral_neighbor_clonotypes": [3, 138, 50],
+            "log2_viral_neighbor_cell_odds_ratio": [-0.45, 5.84, 0.4],
+            "log2_viral_neighbor_clonotype_odds_ratio": [6.77, 6.08, 1.38],
         }
     )

@@ -139,20 +139,30 @@ DUZAGAC_ANTIGEN_PAN_T_COLUMNS = (
     "pan_t_sample_accession",
     "antigen_paired_cells",
     "pan_t_paired_cells",
+    "antigen_paired_clonotypes",
+    "pan_t_paired_clonotypes",
     "antigen_viral_neighbor_cells",
     "pan_t_viral_neighbor_cells",
     "antigen_exact_viral_reuse_cells",
     "pan_t_exact_viral_reuse_cells",
     "antigen_viral_neighbor_clonotypes",
     "pan_t_viral_neighbor_clonotypes",
+    "antigen_exact_viral_reuse_clonotypes",
+    "pan_t_exact_viral_reuse_clonotypes",
     "antigen_viral_neighbor_beta_groups",
     "pan_t_viral_neighbor_beta_groups",
     "antigen_viral_neighbor_cell_fraction",
     "pan_t_viral_neighbor_cell_fraction",
+    "antigen_viral_neighbor_clonotype_fraction",
+    "pan_t_viral_neighbor_clonotype_fraction",
     "viral_neighbor_cell_fraction_delta",
+    "viral_neighbor_clonotype_fraction_delta",
     "viral_neighbor_cell_fraction_fold",
+    "viral_neighbor_clonotype_fraction_fold",
     "viral_neighbor_cell_odds_ratio",
     "log2_viral_neighbor_cell_odds_ratio",
+    "viral_neighbor_clonotype_odds_ratio",
+    "log2_viral_neighbor_clonotype_odds_ratio",
 )
 
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
@@ -655,6 +665,10 @@ def build_duzagac_antigen_pan_t_enrichment(
 
         antigen_total = _int(sample.get("paired_cell_count")) or 0
         pan_t_total = sum(_int(value) or 0 for value in pan_t["paired_cell_count"])
+        antigen_clonotype_total = _int(sample.get("paired_clonotype_count")) or 0
+        pan_t_clonotype_total = sum(
+            _int(value) or 0 for value in pan_t["paired_clonotype_count"]
+        )
 
         antigen = _target_sample_matches(
             matches,
@@ -673,13 +687,35 @@ def build_duzagac_antigen_pan_t_enrichment(
 
         antigen_viral_cells = _nunique_text(antigen_viral, "cell_id")
         pan_viral_cells = _nunique_text(pan_viral, "cell_id")
+        antigen_viral_clonotypes = _nunique_text(
+            antigen_viral,
+            "sample_clonotype_id",
+        )
+        pan_viral_clonotypes = _nunique_text(
+            pan_viral,
+            "sample_clonotype_id",
+        )
         antigen_fraction = _fraction(antigen_viral_cells, antigen_total)
         pan_fraction = _fraction(pan_viral_cells, pan_t_total)
+        antigen_clonotype_fraction = _fraction(
+            antigen_viral_clonotypes,
+            antigen_clonotype_total,
+        )
+        pan_t_clonotype_fraction = _fraction(
+            pan_viral_clonotypes,
+            pan_t_clonotype_total,
+        )
         odds_ratio = _pseudocount_odds_ratio(
             antigen_viral_cells,
             antigen_total,
             pan_viral_cells,
             pan_t_total,
+        )
+        clonotype_odds_ratio = _pseudocount_odds_ratio(
+            antigen_viral_clonotypes,
+            antigen_clonotype_total,
+            pan_viral_clonotypes,
+            pan_t_clonotype_total,
         )
 
         rows.append(
@@ -693,6 +729,8 @@ def build_duzagac_antigen_pan_t_enrichment(
                 ),
                 "antigen_paired_cells": antigen_total,
                 "pan_t_paired_cells": pan_t_total,
+                "antigen_paired_clonotypes": antigen_clonotype_total,
+                "pan_t_paired_clonotypes": pan_t_clonotype_total,
                 "antigen_viral_neighbor_cells": antigen_viral_cells,
                 "pan_t_viral_neighbor_cells": pan_viral_cells,
                 "antigen_exact_viral_reuse_cells": _nunique_text(
@@ -700,12 +738,14 @@ def build_duzagac_antigen_pan_t_enrichment(
                     "cell_id",
                 ),
                 "pan_t_exact_viral_reuse_cells": _nunique_text(pan_exact, "cell_id"),
-                "antigen_viral_neighbor_clonotypes": _nunique_text(
-                    antigen_viral,
+                "antigen_viral_neighbor_clonotypes": antigen_viral_clonotypes,
+                "pan_t_viral_neighbor_clonotypes": pan_viral_clonotypes,
+                "antigen_exact_viral_reuse_clonotypes": _nunique_text(
+                    antigen_exact,
                     "sample_clonotype_id",
                 ),
-                "pan_t_viral_neighbor_clonotypes": _nunique_text(
-                    pan_viral,
+                "pan_t_exact_viral_reuse_clonotypes": _nunique_text(
+                    pan_exact,
                     "sample_clonotype_id",
                 ),
                 "antigen_viral_neighbor_beta_groups": _nunique_text(
@@ -718,15 +758,30 @@ def build_duzagac_antigen_pan_t_enrichment(
                 ),
                 "antigen_viral_neighbor_cell_fraction": antigen_fraction,
                 "pan_t_viral_neighbor_cell_fraction": pan_fraction,
+                "antigen_viral_neighbor_clonotype_fraction": antigen_clonotype_fraction,
+                "pan_t_viral_neighbor_clonotype_fraction": pan_t_clonotype_fraction,
                 "viral_neighbor_cell_fraction_delta": antigen_fraction - pan_fraction,
+                "viral_neighbor_clonotype_fraction_delta": (
+                    antigen_clonotype_fraction - pan_t_clonotype_fraction
+                ),
                 "viral_neighbor_cell_fraction_fold": _pseudocount_fraction_fold(
                     antigen_viral_cells,
                     antigen_total,
                     pan_viral_cells,
                     pan_t_total,
                 ),
+                "viral_neighbor_clonotype_fraction_fold": _pseudocount_fraction_fold(
+                    antigen_viral_clonotypes,
+                    antigen_clonotype_total,
+                    pan_viral_clonotypes,
+                    pan_t_clonotype_total,
+                ),
                 "viral_neighbor_cell_odds_ratio": odds_ratio,
                 "log2_viral_neighbor_cell_odds_ratio": math.log2(odds_ratio),
+                "viral_neighbor_clonotype_odds_ratio": clonotype_odds_ratio,
+                "log2_viral_neighbor_clonotype_odds_ratio": math.log2(
+                    clonotype_odds_ratio
+                ),
             }
         )
 
