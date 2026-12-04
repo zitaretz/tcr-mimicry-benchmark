@@ -7,6 +7,7 @@ import pytest
 
 from tcrmimicry.duzagac import (
     DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
+    DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
     DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS,
     DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS,
@@ -30,6 +31,7 @@ from tcrmimicry.duzagac import (
     ftp_to_https,
     normalize_10x_vdj_contigs,
     resolve_duzagac_seurat_download,
+    summarize_duzagac_antigen_pan_t_by_status,
     summarize_duzagac_beta_group_matches_by_sample,
     summarize_duzagac_beta_group_matches_by_status,
     summarize_duzagac_paired_tcrs,
@@ -314,6 +316,60 @@ def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_match
     )
     assert enrichment.loc[0, "viral_neighbor_cell_fraction_fold"] > 1
     assert enrichment.loc[0, "viral_neighbor_clonotype_fraction_fold"] > 1
+
+
+def test_summarize_duzagac_antigen_pan_t_by_status_uses_powered_hits() -> None:
+    summary = summarize_duzagac_antigen_pan_t_by_status(
+        pd.DataFrame(
+            [
+                _antigen_pan_t_status_row(
+                    "P1",
+                    "Previvor",
+                    powered=True,
+                    hit_count=1,
+                    clonotype_log2=2.0,
+                    cell_log2=-1.0,
+                ),
+                _antigen_pan_t_status_row(
+                    "P2",
+                    "Previvor",
+                    powered=True,
+                    hit_count=1,
+                    clonotype_log2=4.0,
+                    cell_log2=1.0,
+                ),
+                _antigen_pan_t_status_row(
+                    "P3",
+                    "Previvor",
+                    powered=False,
+                    hit_count=1,
+                    clonotype_log2=10.0,
+                    cell_log2=10.0,
+                ),
+                _antigen_pan_t_status_row(
+                    "S1",
+                    "Survivor",
+                    powered=True,
+                    hit_count=0,
+                    clonotype_log2=0.0,
+                    cell_log2=0.0,
+                ),
+            ]
+        )
+    )
+
+    assert list(summary.columns) == list(DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS)
+    previvor = summary.loc[summary["ls_status"].eq("Previvor")].iloc[0]
+    assert previvor["patient_count"] == 3
+    assert previvor["powered_comparison_count"] == 2
+    assert previvor["powered_hit_comparison_count"] == 2
+    assert previvor["positive_powered_clonotype_comparisons"] == 2
+    assert previvor["positive_powered_cell_comparisons"] == 1
+    assert previvor["median_powered_log2_clonotype_odds_ratio"] == 3.0
+
+    survivor = summary.loc[summary["ls_status"].eq("Survivor")].iloc[0]
+    assert survivor["powered_hit_comparison_count"] == 0
+    assert survivor["median_powered_log2_clonotype_odds_ratio"] == 0.0
 
 
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(
@@ -688,6 +744,27 @@ def _sample_score(
         "epitope_id": epitope_id,
         "paired_cell_count": paired_cell_count,
         "paired_clonotype_count": paired_clonotype_count or paired_cell_count,
+    }
+
+
+def _antigen_pan_t_status_row(
+    patient_id: str,
+    ls_status: str,
+    powered: bool,
+    hit_count: int,
+    clonotype_log2: float,
+    cell_log2: float,
+) -> dict[str, object]:
+    return {
+        "patient_id": patient_id,
+        "ls_status": ls_status,
+        "clonotype_comparison_powered": powered,
+        "antigen_viral_neighbor_cells": hit_count,
+        "pan_t_viral_neighbor_cells": 0,
+        "antigen_viral_neighbor_clonotypes": hit_count,
+        "pan_t_viral_neighbor_clonotypes": 0,
+        "log2_viral_neighbor_clonotype_odds_ratio": clonotype_log2,
+        "log2_viral_neighbor_cell_odds_ratio": cell_log2,
     }
 
 

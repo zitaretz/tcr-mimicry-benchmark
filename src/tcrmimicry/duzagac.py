@@ -170,6 +170,19 @@ DUZAGAC_ANTIGEN_PAN_T_COLUMNS = (
     "log2_viral_neighbor_clonotype_odds_ratio",
 )
 
+DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS = (
+    "ls_status",
+    "patient_count",
+    "powered_patient_count",
+    "comparison_count",
+    "powered_comparison_count",
+    "powered_hit_comparison_count",
+    "positive_powered_clonotype_comparisons",
+    "positive_powered_cell_comparisons",
+    "median_powered_log2_clonotype_odds_ratio",
+    "median_powered_log2_cell_odds_ratio",
+)
+
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "sample_accession",
     "gex_sample_accession",
@@ -798,6 +811,87 @@ def build_duzagac_antigen_pan_t_enrichment(
         )
 
     return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_PAN_T_COLUMNS)
+
+
+def summarize_duzagac_antigen_pan_t_by_status(
+    enrichment: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize powered Duzagac antigen-vs-pan-T comparisons by LS status."""
+    if enrichment.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS)
+
+    table = enrichment.copy()
+    for column in (
+        "clonotype_comparison_powered",
+        "log2_viral_neighbor_clonotype_odds_ratio",
+        "log2_viral_neighbor_cell_odds_ratio",
+        "antigen_viral_neighbor_cells",
+        "pan_t_viral_neighbor_cells",
+        "antigen_viral_neighbor_clonotypes",
+        "pan_t_viral_neighbor_clonotypes",
+    ):
+        if column not in table:
+            table[column] = False if column.endswith("_powered") else 0
+
+    table["ls_status"] = table["ls_status"].map(_text).replace("", "unknown")
+    table["patient_id"] = table["patient_id"].map(_text)
+    for column in (
+        "log2_viral_neighbor_clonotype_odds_ratio",
+        "log2_viral_neighbor_cell_odds_ratio",
+        "antigen_viral_neighbor_cells",
+        "pan_t_viral_neighbor_cells",
+        "antigen_viral_neighbor_clonotypes",
+        "pan_t_viral_neighbor_clonotypes",
+    ):
+        table[column] = pd.to_numeric(table[column], errors="coerce").fillna(0.0)
+    table["clonotype_comparison_powered"] = table[
+        "clonotype_comparison_powered"
+    ].map(_bool)
+
+    rows = []
+    for ls_status, group in table.groupby("ls_status", sort=True, dropna=False):
+        powered = group.loc[group["clonotype_comparison_powered"]].copy()
+        powered_hits = powered.loc[
+            powered[
+                [
+                    "antigen_viral_neighbor_cells",
+                    "pan_t_viral_neighbor_cells",
+                    "antigen_viral_neighbor_clonotypes",
+                    "pan_t_viral_neighbor_clonotypes",
+                ]
+            ]
+            .sum(axis=1)
+            .gt(0)
+        ]
+
+        rows.append(
+            {
+                "ls_status": ls_status,
+                "patient_count": group["patient_id"]
+                .loc[lambda values: values.ne("")]
+                .nunique(),
+                "powered_patient_count": powered["patient_id"]
+                .loc[lambda values: values.ne("")]
+                .nunique(),
+                "comparison_count": len(group),
+                "powered_comparison_count": len(powered),
+                "powered_hit_comparison_count": len(powered_hits),
+                "positive_powered_clonotype_comparisons": int(
+                    powered_hits["log2_viral_neighbor_clonotype_odds_ratio"].gt(0).sum()
+                ),
+                "positive_powered_cell_comparisons": int(
+                    powered_hits["log2_viral_neighbor_cell_odds_ratio"].gt(0).sum()
+                ),
+                "median_powered_log2_clonotype_odds_ratio": _median_numeric(
+                    powered_hits["log2_viral_neighbor_clonotype_odds_ratio"]
+                ),
+                "median_powered_log2_cell_odds_ratio": _median_numeric(
+                    powered_hits["log2_viral_neighbor_cell_odds_ratio"]
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS)
 
 
 def build_duzagac_gex_state_readiness(
@@ -1631,6 +1725,14 @@ def _fraction(numerator: int, denominator: int) -> float:
         return 0.0
 
     return numerator / denominator
+
+
+def _median_numeric(values: pd.Series) -> float:
+    numeric = pd.to_numeric(values, errors="coerce").dropna()
+    if numeric.empty:
+        return 0.0
+
+    return float(numeric.median())
 
 
 def _clean_cdr3(value: object) -> str:
