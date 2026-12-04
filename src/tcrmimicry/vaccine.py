@@ -28,6 +28,15 @@ PDAC_PATIENT_ACCESS_COLUMNS = (
     "public_tcr_timepoints",
 )
 
+RCC_VACCINE_TCR_COLUMNS = (
+    "study_id",
+    "patient_id",
+    "trbv",
+    "trbj",
+    "cdr3b",
+    "phenotype",
+)
+
 _PDAC_TITLE = re.compile(r"^CTMS(?P<patient>\d+)_(?P<timepoint>.+?)[-_](?P<assay>TCR|GEX)$")
 _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "presurgery": 0,
@@ -107,6 +116,39 @@ def build_pdac_geo_patient_access(sample_access: pd.DataFrame) -> pd.DataFrame:
         )
 
     return pd.DataFrame(rows, columns=PDAC_PATIENT_ACCESS_COLUMNS)
+
+
+def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
+    """Normalize Braun RCC vaccine-expanded DTH TRB clonotypes."""
+    if clonotypes.empty:
+        return pd.DataFrame(columns=RCC_VACCINE_TCR_COLUMNS)
+
+    raw = clonotypes.copy()
+    for column in ("ClonotypeID", "Patient ID", "Phenotype"):
+        if column not in raw:
+            raw[column] = ""
+
+    split = raw["ClonotypeID"].fillna("").astype(str).str.split(",", n=2, expand=True)
+    for index in range(3):
+        if index not in split:
+            split[index] = ""
+
+    normalized = pd.DataFrame(
+        {
+            "study_id": "rcc_pcv_braun_2025",
+            "patient_id": raw["Patient ID"].fillna("").astype(str).str.strip(),
+            "trbv": split[0].fillna("").astype(str).str.strip(),
+            "trbj": split[1].fillna("").astype(str).str.strip(),
+            "cdr3b": split[2].fillna("").astype(str).str.strip().str.upper(),
+            "phenotype": raw["Phenotype"].fillna("").astype(str).str.strip(),
+        }
+    )
+    return (
+        normalized.loc[normalized["cdr3b"].ne(""), RCC_VACCINE_TCR_COLUMNS]
+        .drop_duplicates()
+        .sort_values(["patient_id", "phenotype", "cdr3b", "trbv", "trbj"], kind="stable")
+        .reset_index(drop=True)
+    )
 
 
 def _pdac_timepoint_phase(timepoint: str) -> str:

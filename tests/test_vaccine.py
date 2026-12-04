@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tcrmimicry.vaccine import build_pdac_geo_patient_access, build_pdac_geo_sample_access
+from tcrmimicry.vaccine import (
+    build_pdac_geo_patient_access,
+    build_pdac_geo_sample_access,
+    build_rcc_vaccine_expanded_tcrs,
+)
 
 
 def test_build_pdac_geo_sample_access_parses_public_timepoints() -> None:
@@ -93,3 +97,30 @@ def test_build_pdac_geo_patient_access_counts_pre_and_post_tcr() -> None:
     assert patient_access.loc[0, "has_post_vaccine_tcr"]
     assert patient_access.loc[0, "public_tcr_timepoints"] == "presurgery;pcv1"
     assert patient_access.loc[1, "public_tcr_timepoints"] == "mFOL1"
+
+
+def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
+    expanded = build_rcc_vaccine_expanded_tcrs(
+        pd.DataFrame(
+            [
+                {
+                    "ClonotypeID": "TRBV27,TRBJ2-5,CASSSAGARETQYF",
+                    "Patient ID": "RCC101",
+                    "Phenotype": "Unresolved",
+                },
+                {
+                    "ClonotypeID": "TRBV28,TRBJ2-7,casiPIGTGKTYEQYF",
+                    "Patient ID": "RCC102",
+                    "Phenotype": "CD8",
+                },
+            ]
+        )
+    )
+
+    assert expanded["study_id"].unique().tolist() == ["rcc_pcv_braun_2025"]
+    assert expanded.loc[0, "patient_id"] == "RCC101"
+    assert expanded.loc[0, "trbv"] == "TRBV27"
+    assert expanded.loc[0, "trbj"] == "TRBJ2-5"
+    assert expanded.loc[0, "cdr3b"] == "CASSSAGARETQYF"
+    assert expanded.loc[0, "phenotype"] == "Unresolved"
+    assert expanded.loc[1, "cdr3b"] == "CASIPIGTGKTYEQYF"
