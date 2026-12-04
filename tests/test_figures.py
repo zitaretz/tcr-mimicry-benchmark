@@ -21,6 +21,7 @@ from tcrmimicry.figures import (
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT,
+    DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
     DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
@@ -51,6 +52,7 @@ from tcrmimicry.figures import (
     plot_duzagac_antigen_beta_group_driver_state_enrichment,
     plot_duzagac_antigen_beta_group_driver_states,
     plot_duzagac_antigen_beta_group_drivers,
+    plot_duzagac_antigen_beta_group_well_modes,
     plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
     plot_recurrent_viral_epitope_sensitivity,
@@ -85,6 +87,7 @@ from tcrmimicry.figures import (
     save_duzagac_antigen_beta_group_driver_figure,
     save_duzagac_antigen_beta_group_driver_state_enrichment_figure,
     save_duzagac_antigen_beta_group_driver_state_figure,
+    save_duzagac_antigen_beta_group_well_mode_figure,
     save_duzagac_antigen_pan_t_figure,
     save_duzagac_state_enrichment_figure,
     save_literature_case_figures,
@@ -414,6 +417,23 @@ def test_plot_duzagac_antigen_beta_group_driver_state_enrichment_writes_png(
     out = save_duzagac_antigen_beta_group_driver_state_enrichment_figure(
         figure,
         tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_duzagac_antigen_beta_group_well_modes_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_duzagac_antigen_beta_group_well_modes(
+        _duzagac_antigen_beta_group_well_modes()
+    )
+
+    out = save_duzagac_antigen_beta_group_well_mode_figure(
+        figure,
+        tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1535,5 +1555,23 @@ def _duzagac_antigen_beta_group_driver_state_enrichment() -> pd.DataFrame:
             "background_dominant_state_cells": [290, 78, 127, 66],
             "driver_dominant_state_fraction": [0.50, 0.44, 0.45, 0.49],
             "background_dominant_state_fraction": [0.14, 0.16, 0.18, 0.09],
+        }
+    )
+
+
+def _duzagac_antigen_beta_group_well_modes() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["P7", "S10", "P1", "P5"],
+            "epitope_id": ["BMPR2", "RNF43-2", "BMPR2", "RNF43-3"],
+            "signal_mode": [
+                "clone_dominated",
+                "clone_dominated",
+                "distributed",
+                "distributed",
+            ],
+            "viral_like_antigen_cells": [2890, 216, 153, 1387],
+            "dominant_beta_group_cell_fraction": [0.998, 0.995, 0.484, 0.050],
+            "beta_group_effective_count": [1.01, 1.03, 4.13, 180.33],
         }
     )

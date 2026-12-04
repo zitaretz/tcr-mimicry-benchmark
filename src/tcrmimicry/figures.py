@@ -89,6 +89,9 @@ DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT = (
 DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_FIGURE_OUTPUT = (
     "duzagac_antigen_beta_group_driver_state_enrichment.png"
 )
+DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT = (
+    "duzagac_antigen_beta_group_well_modes.png"
+)
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
@@ -1830,6 +1833,91 @@ def plot_duzagac_antigen_beta_group_driver_state_enrichment(
     axis.set_axisbelow(True)
 
     for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_antigen_beta_group_well_modes(well_modes: pd.DataFrame) -> Figure:
+    """Plot antigen wells by beta-driver concentration and breadth."""
+    if well_modes.empty:
+        raise ValueError("Cannot plot an empty Duzagac well-mode table.")
+
+    plot_df = well_modes.copy()
+    for column in (
+        "viral_like_antigen_cells",
+        "dominant_beta_group_cell_fraction",
+        "beta_group_effective_count",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+    plot_df = plot_df.loc[
+        plot_df["viral_like_antigen_cells"].gt(0)
+        & plot_df["beta_group_effective_count"].gt(0)
+    ].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Duzagac well modes with no antigen cells.")
+
+    plot_df["row_label"] = (
+        plot_df["patient_id"].map(str) + " " + plot_df["epitope_id"].map(str)
+    )
+    colors = {
+        "clone_dominated": "#e6550d",
+        "distributed": "#238b45",
+        "oligoclonal": "#2c7fb8",
+    }
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(7.8, 5.2), layout="constrained")
+    max_cells = max(1.0, float(plot_df["viral_like_antigen_cells"].max()))
+    for mode, group in plot_df.groupby("signal_mode", sort=True):
+        axis.scatter(
+            group["beta_group_effective_count"],
+            group["dominant_beta_group_cell_fraction"],
+            s=70 + 360 * group["viral_like_antigen_cells"] / max_cells,
+            color=colors.get(str(mode), "#969696"),
+            edgecolor="white",
+            linewidth=0.8,
+            alpha=0.92,
+            label=str(mode).replace("_", " "),
+        )
+
+    for row in plot_df.itertuples():
+        axis.text(
+            float(row.beta_group_effective_count) * 1.1,
+            float(row.dominant_beta_group_cell_fraction)
+            + _well_mode_label_offset(
+                plot_df,
+                float(row.beta_group_effective_count),
+                float(row.dominant_beta_group_cell_fraction),
+            ),
+            str(row.row_label),
+            va="center",
+            ha="left",
+            fontsize=8,
+        )
+
+    axis.set_xscale("log")
+    axis.set_xlim(0.75, max(220, float(plot_df["beta_group_effective_count"].max()) * 1.8))
+    axis.set_ylim(0, 1.08)
+    axis.set_xlabel("Effective viral-like beta groups")
+    axis.set_ylabel("Fraction from top beta group")
+    axis.set_title(
+        "Duzagac antigen wells split into giant-clone and distributed modes",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(
+        loc="lower left",
+        frameon=False,
+        fontsize=8,
+    )
+    axis.grid(alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
 
     return figure
@@ -4238,6 +4326,17 @@ def save_duzagac_antigen_beta_group_driver_state_enrichment_figure(
     return out
 
 
+def save_duzagac_antigen_beta_group_well_mode_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac antigen beta-group well-mode figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_clinical_signal_dashboard_figure(
     figure: Figure,
     out: Path,
@@ -4842,6 +4941,31 @@ def _parse_state_counts(value: object) -> dict[str, int]:
             counts[state] = parsed_count
 
     return counts
+
+
+def _well_mode_label_offset(
+    plot_df: pd.DataFrame,
+    effective_count: float,
+    top_fraction: float,
+) -> float:
+    close = (
+        (plot_df["beta_group_effective_count"] - effective_count).abs().le(0.05)
+        & (plot_df["dominant_beta_group_cell_fraction"] - top_fraction).abs().le(0.02)
+    )
+    rank = int(
+        plot_df.loc[
+            close
+            & (
+                plot_df["dominant_beta_group_cell_fraction"].gt(top_fraction)
+                | (
+                    plot_df["dominant_beta_group_cell_fraction"].eq(top_fraction)
+                    & plot_df["beta_group_effective_count"].lt(effective_count)
+                )
+            )
+        ].shape[0]
+    )
+    offsets = (-0.018, 0.018, -0.036, 0.036)
+    return offsets[rank % len(offsets)] if int(close.sum()) > 1 else 0.0
 
 
 def _state_color_lookup(states: list[str]) -> dict[str, str]:
