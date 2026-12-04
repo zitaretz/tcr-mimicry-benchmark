@@ -18,6 +18,7 @@ from tcrmimicry.figures import (
     DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
+    DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
     DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
     DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
@@ -45,6 +46,7 @@ from tcrmimicry.figures import (
     plot_deng_specificity_profile_clusters,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
+    plot_duzagac_antigen_beta_group_drivers,
     plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
     plot_recurrent_viral_epitope_sensitivity,
@@ -76,6 +78,7 @@ from tcrmimicry.figures import (
     save_deng_specificity_profile_cluster_figure,
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
+    save_duzagac_antigen_beta_group_driver_figure,
     save_duzagac_antigen_pan_t_figure,
     save_duzagac_state_enrichment_figure,
     save_literature_case_figures,
@@ -353,6 +356,22 @@ def test_plot_duzagac_antigen_pan_t_enrichment_writes_png(tmp_path: Path) -> Non
     out = save_duzagac_antigen_pan_t_figure(
         figure,
         tmp_path / DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_duzagac_antigen_beta_group_drivers_writes_png(tmp_path: Path) -> None:
+    figure = plot_duzagac_antigen_beta_group_drivers(
+        _duzagac_antigen_beta_group_drivers(),
+        max_groups_per_well=2,
+    )
+
+    out = save_duzagac_antigen_beta_group_driver_figure(
+        figure,
+        tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1420,5 +1439,24 @@ def _duzagac_antigen_pan_t() -> pd.DataFrame:
             "clonotype_comparison_powered": [True, True, True],
             "log2_viral_neighbor_cell_odds_ratio": [-0.45, 5.84, 0.4],
             "log2_viral_neighbor_clonotype_odds_ratio": [6.77, 6.08, 1.38],
+        }
+    )
+
+
+def _duzagac_antigen_beta_group_drivers() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["P1", "P1", "P5", "P5", "P5"],
+            "ls_status": ["Previvor"] * 5,
+            "epitope_id": ["BMPR2", "BMPR2", "RNF43-3", "RNF43-3", "RNF43-3"],
+            "beta_group_id": ["group-a", "group-b", "group-c", "group-d", "group-e"],
+            "cdr3b": ["CASSA", "CASSB", "CASSC", "CASSD", "CASSE"],
+            "trbv": ["TRBV5-8", "TRBV6-2", "TRBV7-2", "TRBV25-1", "TRBV4-2"],
+            "trbj": ["TRBJ2-7", "TRBJ2-2", "TRBJ2-7", "TRBJ1-5", "TRBJ2-2"],
+            "best_viral_antigen_species": ["CMV", "EBV", "CMV", "EBV", "InfluenzaA"],
+            "antigen_match_cells": [90, 10, 40, 35, 25],
+            "pan_t_match_cells": [0, 2, 0, 1, 0],
+            "antigen_match_clonotypes": [1, 1, 4, 3, 2],
+            "antigen_unique_alpha_beta_count": [1, 1, 3, 3, 2],
         }
     )
