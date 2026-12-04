@@ -172,6 +172,46 @@ DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "next_action",
 )
 
+DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS = (
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "gex_object_sample",
+    "barcode_overlap",
+    "candidate_gex_object_sample_count",
+    "candidate_gex_object_samples",
+    "mapped_to_gex",
+)
+
+DUZAGAC_TCR_STATE_COLUMNS = (
+    *DUZAGAC_PAIRED_TCR_COLUMNS,
+    "gex_object_sample",
+    "seurat_cell_id",
+    "seurat_cluster",
+    "cell_state",
+    "with_tcrseq",
+    "state_joined",
+)
+
+DUZAGAC_TCR_STATE_SUMMARY_COLUMNS = (
+    "sample_accession",
+    "gex_sample_accession",
+    "patient_id",
+    "ls_status",
+    "sort_type",
+    "epitope_id",
+    "cell_state",
+    "state_joined_cell_count",
+    "recurrent_match_cells",
+    "viral_neighbor_match_cells",
+    "exact_viral_reuse_match_cells",
+    "state_cell_fraction",
+    "state_viral_neighbor_cell_fraction",
+)
+
 DUZAGAC_BETA_GROUP_COLUMNS = (
     "beta_group_id",
     "epitope_id",
@@ -188,6 +228,7 @@ DUZAGAC_BETA_GROUP_COLUMNS = (
     "best_viral_epitope",
 )
 
+SEURAT_CELL_ID_RE = re.compile(r"^(?P<sample>SC\d+_\d+)_(?P<barcode>.+)$")
 SAMPLE_TITLE_RE = re.compile(
     r"^(?:scTCR_)?Patient (?P<patient_id>[PS]\d+) (?P<sort_label>.+)$"
 )
@@ -714,6 +755,286 @@ def resolve_duzagac_seurat_download(readiness: pd.DataFrame) -> tuple[str, Path]
 
     row = downloads.iloc[0]
     return ftp_to_https(row["seurat_object_url"]), Path(row["seurat_object_local_path"])
+
+
+def build_duzagac_gex_sample_bridge(
+    paired_tcrs: pd.DataFrame,
+    gex_cell_metadata: pd.DataFrame,
+) -> pd.DataFrame:
+    """Map GEO VDJ samples to Seurat object samples by 10x barcode overlap."""
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS)
+
+    cells = paired_tcrs.reindex(columns=DUZAGAC_PAIRED_TCR_COLUMNS).fillna("")
+    gex = _normalize_gex_cell_metadata(gex_cell_metadata)
+    gex_sample_barcodes = {
+        sample: set(group["gex_barcode"].map(_text))
+        for sample, group in gex.groupby("gex_object_sample", dropna=False)
+        if _text(sample)
+    }
+    gex_sample_labels = (
+        gex.loc[:, ["gex_object_sample", "ls_status", "sort_type", "epitope_id"]]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+    rows = []
+    sample_columns = [
+        "sample_accession",
+        "gex_sample_accession",
+        "patient_id",
+        "ls_status",
+        "sort_type",
+        "epitope_id",
+    ]
+    for sample in cells.loc[:, sample_columns].drop_duplicates().to_dict("records"):
+        sample_accession = _text(sample["sample_accession"])
+        barcodes = set(
+            cells.loc[cells["sample_accession"].map(_text).eq(sample_accession), "barcode"]
+            .map(_text)
+            .loc[lambda values: values.ne("")]
+        )
+        candidates = gex_sample_labels.loc[
+            gex_sample_labels["ls_status"].map(_text).eq(_text(sample["ls_status"]))
+            & gex_sample_labels["sort_type"].map(_text).eq(_text(sample["sort_type"]))
+            & gex_sample_labels["epitope_id"].map(_text).eq(_text(sample["epitope_id"]))
+        ]
+        overlaps = sorted(
+            [
+                (
+                    _text(candidate["gex_object_sample"]),
+                    len(barcodes & gex_sample_barcodes[_text(candidate["gex_object_sample"])]),
+                )
+                for candidate in candidates.to_dict("records")
+            ],
+            key=lambda pair: (-pair[1], pair[0]),
+        )
+        winner, overlap = overlaps[0] if overlaps and overlaps[0][1] > 0 else ("", 0)
+        rows.append(
+            {
+                **sample,
+                "gex_object_sample": winner,
+                "barcode_overlap": overlap,
+                "candidate_gex_object_sample_count": len(overlaps),
+                "candidate_gex_object_samples": ";".join(
+                    f"{gex_sample}:{count}" for gex_sample, count in overlaps
+                ),
+                "mapped_to_gex": bool(winner),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS).sort_values(
+        ["sort_type", "patient_id", "epitope_id", "sample_accession"],
+        ignore_index=True,
+    )
+
+
+def build_duzagac_tcr_state_join(
+    paired_tcrs: pd.DataFrame,
+    gex_cell_metadata: pd.DataFrame,
+) -> pd.DataFrame:
+    """Attach Seurat cluster states to paired VDJ cells by resolved 10x barcode."""
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_STATE_COLUMNS)
+
+    cells = paired_tcrs.reindex(columns=DUZAGAC_PAIRED_TCR_COLUMNS).fillna("")
+    bridge = build_duzagac_gex_sample_bridge(cells, gex_cell_metadata)
+    gex = _normalize_gex_cell_metadata(gex_cell_metadata)
+
+    mapped = cells.merge(
+        bridge.loc[:, ["sample_accession", "gex_object_sample"]],
+        on="sample_accession",
+        how="left",
+    )
+    joined = mapped.merge(
+        gex.loc[
+            :,
+            [
+                "gex_object_sample",
+                "gex_barcode",
+                "seurat_cell_id",
+                "seurat_cluster",
+                "cell_state",
+                "with_tcrseq",
+            ],
+        ],
+        left_on=["gex_object_sample", "barcode"],
+        right_on=["gex_object_sample", "gex_barcode"],
+        how="left",
+    ).drop(columns=["gex_barcode"])
+
+    joined["state_joined"] = joined["seurat_cell_id"].map(_text).ne("")
+    for column in ("gex_object_sample", "seurat_cell_id", "seurat_cluster", "cell_state"):
+        joined[column] = joined[column].fillna("").map(_text)
+    joined["with_tcrseq"] = joined["with_tcrseq"].map(_bool)
+
+    return joined.loc[:, DUZAGAC_TCR_STATE_COLUMNS].sort_values(
+        ["sample_accession", "barcode"],
+        ignore_index=True,
+    )
+
+
+def summarize_duzagac_tcr_states(
+    tcr_states: pd.DataFrame,
+    matches: pd.DataFrame,
+) -> pd.DataFrame:
+    """Count viral-like recurrent-beta cells by Seurat state per sample."""
+    if tcr_states.empty:
+        return pd.DataFrame(columns=DUZAGAC_TCR_STATE_SUMMARY_COLUMNS)
+
+    states = tcr_states.reindex(columns=DUZAGAC_TCR_STATE_COLUMNS).fillna("").copy()
+    match_flags = _duzagac_match_flags_by_cell(matches)
+    states = states.merge(match_flags, on="cell_id", how="left")
+    for column in (
+        "has_recurrent_match",
+        "has_viral_neighbor",
+        "has_exact_viral_cdr3b_reuse",
+    ):
+        states[column] = states[column].map(_bool)
+
+    rows = []
+    sample_columns = [
+        "sample_accession",
+        "gex_sample_accession",
+        "patient_id",
+        "ls_status",
+        "sort_type",
+        "epitope_id",
+    ]
+    states["cell_state"] = states["cell_state"].map(_text).replace("", "unjoined")
+    for group_key, group in states.groupby([*sample_columns, "cell_state"], sort=True):
+        sample = dict(zip([*sample_columns, "cell_state"], group_key))
+        sample_total = int(
+            states.loc[
+                states["sample_accession"].map(_text).eq(_text(sample["sample_accession"]))
+            ]["state_joined"].map(_bool).sum()
+        )
+        joined_count = int(group["state_joined"].map(_bool).sum())
+        viral_count = int(group["has_viral_neighbor"].map(_bool).sum())
+        rows.append(
+            {
+                **sample,
+                "state_joined_cell_count": joined_count,
+                "recurrent_match_cells": int(group["has_recurrent_match"].map(_bool).sum()),
+                "viral_neighbor_match_cells": viral_count,
+                "exact_viral_reuse_match_cells": int(
+                    group["has_exact_viral_cdr3b_reuse"].map(_bool).sum()
+                ),
+                "state_cell_fraction": _fraction(joined_count, sample_total),
+                "state_viral_neighbor_cell_fraction": _fraction(
+                    viral_count,
+                    joined_count,
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=DUZAGAC_TCR_STATE_SUMMARY_COLUMNS)
+
+
+def _normalize_gex_cell_metadata(gex_cell_metadata: pd.DataFrame) -> pd.DataFrame:
+    metadata = gex_cell_metadata.copy()
+    if "seurat_cell_id" not in metadata:
+        metadata["seurat_cell_id"] = metadata.get("id", "")
+
+    for column in (
+        "Type",
+        "Type_2",
+        "Status",
+        "seurat_clusters",
+        "Cluster_Short_Name",
+        "with_TCRseq",
+    ):
+        if column not in metadata:
+            metadata[column] = ""
+
+    parsed = pd.DataFrame(
+        [_parse_seurat_cell_id(value) for value in metadata["seurat_cell_id"]],
+        index=metadata.index,
+    )
+    if parsed.empty:
+        parsed = pd.DataFrame(columns=["gex_object_sample", "gex_barcode"])
+
+    metadata = pd.concat([metadata, parsed], axis=1)
+    metadata["epitope_id"] = metadata["Type"].map(_normalize_gex_epitope_id)
+    metadata["sort_type"] = metadata["Type_2"].map(_normalize_gex_sort_type)
+    metadata["ls_status"] = metadata["Status"].map(_text)
+    metadata["seurat_cluster"] = metadata["seurat_clusters"].map(_text)
+    metadata["cell_state"] = metadata["Cluster_Short_Name"].map(_text)
+    metadata["with_tcrseq"] = metadata["with_TCRseq"].map(_bool)
+
+    return (
+        metadata.loc[
+            metadata["gex_object_sample"].map(_text).ne("")
+            & metadata["gex_barcode"].map(_text).ne(""),
+            [
+                "gex_object_sample",
+                "gex_barcode",
+                "seurat_cell_id",
+                "ls_status",
+                "sort_type",
+                "epitope_id",
+                "seurat_cluster",
+                "cell_state",
+                "with_tcrseq",
+            ],
+        ]
+        .drop_duplicates(["gex_object_sample", "gex_barcode"])
+        .reset_index(drop=True)
+    )
+
+
+def _parse_seurat_cell_id(value: object) -> dict[str, str]:
+    match = SEURAT_CELL_ID_RE.match(_text(value))
+    if match is None:
+        return {"gex_object_sample": "", "gex_barcode": ""}
+
+    return {
+        "gex_object_sample": match.group("sample"),
+        "gex_barcode": match.group("barcode"),
+    }
+
+
+def _normalize_gex_epitope_id(value: object) -> str:
+    epitope_id = normalize_epitope_id(value)
+    return "" if epitope_id.upper() == "PAN" else epitope_id
+
+
+def _normalize_gex_sort_type(value: object) -> str:
+    text = _text(value).upper()
+    if text == "SPECIFIC":
+        return "antigen_specific"
+    if text == "PAN":
+        return "pan_t"
+    return _text(value).lower()
+
+
+def _duzagac_match_flags_by_cell(matches: pd.DataFrame) -> pd.DataFrame:
+    matches = matches.reindex(columns=DUZAGAC_BETA_GROUP_MATCH_COLUMNS).fillna("")
+    if matches.empty:
+        return pd.DataFrame(
+            columns=[
+                "cell_id",
+                "has_recurrent_match",
+                "has_viral_neighbor",
+                "has_exact_viral_cdr3b_reuse",
+            ]
+        )
+
+    matches["cell_id"] = matches["cell_id"].map(_text)
+    matches["has_recurrent_match"] = matches["beta_group_id"].map(_text).ne("")
+    matches["has_viral_neighbor"] = matches["has_viral_neighbor"].map(_bool)
+    matches["has_exact_viral_cdr3b_reuse"] = matches[
+        "has_exact_viral_cdr3b_reuse"
+    ].map(_bool)
+    return (
+        matches.loc[matches["cell_id"].ne("")]
+        .groupby("cell_id", as_index=False)
+        .agg(
+            has_recurrent_match=("has_recurrent_match", "any"),
+            has_viral_neighbor=("has_viral_neighbor", "any"),
+            has_exact_viral_cdr3b_reuse=("has_exact_viral_cdr3b_reuse", "any"),
+        )
+    )
 
 
 def _parse_sample_title(title: object) -> dict[str, str]:

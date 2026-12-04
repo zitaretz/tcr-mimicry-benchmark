@@ -10,18 +10,24 @@ from tcrmimicry.duzagac import (
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
     DUZAGAC_BETA_GROUP_SAMPLE_SUMMARY_COLUMNS,
     DUZAGAC_BETA_GROUP_STATUS_SUMMARY_COLUMNS,
+    DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS,
     DUZAGAC_PAIRED_TCR_COLUMNS,
     DUZAGAC_SAMPLE_COLUMNS,
+    DUZAGAC_TCR_STATE_COLUMNS,
+    DUZAGAC_TCR_STATE_SUMMARY_COLUMNS,
     build_duzagac_antigen_pan_t_enrichment,
     build_duzagac_beta_group_matches,
+    build_duzagac_gex_sample_bridge,
     build_duzagac_gex_state_readiness,
     build_duzagac_single_cell_sample_manifest,
+    build_duzagac_tcr_state_join,
     ftp_to_https,
     normalize_10x_vdj_contigs,
     resolve_duzagac_seurat_download,
     summarize_duzagac_beta_group_matches_by_sample,
     summarize_duzagac_beta_group_matches_by_status,
     summarize_duzagac_paired_tcrs,
+    summarize_duzagac_tcr_states,
 )
 
 
@@ -361,6 +367,98 @@ def test_ftp_to_https_leaves_other_urls_unchanged() -> None:
     assert ftp_to_https("https://example.test/file.rds") == "https://example.test/file.rds"
 
 
+def test_build_duzagac_gex_sample_bridge_resolves_ambiguous_labels_by_barcode() -> None:
+    bridge = build_duzagac_gex_sample_bridge(
+        paired_tcrs=pd.DataFrame(
+            [
+                {
+                    **_paired("GSM_TCR_1:BC1", "clone1", "CA", "CB1"),
+                    "barcode": "BC1",
+                    "sample_accession": "GSM_TCR_1",
+                    "gex_sample_accession": "GSM_RNA_1",
+                },
+                {
+                    **_paired("GSM_TCR_2:BC2", "clone2", "CA", "CB2"),
+                    "barcode": "BC2",
+                    "sample_accession": "GSM_TCR_2",
+                    "gex_sample_accession": "GSM_RNA_2",
+                },
+            ]
+        ),
+        gex_cell_metadata=pd.DataFrame(
+            [
+                _gex_cell("SC1_1_BC2", "BMPR2", "SPECIFIC", "Previvor", "Tcm"),
+                _gex_cell("SC1_2_BC1", "BMPR2", "SPECIFIC", "Previvor", "Tem"),
+            ]
+        ),
+    )
+
+    assert list(bridge.columns) == list(DUZAGAC_GEX_SAMPLE_BRIDGE_COLUMNS)
+    assert bridge.loc[0, "gex_object_sample"] == "SC1_2"
+    assert bridge.loc[0, "barcode_overlap"] == 1
+    assert bridge.loc[1, "gex_object_sample"] == "SC1_1"
+    assert bridge.loc[1, "candidate_gex_object_sample_count"] == 2
+
+
+def test_build_duzagac_tcr_state_join_attaches_seurat_state_by_sample_barcode() -> None:
+    states = build_duzagac_tcr_state_join(
+        paired_tcrs=pd.DataFrame(
+            [
+                {
+                    **_paired("GSM_TCR_1:BC1", "clone1", "CA", "CB1"),
+                    "barcode": "BC1",
+                }
+            ]
+        ),
+        gex_cell_metadata=pd.DataFrame(
+            [_gex_cell("SC1_1_BC1", "BMPR2", "SPECIFIC", "Previvor", "Tcm")]
+        ),
+    )
+
+    assert list(states.columns) == list(DUZAGAC_TCR_STATE_COLUMNS)
+    assert len(states) == 1
+    assert states.loc[0, "gex_object_sample"] == "SC1_1"
+    assert states.loc[0, "seurat_cell_id"] == "SC1_1_BC1"
+    assert states.loc[0, "cell_state"] == "Tcm"
+    assert states.loc[0, "state_joined"]
+
+
+def test_summarize_duzagac_tcr_states_counts_viral_neighbors_by_state() -> None:
+    summary = summarize_duzagac_tcr_states(
+        tcr_states=pd.DataFrame(
+            [
+                {
+                    **_state("GSM_TCR_1:BC1", "Tcm"),
+                    "sample_clonotype_id": "clone1",
+                },
+                {
+                    **_state("GSM_TCR_1:BC2", "Tem"),
+                    "sample_clonotype_id": "clone2",
+                },
+            ]
+        ),
+        matches=pd.DataFrame(
+            [
+                {
+                    **_match("GSM_TCR_1:BC1", "clone1", "group-a"),
+                    "has_viral_neighbor": True,
+                },
+                {
+                    **_match("GSM_TCR_1:BC2", "clone2", "group-b"),
+                    "has_viral_neighbor": False,
+                },
+            ]
+        ),
+    )
+
+    assert list(summary.columns) == list(DUZAGAC_TCR_STATE_SUMMARY_COLUMNS)
+    tcm = summary.loc[summary["cell_state"].eq("Tcm")].iloc[0]
+    assert tcm["state_joined_cell_count"] == 1
+    assert tcm["recurrent_match_cells"] == 1
+    assert tcm["viral_neighbor_match_cells"] == 1
+    assert tcm["state_cell_fraction"] == 0.5
+
+
 def _sample(series_accession: str, sample_accession: str, title: str) -> dict[str, str]:
     return {
         "series_accession": series_accession,
@@ -467,4 +565,34 @@ def _sample_score(
         "sort_type": sort_type,
         "epitope_id": epitope_id,
         "paired_cell_count": paired_cell_count,
+    }
+
+
+def _gex_cell(
+    seurat_cell_id: str,
+    antigen_type: str,
+    sort_type: str,
+    status: str,
+    cluster_name: str,
+) -> dict[str, object]:
+    return {
+        "seurat_cell_id": seurat_cell_id,
+        "Type": antigen_type,
+        "Type_2": sort_type,
+        "Status": status,
+        "seurat_clusters": "1",
+        "Cluster_Short_Name": cluster_name,
+        "with_TCRseq": True,
+    }
+
+
+def _state(cell_id: str, cell_state: str) -> dict[str, object]:
+    return {
+        **_paired(cell_id, "clone1", "CA", "CB"),
+        "gex_object_sample": "SC1_1",
+        "seurat_cell_id": cell_id.replace("GSM_TCR_1:", "SC1_1_"),
+        "seurat_cluster": "1",
+        "cell_state": cell_state,
+        "with_tcrseq": True,
+        "state_joined": True,
     }

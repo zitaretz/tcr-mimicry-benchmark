@@ -149,6 +149,7 @@ python scripts/fetch_duzagac_seurat_object.py
   data/raw/geo/supplementary/GSE313248_seurat_object.RDS \
   data/processed/duzagac_gex_cell_metadata.tsv \
   results/tables/duzagac_seurat_object_summary.tsv
+python scripts/build_duzagac_tcr_state_join.py
 ```
 
 The RDS is about 7.4 GB and is ignored by git.
