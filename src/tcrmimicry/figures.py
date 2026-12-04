@@ -80,6 +80,9 @@ DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BETA_DRIVER_STRUCTURE_QUEUE_FIGURE_OUTPUT = "deng_beta_driver_structure_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
+    "duzagac_antigen_beta_group_drivers.png"
+)
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
@@ -1471,6 +1474,129 @@ def plot_duzagac_antigen_pan_t_enrichment(enrichment: pd.DataFrame) -> Figure:
     axis.legend(loc="lower right", frameon=False)
     axis.grid(axis="x", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_antigen_beta_group_drivers(
+    drivers: pd.DataFrame,
+    max_groups_per_well: int = 12,
+) -> Figure:
+    """Plot beta-group driver dominance within each Duzagac antigen well."""
+    if drivers.empty:
+        raise ValueError("Cannot plot an empty Duzagac antigen driver table.")
+
+    plot_df = drivers.copy()
+    for column in (
+        "antigen_match_cells",
+        "pan_t_match_cells",
+        "antigen_match_clonotypes",
+        "antigen_unique_alpha_beta_count",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+    plot_df = plot_df.loc[plot_df["antigen_match_cells"].gt(0)].copy()
+    if plot_df.empty:
+        raise ValueError("Cannot plot Duzagac antigen drivers with no antigen cells.")
+
+    well_columns = ["patient_id", "ls_status", "epitope_id"]
+    well_totals = (
+        plot_df.groupby(well_columns, dropna=False)
+        .agg(
+            well_antigen_cells=("antigen_match_cells", "sum"),
+            well_beta_groups=("beta_group_id", "nunique"),
+        )
+        .reset_index()
+    )
+    plot_df = plot_df.merge(well_totals, on=well_columns, how="left")
+    plot_df["well_fraction"] = (
+        plot_df["antigen_match_cells"] / plot_df["well_antigen_cells"]
+    )
+    plot_df = plot_df.sort_values(
+        [*well_columns, "antigen_match_cells", "pan_t_match_cells", "beta_group_id"],
+        ascending=[True, True, True, False, True, True],
+    )
+    plot_df["well_rank"] = plot_df.groupby(well_columns).cumcount() + 1
+    plot_df = plot_df.loc[plot_df["well_rank"].le(max_groups_per_well)].copy()
+
+    well_order = (
+        plot_df.drop_duplicates(well_columns)
+        .assign(
+            well_label=lambda df: (
+                df["patient_id"].map(str)
+                + " "
+                + df["epitope_id"].map(str)
+                + "\n"
+                + df["well_beta_groups"].map(lambda value: f"{int(value)} beta groups")
+                + " | "
+                + df["well_antigen_cells"].map(lambda value: f"{int(value):,} cells")
+            )
+        )
+        .loc[:, [*well_columns, "well_label"]]
+        .reset_index(drop=True)
+    )
+    well_order["well_y"] = range(len(well_order))
+    plot_df = plot_df.merge(well_order, on=well_columns, how="left")
+    plot_df["rank_offset"] = plot_df.groupby(well_columns)["well_rank"].transform(
+        _rank_offsets
+    )
+    plot_df["species"] = (
+        plot_df["best_viral_antigen_species"].fillna("").map(str).replace("", "Other")
+    )
+    color_lookup = _species_color_lookup(plot_df["species"])
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    max_cells_sqrt = max(1.0, float(plot_df["antigen_match_cells"].max() ** 0.5))
+    figure, axis = plt.subplots(
+        figsize=(9.4, max(4.2, 0.64 * len(well_order) + 1.8)),
+        layout="constrained",
+    )
+    for species_name, species_group in plot_df.groupby("species", sort=True):
+        axis.scatter(
+            species_group["well_fraction"],
+            species_group["well_y"] + species_group["rank_offset"],
+            s=24 + 260 * (species_group["antigen_match_cells"] ** 0.5) / max_cells_sqrt,
+            color=color_lookup[species_name],
+            edgecolor="white",
+            linewidth=0.7,
+            alpha=0.92,
+            label=species_name,
+        )
+
+    for row in plot_df.loc[plot_df["well_rank"].eq(1)].itertuples():
+        axis.text(
+            float(row.well_fraction) + 0.015,
+            float(row.well_y) + float(row.rank_offset),
+            str(row.cdr3b),
+            va="center",
+            ha="left",
+            fontsize=7.5,
+            color="#252525",
+        )
+
+    axis.set_yticks(well_order["well_y"], labels=well_order["well_label"], fontsize=8)
+    axis.set_xlim(0, 1.23)
+    axis.set_xlabel("Fraction of viral-neighbor antigen cells from one beta group")
+    axis.set_title(
+        "Duzagac antigen wells split into clone-dominated and distributed signals",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        title="nearest viral source",
+        loc="center left",
+        bbox_to_anchor=(1.01, 0.5),
+        frameon=False,
+        fontsize=8,
+        title_fontsize=8,
+    )
 
     for spine in ("top", "right", "left"):
         axis.spines[spine].set_visible(False)
@@ -3848,6 +3974,17 @@ def save_duzagac_antigen_pan_t_figure(
     return out
 
 
+def save_duzagac_antigen_beta_group_driver_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac antigen beta-group driver figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_clinical_signal_dashboard_figure(
     figure: Figure,
     out: Path,
@@ -4403,6 +4540,39 @@ def _clinical_clone_label(row: object) -> str:
 
 def _truthy(value: object) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes"}
+
+
+def _rank_offsets(ranks: pd.Series) -> pd.Series:
+    count = len(ranks)
+    if count <= 1:
+        return pd.Series([0.0] * count, index=ranks.index)
+
+    spread = 0.42
+    return pd.Series(
+        [
+            spread * (index - (count - 1) / 2) / (count - 1)
+            for index in range(count)
+        ],
+        index=ranks.index,
+    )
+
+
+def _species_color_lookup(species: pd.Series) -> dict[str, str]:
+    palette = {
+        "CMV": "#2c7fb8",
+        "EBV": "#e6550d",
+        "HIV-1": "#525252",
+        "HSV-2": "#dd1c77",
+        "HCV": "#8c6d31",
+        "InfluenzaA": "#31a354",
+        "Other": "#969696",
+        "SARS-CoV-2": "#756bb1",
+        "YFV": "#d95f0e",
+    }
+    return {
+        species_name: palette.get(species_name, "#969696")
+        for species_name in sorted(set(species))
+    }
 
 
 def _structure_clinical_label(row: dict[str, object]) -> str:
