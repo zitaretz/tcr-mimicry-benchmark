@@ -1417,6 +1417,7 @@ def _duzagac_antigen_pan_t() -> pd.DataFrame:
             "pan_t_viral_neighbor_cells": [32, 278, 371],
             "antigen_viral_neighbor_clonotypes": [10, 184, 141],
             "pan_t_viral_neighbor_clonotypes": [3, 138, 50],
+            "clonotype_comparison_powered": [True, True, True],
             "log2_viral_neighbor_cell_odds_ratio": [-0.45, 5.84, 0.4],
             "log2_viral_neighbor_clonotype_odds_ratio": [6.77, 6.08, 1.38],
         }

@@ -299,6 +299,9 @@ def test_build_duzagac_antigen_pan_t_enrichment_uses_target_specific_pan_t_match
     assert enrichment.loc[0, "antigen_viral_neighbor_cells"] == 1
     assert enrichment.loc[0, "pan_t_viral_neighbor_cells"] == 1
     assert enrichment.loc[0, "pan_t_exact_viral_reuse_cells"] == 1
+    assert not enrichment.loc[0, "antigen_clonotype_powered"]
+    assert enrichment.loc[0, "pan_t_clonotype_powered"]
+    assert not enrichment.loc[0, "clonotype_comparison_powered"]
     assert enrichment.loc[0, "antigen_viral_neighbor_clonotypes"] == 1
     assert enrichment.loc[0, "pan_t_viral_neighbor_clonotypes"] == 1
     assert enrichment.loc[0, "antigen_exact_viral_reuse_clonotypes"] == 0

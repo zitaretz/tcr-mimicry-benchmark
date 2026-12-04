@@ -14,6 +14,7 @@ from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
 
 DUZAGAC_SCRNA_SERIES = "GSE313248"
 DUZAGAC_SCTCR_SERIES = "GSE313246"
+DUZAGAC_MIN_POWERED_CLONOTYPES = 20
 
 DUZAGAC_SAMPLE_COLUMNS = (
     "sample_accession",
@@ -141,6 +142,10 @@ DUZAGAC_ANTIGEN_PAN_T_COLUMNS = (
     "pan_t_paired_cells",
     "antigen_paired_clonotypes",
     "pan_t_paired_clonotypes",
+    "min_powered_clonotypes",
+    "antigen_clonotype_powered",
+    "pan_t_clonotype_powered",
+    "clonotype_comparison_powered",
     "antigen_viral_neighbor_cells",
     "pan_t_viral_neighbor_cells",
     "antigen_exact_viral_reuse_cells",
@@ -636,6 +641,7 @@ def summarize_duzagac_beta_group_matches_by_status(
 def build_duzagac_antigen_pan_t_enrichment(
     sample_scores: pd.DataFrame,
     matches: pd.DataFrame,
+    min_powered_clonotypes: int = DUZAGAC_MIN_POWERED_CLONOTYPES,
 ) -> pd.DataFrame:
     """Compare target-matched viral-neighbor beta groups against patient pan-T wells."""
     sample_scores = sample_scores.copy()
@@ -669,6 +675,8 @@ def build_duzagac_antigen_pan_t_enrichment(
         pan_t_clonotype_total = sum(
             _int(value) or 0 for value in pan_t["paired_clonotype_count"]
         )
+        antigen_powered = antigen_clonotype_total >= min_powered_clonotypes
+        pan_t_powered = pan_t_clonotype_total >= min_powered_clonotypes
 
         antigen = _target_sample_matches(
             matches,
@@ -731,6 +739,10 @@ def build_duzagac_antigen_pan_t_enrichment(
                 "pan_t_paired_cells": pan_t_total,
                 "antigen_paired_clonotypes": antigen_clonotype_total,
                 "pan_t_paired_clonotypes": pan_t_clonotype_total,
+                "min_powered_clonotypes": min_powered_clonotypes,
+                "antigen_clonotype_powered": antigen_powered,
+                "pan_t_clonotype_powered": pan_t_powered,
+                "clonotype_comparison_powered": antigen_powered and pan_t_powered,
                 "antigen_viral_neighbor_cells": antigen_viral_cells,
                 "pan_t_viral_neighbor_cells": pan_viral_cells,
                 "antigen_exact_viral_reuse_cells": _nunique_text(
