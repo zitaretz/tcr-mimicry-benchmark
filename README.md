@@ -152,6 +152,7 @@ python scripts/fetch_duzagac_seurat_object.py
 python scripts/build_duzagac_tcr_state_join.py
 python scripts/build_duzagac_tcr_state_signal.py
 python scripts/build_duzagac_tcr_clonotype_state_signal.py
+python scripts/build_duzagac_tcr_state_figure.py
 ```
 
 The RDS is about 7.4 GB and is ignored by git.

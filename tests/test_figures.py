@@ -18,6 +18,7 @@ from tcrmimicry.figures import (
     DENG_SPECIFICITY_PROFILE_CLUSTER_FIGURE_OUTPUT,
     DENG_SPECIFICITY_STATUS_MODEL_FIGURE_OUTPUT,
     DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT,
+    DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
@@ -43,6 +44,7 @@ from tcrmimicry.figures import (
     plot_deng_specificity_profile_clusters,
     plot_deng_specificity_status_model,
     plot_deng_structure_priority_queue,
+    plot_duzagac_state_enrichment,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_robustness_dashboard,
@@ -72,6 +74,7 @@ from tcrmimicry.figures import (
     save_deng_specificity_profile_cluster_figure,
     save_deng_specificity_status_model_figure,
     save_deng_structure_priority_figure,
+    save_duzagac_state_enrichment_figure,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -318,6 +321,22 @@ def test_plot_recurrent_viral_stratified_null_writes_png(tmp_path: Path) -> None
     out = save_recurrent_viral_stratified_null_figure(
         figure,
         tmp_path / "recurrent_viral_stratified_null.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_duzagac_state_enrichment_writes_png(tmp_path: Path) -> None:
+    figure = plot_duzagac_state_enrichment(
+        cell_enrichment=_duzagac_state_enrichment(),
+        clonotype_enrichment=_duzagac_clonotype_state_enrichment(),
+    )
+
+    out = save_duzagac_state_enrichment_figure(
+        figure,
+        tmp_path / DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1346,5 +1365,27 @@ def _clinical_clone_summary() -> pd.DataFrame:
             "has_same_trbv": [True, True, True],
             "has_same_trbj": [True, True, True],
             "has_structure_ready_candidate": [True, True, True],
+        }
+    )
+
+
+def _duzagac_state_enrichment() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "cell_state": ["Tem", "Tcm", "Tap"],
+            "viral_neighbor_state_cells": [2369, 925, 108],
+            "other_recurrent_state_cells": [3579, 1919, 279],
+            "log2_pseudocount_odds_ratio": [0.45, -0.17, -0.47],
+        }
+    )
+
+
+def _duzagac_clonotype_state_enrichment() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "dominant_cell_state": ["Tap", "Tem", "Tcm"],
+            "viral_neighbor_state_clonotypes": [31, 248, 383],
+            "other_recurrent_state_clonotypes": [7, 169, 262],
+            "log2_pseudocount_odds_ratio": [1.4, -0.18, -0.22],
         }
     )

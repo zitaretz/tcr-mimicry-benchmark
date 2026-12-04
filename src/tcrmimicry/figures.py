@@ -80,6 +80,7 @@ DENG_SPECIFICITY_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
 DENG_STRUCTURE_PRIORITY_FIGURE_OUTPUT = "deng_structure_priority_queue.png"
 DENG_BETA_DRIVER_STRUCTURE_QUEUE_FIGURE_OUTPUT = "deng_beta_driver_structure_queue.png"
 DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
+DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1200,6 +1201,133 @@ def plot_recurrent_viral_stratified_null(
     axis.set_xlabel(xlabel)
     axis.set_title(title, pad=12, weight="bold")
     axis.legend(loc="lower right", frameon=False, fontsize=8)
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_state_enrichment(
+    cell_enrichment: pd.DataFrame,
+    clonotype_enrichment: pd.DataFrame,
+) -> Figure:
+    """Plot Duzagac state odds ratios before and after clonotype collapse."""
+    if cell_enrichment.empty or clonotype_enrichment.empty:
+        raise ValueError("Cannot plot empty Duzagac state-enrichment tables.")
+
+    cells = cell_enrichment.rename(
+        columns={
+            "cell_state": "cell_state",
+            "viral_neighbor_state_cells": "cell_viral_count",
+            "other_recurrent_state_cells": "cell_other_count",
+            "log2_pseudocount_odds_ratio": "cell_log2_odds_ratio",
+        }
+    ).loc[
+        :,
+        [
+            "cell_state",
+            "cell_viral_count",
+            "cell_other_count",
+            "cell_log2_odds_ratio",
+        ],
+    ]
+    clonotypes = clonotype_enrichment.rename(
+        columns={
+            "dominant_cell_state": "cell_state",
+            "viral_neighbor_state_clonotypes": "clonotype_viral_count",
+            "other_recurrent_state_clonotypes": "clonotype_other_count",
+            "log2_pseudocount_odds_ratio": "clonotype_log2_odds_ratio",
+        }
+    ).loc[
+        :,
+        [
+            "cell_state",
+            "clonotype_viral_count",
+            "clonotype_other_count",
+            "clonotype_log2_odds_ratio",
+        ],
+    ]
+    plot_df = cells.merge(clonotypes, on="cell_state", how="outer").fillna(0)
+    for column in (
+        "cell_log2_odds_ratio",
+        "clonotype_log2_odds_ratio",
+        "cell_viral_count",
+        "cell_other_count",
+        "clonotype_viral_count",
+        "clonotype_other_count",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce").fillna(0.0)
+    plot_df = plot_df.sort_values(
+        ["clonotype_log2_odds_ratio", "cell_log2_odds_ratio", "cell_state"],
+        ascending=[True, True, True],
+    ).reset_index(drop=True)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(
+        figsize=(8.4, max(4.2, 0.48 * len(plot_df) + 1.4)),
+        layout="constrained",
+    )
+    positions = list(range(len(plot_df)))
+    bar_height = 0.34
+
+    axis.barh(
+        [position + bar_height / 2 for position in positions],
+        plot_df["cell_log2_odds_ratio"],
+        height=bar_height,
+        color="#bdbdbd",
+        label="cell count",
+    )
+    axis.barh(
+        [position - bar_height / 2 for position in positions],
+        plot_df["clonotype_log2_odds_ratio"],
+        height=bar_height,
+        color="#238b45",
+        label="clonotype count",
+    )
+
+    max_abs = max(
+        0.4,
+        float(plot_df[["cell_log2_odds_ratio", "clonotype_log2_odds_ratio"]].abs().max().max()),
+    )
+    label_offset = 0.035 * max_abs
+    for index, row in enumerate(plot_df.itertuples()):
+        axis.text(
+            float(row.cell_log2_odds_ratio)
+            + label_offset * (1 if row.cell_log2_odds_ratio >= 0 else -1),
+            index + bar_height / 2,
+            f"{int(row.cell_viral_count)}/{int(row.cell_other_count)}",
+            va="center",
+            ha="left" if row.cell_log2_odds_ratio >= 0 else "right",
+            fontsize=7.5,
+            color="#525252",
+        )
+        axis.text(
+            float(row.clonotype_log2_odds_ratio)
+            + label_offset * (1 if row.clonotype_log2_odds_ratio >= 0 else -1),
+            index - bar_height / 2,
+            f"{int(row.clonotype_viral_count)}/{int(row.clonotype_other_count)}",
+            va="center",
+            ha="left" if row.clonotype_log2_odds_ratio >= 0 else "right",
+            fontsize=7.5,
+            color="#252525",
+        )
+
+    axis.axvline(0, color="#252525", linewidth=1)
+    axis.set_yticks(positions, labels=plot_df["cell_state"].tolist())
+    axis.set_xlim(-max_abs * 1.32, max_abs * 1.32)
+    axis.set_xlabel("log2 odds ratio in viral-neighbor recurrent TCRs")
+    axis.set_title(
+        "Duzagac cell-state signal before and after clonotype collapse",
+        pad=12,
+        weight="bold",
+    )
+    axis.legend(loc="lower right", frameon=False)
     axis.grid(axis="x", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
 
@@ -3552,6 +3680,17 @@ def save_recurrent_viral_stratified_null_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the broad recurrent viral-neighbor stratified-null figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_duzagac_state_enrichment_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac cell-vs-clonotype state-enrichment figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
