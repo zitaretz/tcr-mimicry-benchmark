@@ -131,7 +131,8 @@ python scripts/build_duzagac_antigen_pan_t_enrichment.py
 python scripts/build_duzagac_antigen_pan_t_figure.py
 ```
 
-This writes a target-level enrichment summary under `results/tables/`.
+This writes target-level and LS-status enrichment summaries under
+`results/tables/`.
 
 Check whether the paired VDJ barcodes are ready to join against the public
 GSE313248 scRNA Seurat object for cell-state scoring:
