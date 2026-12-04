@@ -83,6 +83,9 @@ DENG_BOLTZ_DECISION_FIGURE_OUTPUT = "deng_boltz_decision_summary.png"
 DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_FIGURE_OUTPUT = (
     "duzagac_antigen_beta_group_drivers.png"
 )
+DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_FIGURE_OUTPUT = (
+    "duzagac_antigen_beta_group_driver_states.png"
+)
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 
@@ -1597,6 +1600,116 @@ def plot_duzagac_antigen_beta_group_drivers(
         fontsize=8,
         title_fontsize=8,
     )
+
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_duzagac_antigen_beta_group_driver_states(
+    driver_states: pd.DataFrame,
+    max_rows: int = 12,
+) -> Figure:
+    """Plot Seurat state mixtures for the largest Duzagac beta drivers."""
+    if driver_states.empty:
+        raise ValueError("Cannot plot an empty Duzagac driver-state table.")
+
+    plot_df = driver_states.copy()
+    plot_df["antigen_match_cells"] = pd.to_numeric(
+        plot_df["antigen_match_cells"],
+        errors="coerce",
+    ).fillna(0)
+    plot_df = (
+        plot_df.loc[plot_df["antigen_match_cells"].gt(0)]
+        .sort_values("antigen_match_cells", ascending=False)
+        .head(max_rows)
+        .iloc[::-1]
+        .reset_index(drop=True)
+    )
+    if plot_df.empty:
+        raise ValueError("Cannot plot Duzagac driver states with no antigen cells.")
+
+    plot_df["state_counts"] = plot_df["cell_state_counts"].map(_parse_state_counts)
+    state_totals: dict[str, int] = {}
+    for counts in plot_df["state_counts"]:
+        for state, count in counts.items():
+            state_totals[state] = state_totals.get(state, 0) + count
+    state_order = sorted(state_totals, key=lambda state: (-state_totals[state], state))
+    if not state_order:
+        raise ValueError("Cannot plot Duzagac driver states with no joined states.")
+
+    plot_df["driver_label"] = (
+        plot_df["patient_id"].map(str)
+        + " "
+        + plot_df["epitope_id"].map(str)
+        + "\n"
+        + plot_df["cdr3b"].map(str)
+    )
+    colors = _state_color_lookup(state_order)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(
+        figsize=(9.6, max(4.0, 0.47 * len(plot_df) + 1.5)),
+        layout="constrained",
+    )
+
+    positions = list(range(len(plot_df)))
+    for position, row in zip(positions, plot_df.itertuples()):
+        total = max(1, sum(row.state_counts.values()))
+        left = 0.0
+        for state in state_order:
+            fraction = row.state_counts.get(state, 0) / total
+            if fraction == 0:
+                continue
+
+            axis.barh(
+                position,
+                fraction,
+                left=left,
+                height=0.72,
+                color=colors[state],
+                edgecolor="white",
+                linewidth=0.6,
+                label=state,
+            )
+            left += fraction
+
+        axis.text(
+            1.02,
+            position,
+            f"{int(row.antigen_match_cells):,} cells",
+            va="center",
+            ha="left",
+            fontsize=7.5,
+            color="#252525",
+        )
+
+    handles, labels = axis.get_legend_handles_labels()
+    legend = dict(zip(labels, handles))
+    axis.legend(
+        legend.values(),
+        legend.keys(),
+        title="dominant states",
+        loc="center left",
+        bbox_to_anchor=(1.12, 0.5),
+        frameon=False,
+        fontsize=8,
+        title_fontsize=8,
+    )
+    axis.set_yticks(positions, labels=plot_df["driver_label"].tolist(), fontsize=8)
+    axis.set_xlim(0, 1.25)
+    axis.set_xlabel("Fraction of cells in beta group")
+    axis.set_title(
+        "Single-cell states within the largest Duzagac viral-like beta drivers",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
 
     for spine in ("top", "right", "left"):
         axis.spines[spine].set_visible(False)
@@ -3985,6 +4098,17 @@ def save_duzagac_antigen_beta_group_driver_figure(
     return out
 
 
+def save_duzagac_antigen_beta_group_driver_state_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the Duzagac antigen beta-group driver-state figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_clinical_signal_dashboard_figure(
     figure: Figure,
     out: Path,
@@ -4573,6 +4697,36 @@ def _species_color_lookup(species: pd.Series) -> dict[str, str]:
         species_name: palette.get(species_name, "#969696")
         for species_name in sorted(set(species))
     }
+
+
+def _parse_state_counts(value: object) -> dict[str, int]:
+    counts = {}
+    for field in str(value).split(";"):
+        state, sep, count = field.rpartition(":")
+        if not sep:
+            continue
+        try:
+            parsed_count = int(float(count))
+        except ValueError:
+            continue
+        if state and parsed_count > 0:
+            counts[state] = parsed_count
+
+    return counts
+
+
+def _state_color_lookup(states: list[str]) -> dict[str, str]:
+    palette = {
+        "Tap": "#dd1c77",
+        "Tcm": "#2c7fb8",
+        "Tefex": "#e6550d",
+        "Tem": "#238b45",
+        "Tex": "#756bb1",
+        "Tnp": "#969696",
+        "Tprol": "#cb181d",
+        "Treg-like": "#8c6d31",
+    }
+    return {state: palette.get(state, "#bdbdbd") for state in states}
 
 
 def _structure_clinical_label(row: dict[str, object]) -> str:
