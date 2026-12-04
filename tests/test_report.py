@@ -32,6 +32,7 @@ from tcrmimicry.report import (
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
     render_deng_boltz_cross_dock_markdown,
+    render_duzagac_single_cell_markdown,
     render_recurrent_viral_beta_group_markdown,
     render_recurrent_viral_endpoint_readiness_markdown,
     render_recurrent_viral_epitope_sensitivity_markdown,
@@ -486,6 +487,85 @@ def test_render_clinical_source_enrichment_markdown_returns_empty_message() -> N
     markdown = render_clinical_source_enrichment_markdown(pd.DataFrame())
 
     assert "No clinical source-enrichment rows are available yet." in markdown
+
+
+def test_render_duzagac_single_cell_markdown_summarizes_status_and_state() -> None:
+    markdown = render_duzagac_single_cell_markdown(
+        antigen_status_summary=pd.DataFrame(
+            [
+                {
+                    "ls_status": "Previvor",
+                    "patient_count": 3,
+                    "powered_patient_count": 2,
+                    "comparison_count": 4,
+                    "powered_comparison_count": 3,
+                    "powered_hit_comparison_count": 3,
+                    "positive_powered_clonotype_comparisons": 3,
+                    "positive_powered_cell_comparisons": 2,
+                    "median_powered_log2_clonotype_odds_ratio": 8.9,
+                    "median_powered_log2_cell_odds_ratio": 6.1,
+                }
+            ]
+        ),
+        antigen_enrichment=pd.DataFrame(
+            [
+                {
+                    "patient_id": "P5",
+                    "ls_status": "Previvor",
+                    "epitope_id": "RNF43-3",
+                    "clonotype_comparison_powered": True,
+                    "antigen_viral_neighbor_cells": 1,
+                    "pan_t_viral_neighbor_cells": 0,
+                    "antigen_paired_clonotypes": 680,
+                    "pan_t_paired_clonotypes": 3177,
+                    "antigen_viral_neighbor_clonotypes": 487,
+                    "pan_t_viral_neighbor_clonotypes": 16,
+                    "log2_viral_neighbor_clonotype_odds_ratio": 8.915,
+                },
+                {
+                    "patient_id": "S8",
+                    "ls_status": "Survivor",
+                    "epitope_id": "RNF43-3",
+                    "clonotype_comparison_powered": True,
+                    "antigen_viral_neighbor_cells": 0,
+                    "pan_t_viral_neighbor_cells": 0,
+                    "antigen_paired_clonotypes": 443,
+                    "pan_t_paired_clonotypes": 2549,
+                    "antigen_viral_neighbor_clonotypes": 0,
+                    "pan_t_viral_neighbor_clonotypes": 0,
+                    "log2_viral_neighbor_clonotype_odds_ratio": 10.0,
+                }
+            ]
+        ),
+        clonotype_state_enrichment=pd.DataFrame(
+            [
+                {
+                    "dominant_cell_state": "Tap",
+                    "viral_neighbor_state_clonotypes": 31,
+                    "other_recurrent_state_clonotypes": 7,
+                    "log2_pseudocount_odds_ratio": 1.405,
+                    "fisher_exact_p_value": 0.011,
+                }
+            ]
+        ),
+    )
+
+    assert markdown.startswith("# Duzagac single-cell LS mimicry report")
+    assert "- Powered comparisons with viral-neighbor hits: 3" in markdown
+    assert "| Previvor | 3 | 2 | 3/3 | 3/3 | 8.900 | 6.100 |" in markdown
+    assert "| P5 | Previvor | RNF43-3 | 680/3177 | 487/16 | 8.915 |" in markdown
+    assert "S8" not in markdown
+    assert "| Tap | 31 | 7 | 1.405 | 0.011 |" in markdown
+
+
+def test_render_duzagac_single_cell_markdown_returns_empty_message() -> None:
+    markdown = render_duzagac_single_cell_markdown(
+        antigen_status_summary=pd.DataFrame(),
+        antigen_enrichment=pd.DataFrame(),
+        clonotype_state_enrichment=pd.DataFrame(),
+    )
+
+    assert "No Duzagac antigen-vs-pan-T status rows are available yet." in markdown
 
 
 def test_render_recurrent_viral_neighbor_markdown_summarizes_hits() -> None:

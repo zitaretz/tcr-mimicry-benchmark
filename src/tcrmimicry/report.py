@@ -895,6 +895,136 @@ def render_clinical_overlap_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_duzagac_single_cell_markdown(
+    antigen_status_summary: pd.DataFrame,
+    antigen_enrichment: pd.DataFrame,
+    clonotype_state_enrichment: pd.DataFrame,
+) -> str:
+    """Render a Markdown report for the Duzagac single-cell LS mimicry check."""
+    lines = [
+        "# Duzagac single-cell LS mimicry report",
+        "",
+    ]
+    if antigen_status_summary.empty:
+        lines.append("No Duzagac antigen-vs-pan-T status rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    powered_hits = int(antigen_status_summary["powered_hit_comparison_count"].sum())
+    positive_clonotype = int(
+        antigen_status_summary["positive_powered_clonotype_comparisons"].sum()
+    )
+    positive_cell = int(
+        antigen_status_summary["positive_powered_cell_comparisons"].sum()
+    )
+    powered_comparisons = int(
+        antigen_status_summary["powered_comparison_count"].sum()
+    )
+    comparisons = int(antigen_status_summary["comparison_count"].sum())
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Patient/epitope comparisons: {comparisons}",
+            f"- Powered clonotype comparisons: {powered_comparisons}",
+            f"- Powered comparisons with viral-neighbor hits: {powered_hits}",
+            (
+                "- Powered hit comparisons positive at clonotype level: "
+                f"{positive_clonotype}/{powered_hits}"
+            ),
+            (
+                "- Powered hit comparisons positive at cell level: "
+                f"{positive_cell}/{powered_hits}"
+            ),
+            "",
+            "## By LS status",
+            "",
+            "| LS status | Patients | Powered patients | Powered hits | Positive clonotype | Median log2 OR, clonotypes | Median log2 OR, cells |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for row in antigen_status_summary.to_dict("records"):
+        lines.append(_duzagac_status_markdown_row(row))
+
+    if not antigen_enrichment.empty:
+        top = antigen_enrichment.copy()
+        top["clonotype_comparison_powered"] = top[
+            "clonotype_comparison_powered"
+        ].map(_bool)
+        for column in (
+            "log2_viral_neighbor_clonotype_odds_ratio",
+            "antigen_viral_neighbor_cells",
+            "pan_t_viral_neighbor_cells",
+            "antigen_viral_neighbor_clonotypes",
+            "pan_t_viral_neighbor_clonotypes",
+        ):
+            top[column] = pd.to_numeric(top[column], errors="coerce").fillna(0.0)
+        top = top.loc[
+            top["clonotype_comparison_powered"]
+            & top[
+                [
+                    "antigen_viral_neighbor_cells",
+                    "pan_t_viral_neighbor_cells",
+                    "antigen_viral_neighbor_clonotypes",
+                    "pan_t_viral_neighbor_clonotypes",
+                ]
+            ]
+            .sum(axis=1)
+            .gt(0)
+        ].sort_values(
+            "log2_viral_neighbor_clonotype_odds_ratio",
+            ascending=False,
+        )
+        if not top.empty:
+            lines.extend(
+                [
+                    "",
+                    "## Strongest powered antigen-vs-pan-T rows",
+                    "",
+                    "| Patient | Status | Epitope | Antigen/pan-T clonotypes | Viral clonotypes | log2 OR |",
+                    "| --- | --- | --- | ---: | ---: | ---: |",
+                ]
+            )
+            for row in top.head(5).to_dict("records"):
+                lines.append(_duzagac_antigen_row(row))
+
+    if not clonotype_state_enrichment.empty:
+        top_state = clonotype_state_enrichment.copy()
+        top_state["log2_pseudocount_odds_ratio"] = pd.to_numeric(
+            top_state["log2_pseudocount_odds_ratio"],
+            errors="coerce",
+        ).fillna(0.0)
+        top_state = top_state.sort_values(
+            "log2_pseudocount_odds_ratio",
+            ascending=False,
+        )
+        lines.extend(
+            [
+                "",
+                "## Clonotype state check",
+                "",
+                "| State | Viral-neighbor | Other recurrent | log2 OR | Fisher p |",
+                "| --- | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for row in top_state.head(5).to_dict("records"):
+            lines.append(_duzagac_state_row(row))
+
+    lines.extend(
+        [
+            "",
+            "## Interpretation",
+            "",
+            "The antigen-vs-pan-T view is patient matched, clonotype collapsed, and filtered to comparisons with at least 20 clonotypes on both sides. It asks whether recurrent viral-neighbor LS TCR-beta groups are broader in the antigen-sorted well than in that same patient's pan-T background.",
+            "",
+            "This is not a clinical outcome test: the cohort has three previvors and three survivors, and the matching is exact CDR3-beta/V/J reuse against recurrent LS beta groups rather than prospective paired alpha-beta specificity validation.",
+        ]
+    )
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_recurrent_viral_neighbor_markdown(
     clinical_summary: pd.DataFrame,
     feature_enrichment: pd.DataFrame,
@@ -2585,6 +2715,48 @@ def _recurrent_beta_group_markdown_row(row: dict[str, object]) -> str:
         f"{_markdown_cell(row['best_viral_epitope'])} "
         f"| {int(row['nearest_cdr3b_edit_distance'])} "
         f"| {_markdown_cell(', '.join(flags) if flags else 'none')} |"
+    )
+
+
+def _duzagac_status_markdown_row(row: dict[str, object]) -> str:
+    powered_hits = int(row["powered_hit_comparison_count"])
+    return (
+        f"| {_markdown_cell(row['ls_status'])} "
+        f"| {int(row['patient_count'])} "
+        f"| {int(row['powered_patient_count'])} "
+        f"| {powered_hits}/{int(row['powered_comparison_count'])} "
+        f"| {int(row['positive_powered_clonotype_comparisons'])}/{powered_hits} "
+        f"| {_format_float(row['median_powered_log2_clonotype_odds_ratio'])} "
+        f"| {_format_float(row['median_powered_log2_cell_odds_ratio'])} |"
+    )
+
+
+def _duzagac_antigen_row(row: dict[str, object]) -> str:
+    total = (
+        f"{int(row['antigen_paired_clonotypes'])}/"
+        f"{int(row['pan_t_paired_clonotypes'])}"
+    )
+    viral = (
+        f"{int(row['antigen_viral_neighbor_clonotypes'])}/"
+        f"{int(row['pan_t_viral_neighbor_clonotypes'])}"
+    )
+    return (
+        f"| {_markdown_cell(row['patient_id'])} "
+        f"| {_markdown_cell(row['ls_status'])} "
+        f"| {_markdown_cell(row['epitope_id'])} "
+        f"| {total} "
+        f"| {viral} "
+        f"| {_format_float(row['log2_viral_neighbor_clonotype_odds_ratio'])} |"
+    )
+
+
+def _duzagac_state_row(row: dict[str, object]) -> str:
+    return (
+        f"| {_markdown_cell(row['dominant_cell_state'])} "
+        f"| {int(row['viral_neighbor_state_clonotypes'])} "
+        f"| {int(row['other_recurrent_state_clonotypes'])} "
+        f"| {_format_float(row['log2_pseudocount_odds_ratio'])} "
+        f"| {_format_float(row['fisher_exact_p_value'])} |"
     )
 
 
