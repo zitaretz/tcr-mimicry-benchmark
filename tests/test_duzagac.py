@@ -9,6 +9,7 @@ from tcrmimicry.duzagac import (
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_COLUMNS,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
     DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS,
+    DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_COLUMNS,
     DUZAGAC_ANTIGEN_PAN_T_STATUS_COLUMNS,
     DUZAGAC_BETA_GROUP_MATCH_COLUMNS,
@@ -37,6 +38,7 @@ from tcrmimicry.duzagac import (
     ftp_to_https,
     normalize_10x_vdj_contigs,
     resolve_duzagac_seurat_download,
+    summarize_duzagac_antigen_beta_group_well_modes,
     summarize_duzagac_antigen_pan_t_by_status,
     summarize_duzagac_beta_group_matches_by_sample,
     summarize_duzagac_beta_group_matches_by_status,
@@ -558,6 +560,77 @@ def test_build_duzagac_antigen_beta_group_driver_state_enrichment_uses_well_back
     assert enrichment.loc[0, "background_dominant_state_cells"] == 0
     assert enrichment.loc[0, "driver_dominant_state_fraction"] == 2 / 3
     assert enrichment.loc[0, "dominant_state_log2_pseudocount_odds_ratio"] > 0
+
+
+def test_summarize_duzagac_antigen_beta_group_well_modes_classifies_concentration() -> None:
+    well_modes = summarize_duzagac_antigen_beta_group_well_modes(
+        pd.DataFrame(
+            [
+                {
+                    **_driver("group-a", antigen_match_cells=90),
+                    "cdr3b": "CASSA",
+                    "cell_state_counts": "Tem:60;Tcm:30",
+                    "state_joined_cells": 90,
+                    "dominant_cell_state": "Tem",
+                    "dominant_cell_state_fraction": 60 / 90,
+                },
+                {
+                    **_driver("group-b", antigen_match_cells=10),
+                    "cdr3b": "CASSB",
+                    "cell_state_counts": "Tcm:10",
+                    "state_joined_cells": 10,
+                    "dominant_cell_state": "Tcm",
+                    "dominant_cell_state_fraction": 1.0,
+                },
+                {
+                    **_driver("group-c", antigen_match_cells=40),
+                    "patient_id": "P5",
+                    "epitope_id": "RNF43-3",
+                    "cdr3b": "CASSC",
+                    "cell_state_counts": "Tex:30;Tem:10",
+                    "state_joined_cells": 40,
+                    "dominant_cell_state": "Tex",
+                    "dominant_cell_state_fraction": 0.75,
+                },
+                {
+                    **_driver("group-d", antigen_match_cells=35),
+                    "patient_id": "P5",
+                    "epitope_id": "RNF43-3",
+                    "cdr3b": "CASSD",
+                    "cell_state_counts": "Tem:35",
+                    "state_joined_cells": 35,
+                    "dominant_cell_state": "Tem",
+                    "dominant_cell_state_fraction": 1.0,
+                },
+                {
+                    **_driver("group-e", antigen_match_cells=25),
+                    "patient_id": "P5",
+                    "epitope_id": "RNF43-3",
+                    "cdr3b": "CASSE",
+                    "cell_state_counts": "Tefex:25",
+                    "state_joined_cells": 25,
+                    "dominant_cell_state": "Tefex",
+                    "dominant_cell_state_fraction": 1.0,
+                },
+            ]
+        )
+    )
+
+    assert list(well_modes.columns) == list(DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS)
+    clone_dominated = well_modes.loc[well_modes["epitope_id"].eq("BMPR2")].iloc[0]
+    assert clone_dominated["signal_mode"] == "clone_dominated"
+    assert clone_dominated["viral_like_beta_groups"] == 2
+    assert clone_dominated["viral_like_antigen_cells"] == 100
+    assert clone_dominated["dominant_cdr3b"] == "CASSA"
+    assert clone_dominated["dominant_beta_group_cell_fraction"] == 0.9
+    assert clone_dominated["cell_state_counts"] == "Tem:60;Tcm:40"
+
+    distributed = well_modes.loc[well_modes["epitope_id"].eq("RNF43-3")].iloc[0]
+    assert distributed["signal_mode"] == "distributed"
+    assert distributed["viral_like_beta_groups"] == 3
+    assert distributed["unique_dominant_cell_states"] == 3
+    assert distributed["dominant_beta_group_cell_fraction"] == 0.4
+    assert distributed["beta_group_effective_count"] > 2
 
 
 def test_build_duzagac_gex_state_readiness_links_vdj_to_seurat_object(

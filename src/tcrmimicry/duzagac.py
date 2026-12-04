@@ -240,6 +240,30 @@ DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_ENRICHMENT_COLUMNS = (
     "dominant_state_fisher_exact_p_value",
 )
 
+DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS = (
+    "patient_id",
+    "ls_status",
+    "epitope_id",
+    "antigen_sample_accession",
+    "viral_like_beta_groups",
+    "viral_like_antigen_cells",
+    "state_joined_cells",
+    "dominant_beta_group_id",
+    "dominant_cdr3b",
+    "dominant_best_viral_antigen_species",
+    "dominant_cell_state",
+    "dominant_beta_group_cells",
+    "dominant_beta_group_cell_fraction",
+    "dominant_beta_group_state_fraction",
+    "unique_dominant_cell_states",
+    "cell_state_counts",
+    "beta_group_shannon_entropy",
+    "beta_group_effective_count",
+    "state_shannon_entropy",
+    "state_effective_count",
+    "signal_mode",
+)
+
 DUZAGAC_GEX_STATE_READINESS_COLUMNS = (
     "sample_accession",
     "gex_sample_accession",
@@ -1275,6 +1299,101 @@ def build_duzagac_antigen_beta_group_driver_state_enrichment(
     )
 
 
+def summarize_duzagac_antigen_beta_group_well_modes(
+    driver_states: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize whether each antigen well is clone-dominated or distributed."""
+    if driver_states.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS)
+
+    drivers = driver_states.reindex(
+        columns=DUZAGAC_ANTIGEN_BETA_GROUP_DRIVER_STATE_COLUMNS,
+    ).fillna("")
+    for column in (
+        "antigen_match_cells",
+        "state_joined_cells",
+        "dominant_cell_state_fraction",
+    ):
+        drivers[column] = pd.to_numeric(drivers[column], errors="coerce").fillna(0)
+    drivers = drivers.loc[drivers["antigen_match_cells"].gt(0)].copy()
+    if drivers.empty:
+        return pd.DataFrame(columns=DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS)
+
+    rows = []
+    group_columns = [
+        "patient_id",
+        "ls_status",
+        "epitope_id",
+        "antigen_sample_accession",
+    ]
+    for group_key, group in drivers.groupby(group_columns, dropna=False, sort=True):
+        sample = dict(zip(group_columns, group_key))
+        group = group.sort_values(
+            ["antigen_match_cells", "beta_group_id"],
+            ascending=[False, True],
+        )
+        dominant = group.iloc[0]
+        antigen_counts = [
+            int(count)
+            for count in group["antigen_match_cells"].tolist()
+            if int(count) > 0
+        ]
+        antigen_cells = sum(antigen_counts)
+        state_counts = _sum_state_counts(group["cell_state_counts"])
+        beta_entropy = _shannon_entropy(antigen_counts)
+        state_entropy = _shannon_entropy(list(state_counts.values()))
+        dominant_fraction = _fraction(
+            int(dominant["antigen_match_cells"]),
+            antigen_cells,
+        )
+
+        rows.append(
+            {
+                **sample,
+                "viral_like_beta_groups": int(group["beta_group_id"].nunique()),
+                "viral_like_antigen_cells": antigen_cells,
+                "state_joined_cells": int(group["state_joined_cells"].sum()),
+                "dominant_beta_group_id": _text(dominant["beta_group_id"]),
+                "dominant_cdr3b": _text(dominant["cdr3b"]),
+                "dominant_best_viral_antigen_species": _text(
+                    dominant["best_viral_antigen_species"]
+                ),
+                "dominant_cell_state": _text(dominant["dominant_cell_state"]),
+                "dominant_beta_group_cells": int(dominant["antigen_match_cells"]),
+                "dominant_beta_group_cell_fraction": dominant_fraction,
+                "dominant_beta_group_state_fraction": float(
+                    dominant["dominant_cell_state_fraction"]
+                ),
+                "unique_dominant_cell_states": int(
+                    group["dominant_cell_state"].map(_text).loc[lambda x: x.ne("")].nunique()
+                ),
+                "cell_state_counts": _format_state_counts(state_counts),
+                "beta_group_shannon_entropy": beta_entropy,
+                "beta_group_effective_count": math.exp(beta_entropy),
+                "state_shannon_entropy": state_entropy,
+                "state_effective_count": math.exp(state_entropy),
+                "signal_mode": _duzagac_signal_mode(
+                    len(antigen_counts),
+                    dominant_fraction,
+                    math.exp(beta_entropy),
+                ),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_COLUMNS,
+    ).sort_values(
+        [
+            "dominant_beta_group_cell_fraction",
+            "viral_like_antigen_cells",
+            "viral_like_beta_groups",
+        ],
+        ascending=[False, False, False],
+        ignore_index=True,
+    )
+
+
 def _empty_driver_state_enrichment_row(
     driver: dict[str, object],
     background_state_joined_cells: int = 0,
@@ -2162,6 +2281,49 @@ def _median_numeric(values: pd.Series) -> float:
         return 0.0
 
     return float(numeric.median())
+
+
+def _sum_state_counts(values: pd.Series) -> dict[str, int]:
+    totals: dict[str, int] = {}
+    for value in values:
+        for field in _text(value).split(";"):
+            state, sep, count = field.rpartition(":")
+            if not sep:
+                continue
+            parsed = _int(count) or 0
+            if state and parsed > 0:
+                totals[state] = totals.get(state, 0) + parsed
+
+    return totals
+
+
+def _format_state_counts(counts: dict[str, int]) -> str:
+    ordered = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return ";".join(f"{state}:{count}" for state, count in ordered)
+
+
+def _shannon_entropy(counts: list[int]) -> float:
+    total = sum(count for count in counts if count > 0)
+    if total <= 0:
+        return 0.0
+
+    return -sum(
+        (count / total) * math.log(count / total)
+        for count in counts
+        if count > 0
+    )
+
+
+def _duzagac_signal_mode(
+    beta_group_count: int,
+    top_fraction: float,
+    effective_beta_groups: float,
+) -> str:
+    if top_fraction >= 0.75:
+        return "clone_dominated"
+    if beta_group_count >= 3 and effective_beta_groups >= 2:
+        return "distributed"
+    return "oligoclonal"
 
 
 def _clean_cdr3(value: object) -> str:
