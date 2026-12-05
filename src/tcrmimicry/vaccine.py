@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.stats import fisher_exact
 
 from tcrmimicry.duzagac import normalize_10x_vdj_contigs
 from tcrmimicry.scoring import edit_distance
@@ -104,6 +106,25 @@ PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS = (
     "viral_beta_status",
     "alpha_beta_count",
     "paired_cell_count",
+)
+
+PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS = (
+    "patient_id",
+    "pre_vaccine_alpha_beta_count",
+    "post_alpha_beta_count",
+    "preexisting_alpha_beta_count",
+    "not_seen_pre_alpha_beta_count",
+    "preexisting_viral_beta_count",
+    "preexisting_exact_count",
+    "preexisting_one_edit_count",
+    "not_seen_pre_viral_beta_count",
+    "not_seen_pre_exact_count",
+    "not_seen_pre_one_edit_count",
+    "preexisting_viral_beta_fraction",
+    "not_seen_pre_viral_beta_fraction",
+    "log2_pseudocount_odds_ratio",
+    "fisher_exact_odds_ratio",
+    "fisher_exact_p_value",
 )
 
 RCC_VACCINE_TCR_COLUMNS = (
@@ -498,6 +519,62 @@ def build_pdac_vaccine_viral_trajectory(
         )
         .loc[:, PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS]
     )
+
+
+def build_pdac_vaccine_recall_viral_enrichment(
+    paired_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 1,
+) -> pd.DataFrame:
+    """Test whether pre-vaccine-recalled PDAC TCRs are viral-beta enriched."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+
+    alpha_betas = _pdac_vaccine_alpha_beta_clones(paired_tcrs)
+    viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
+    if alpha_betas.empty or viral.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
+
+    key_columns = ("cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj")
+    post = alpha_betas.loc[alpha_betas["phase"].eq("post_vaccine")]
+    if post.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
+
+    lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
+    distance_cache: dict[str, int | None] = {}
+    rows = []
+    for patient_id, patient_post in post.groupby("patient_id", sort=False):
+        patient_pre = alpha_betas.loc[
+            alpha_betas["patient_id"].eq(patient_id)
+            & alpha_betas["phase"].eq("pre_vaccine")
+        ]
+        if patient_pre.empty:
+            continue
+
+        pre_keys = set(patient_pre.loc[:, key_columns].itertuples(index=False, name=None))
+        patient_post = patient_post.drop_duplicates([*key_columns]).copy()
+        patient_post["preexisting"] = (
+            patient_post.loc[:, key_columns].apply(tuple, axis=1).isin(pre_keys)
+        )
+        patient_post["viral_beta_status"] = patient_post["cdr3b"].map(
+            lambda cdr3b: _rcc_viral_beta_status(
+                _nearest_cached_viral_cdr3b_distance(
+                    cdr3b,
+                    lookup,
+                    max_cdr3b_edit_distance,
+                    distance_cache,
+                )
+            )
+        )
+        rows.append(
+            _pdac_vaccine_recall_viral_enrichment_row(
+                patient_id=patient_id,
+                pre_vaccine_alpha_beta_count=len(pre_keys),
+                clones=patient_post,
+            )
+        )
+
+    return pd.DataFrame(rows, columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
 
 
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
@@ -1220,6 +1297,70 @@ def _nearest_cached_viral_cdr3b_distance(
         )
 
     return distance_cache[cdr3b]
+
+
+def _pdac_vaccine_recall_viral_enrichment_row(
+    patient_id: str,
+    pre_vaccine_alpha_beta_count: int,
+    clones: pd.DataFrame,
+) -> dict[str, object]:
+    preexisting = clones.loc[clones["preexisting"]]
+    not_seen_pre = clones.loc[~clones["preexisting"]]
+
+    preexisting_exact = _viral_status_count(preexisting, "exact")
+    preexisting_one_edit = _viral_status_count(preexisting, "one_edit")
+    preexisting_viral = preexisting_exact + preexisting_one_edit
+    not_seen_pre_exact = _viral_status_count(not_seen_pre, "exact")
+    not_seen_pre_one_edit = _viral_status_count(not_seen_pre, "one_edit")
+    not_seen_pre_viral = not_seen_pre_exact + not_seen_pre_one_edit
+
+    preexisting_total = len(preexisting)
+    not_seen_pre_total = len(not_seen_pre)
+    preexisting_none = preexisting_total - preexisting_viral
+    not_seen_pre_none = not_seen_pre_total - not_seen_pre_viral
+
+    fisher = fisher_exact(
+        [
+            [preexisting_viral, preexisting_none],
+            [not_seen_pre_viral, not_seen_pre_none],
+        ],
+    )
+    odds_ratio = (
+        (preexisting_viral + 0.5)
+        * (not_seen_pre_none + 0.5)
+        / ((preexisting_none + 0.5) * (not_seen_pre_viral + 0.5))
+    )
+
+    return {
+        "patient_id": patient_id,
+        "pre_vaccine_alpha_beta_count": pre_vaccine_alpha_beta_count,
+        "post_alpha_beta_count": len(clones),
+        "preexisting_alpha_beta_count": preexisting_total,
+        "not_seen_pre_alpha_beta_count": not_seen_pre_total,
+        "preexisting_viral_beta_count": preexisting_viral,
+        "preexisting_exact_count": preexisting_exact,
+        "preexisting_one_edit_count": preexisting_one_edit,
+        "not_seen_pre_viral_beta_count": not_seen_pre_viral,
+        "not_seen_pre_exact_count": not_seen_pre_exact,
+        "not_seen_pre_one_edit_count": not_seen_pre_one_edit,
+        "preexisting_viral_beta_fraction": (
+            preexisting_viral / preexisting_total
+            if preexisting_total
+            else float("nan")
+        ),
+        "not_seen_pre_viral_beta_fraction": (
+            not_seen_pre_viral / not_seen_pre_total
+            if not_seen_pre_total
+            else float("nan")
+        ),
+        "log2_pseudocount_odds_ratio": math.log2(odds_ratio),
+        "fisher_exact_odds_ratio": float(fisher.statistic),
+        "fisher_exact_p_value": float(fisher.pvalue),
+    }
+
+
+def _viral_status_count(clones: pd.DataFrame, status: str) -> int:
+    return int(clones["viral_beta_status"].eq(status).sum())
 
 
 def _rcc_viral_beta_matched_null_row(

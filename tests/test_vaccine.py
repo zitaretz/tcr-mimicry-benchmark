@@ -9,6 +9,7 @@ from tcrmimicry.vaccine import (
     build_pdac_geo_sample_access,
     build_pdac_vaccine_paired_tcrs,
     build_pdac_vaccine_preexisting_clone_summary,
+    build_pdac_vaccine_recall_viral_enrichment,
     build_pdac_vaccine_tcr_sample_manifest,
     build_pdac_vaccine_viral_trajectory,
     build_rcc_vaccine_expanded_tcrs,
@@ -257,6 +258,92 @@ def test_build_pdac_vaccine_viral_trajectory_scores_recalled_alpha_betas() -> No
     assert counts.loc[("preexisting", "exact")] == 1
     assert counts.loc[("not_seen_pre", "one_edit")] == 1
     assert counts.loc[("not_seen_pre", "none")] == 1
+
+
+def test_build_pdac_vaccine_recall_viral_enrichment_counts_unique_post_clones() -> None:
+    enrichment = build_pdac_vaccine_recall_viral_enrichment(
+        paired_tcrs=pd.DataFrame(
+            [
+                _pdac_paired_tcr(
+                    "pre:1",
+                    "CTMS1",
+                    "pre_vaccine",
+                    "presurgery",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pre:2",
+                    "CTMS1",
+                    "pre_vaccine",
+                    "presurgery",
+                    "CAASGGGQGNLIF",
+                    "CASSGGGYEQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv1:1",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv5:1",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv5",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv1:2",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASAATQGNLIF",
+                    "CASSAATQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv1:3",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASGGGQGNLIF",
+                    "CASSGGGYEQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv1:4",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASTTTQGNLIF",
+                    "CASSGGGNEQYF",
+                ),
+                _pdac_paired_tcr(
+                    "pcv1:5",
+                    "CTMS10",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+            ]
+        ),
+        viral_tcrs=pd.DataFrame([_viral_beta("vdjdb:exact", cdr3b="CASSAAAQYF")]),
+    )
+
+    assert enrichment["patient_id"].tolist() == ["CTMS1"]
+    row = enrichment.iloc[0]
+    assert row["pre_vaccine_alpha_beta_count"] == 2
+    assert row["post_alpha_beta_count"] == 4
+    assert row["preexisting_alpha_beta_count"] == 2
+    assert row["not_seen_pre_alpha_beta_count"] == 2
+    assert row["preexisting_viral_beta_count"] == 1
+    assert row["not_seen_pre_viral_beta_count"] == 1
+    assert row["preexisting_exact_count"] == 1
+    assert row["not_seen_pre_one_edit_count"] == 1
+    assert row["log2_pseudocount_odds_ratio"] == 0.0
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:

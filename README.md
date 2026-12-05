@@ -99,6 +99,7 @@ python scripts/fetch_pdac_vaccine_tcr_contigs.py
 python scripts/build_pdac_vaccine_tcrs.py
 python scripts/build_pdac_vaccine_preexisting_summary.py
 python scripts/build_pdac_vaccine_viral_trajectory.py
+python scripts/build_pdac_vaccine_recall_enrichment.py
 ```
 
 This writes `data/processed/pdac_vaccine_paired_tcrs.tsv`,
@@ -106,7 +107,8 @@ This writes `data/processed/pdac_vaccine_paired_tcrs.tsv`,
 `results/tables/pdac_vaccine_preexisting_clone_summary.tsv`. The viral
 trajectory script additionally writes
 `results/tables/pdac_vaccine_viral_trajectory.tsv` and
-`results/figures/pdac_vaccine_viral_trajectory.png`.
+`results/figures/pdac_vaccine_viral_trajectory.png`; the recall enrichment
+script writes `results/tables/pdac_vaccine_recall_viral_enrichment.tsv`.
 
 ## GEO inventory
 
