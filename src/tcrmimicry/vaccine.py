@@ -96,6 +96,16 @@ PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS = (
     "recalled_alpha_beta_fraction",
 )
 
+PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS = (
+    "patient_id",
+    "sample_accession",
+    "timepoint",
+    "preexisting_status",
+    "viral_beta_status",
+    "alpha_beta_count",
+    "paired_cell_count",
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -417,6 +427,77 @@ def build_pdac_vaccine_preexisting_clone_summary(
         )
 
     return pd.DataFrame(rows, columns=PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS)
+
+
+def build_pdac_vaccine_viral_trajectory(
+    paired_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 1,
+) -> pd.DataFrame:
+    """Score post-vaccine paired PDAC TCRs by pre-existence and viral beta status."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+
+    alpha_betas = _pdac_vaccine_alpha_beta_clones(paired_tcrs)
+    viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
+    if alpha_betas.empty or viral.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS)
+
+    key_columns = ("cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj")
+    preexisting = {
+        patient_id: set(group.loc[:, key_columns].itertuples(index=False, name=None))
+        for patient_id, group in alpha_betas.loc[alpha_betas["phase"].eq("pre_vaccine")].groupby(
+            "patient_id", sort=False
+        )
+    }
+
+    lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
+    distance_cache: dict[str, int | None] = {}
+    rows = []
+    for clone in alpha_betas.loc[alpha_betas["phase"].eq("post_vaccine")].itertuples(index=False):
+        clone_key = tuple(getattr(clone, column) for column in key_columns)
+        patient_preexisting = preexisting.get(clone.patient_id, set())
+        distance = _nearest_cached_viral_cdr3b_distance(
+            clone.cdr3b,
+            lookup,
+            max_cdr3b_edit_distance,
+            distance_cache,
+        )
+        rows.append(
+            {
+                "patient_id": clone.patient_id,
+                "sample_accession": clone.sample_accession,
+                "timepoint": clone.timepoint,
+                "preexisting_status": (
+                    "preexisting" if clone_key in patient_preexisting else "not_seen_pre"
+                ),
+                "viral_beta_status": _rcc_viral_beta_status(distance),
+                "paired_cell_count": clone.paired_cell_count,
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS)
+
+    trajectory = pd.DataFrame(rows)
+    return (
+        trajectory.groupby(
+            [
+                "patient_id",
+                "sample_accession",
+                "timepoint",
+                "preexisting_status",
+                "viral_beta_status",
+            ],
+            sort=False,
+            as_index=False,
+        )
+        .agg(
+            alpha_beta_count=("paired_cell_count", "size"),
+            paired_cell_count=("paired_cell_count", "sum"),
+        )
+        .loc[:, PDAC_VACCINE_VIRAL_TRAJECTORY_COLUMNS]
+    )
 
 
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
@@ -785,6 +866,48 @@ def _pdac_clonotype_table_from_contigs(contigs: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _pdac_vaccine_alpha_beta_clones(paired_tcrs: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "patient_id",
+        "sample_accession",
+        "timepoint",
+        "phase",
+        "cdr3a",
+        "trav",
+        "traj",
+        "cdr3b",
+        "trbv",
+        "trbj",
+    )
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=(*columns, "paired_cell_count"))
+
+    tcrs = paired_tcrs.copy()
+    for column in ("cdr3a", "cdr3b"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].map(_clean_cdr3)
+    for column in ("trav", "traj", "trbv", "trbj"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].map(_clean_tcr_gene)
+    for column in ("patient_id", "sample_accession", "timepoint", "phase"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].fillna("").astype(str).str.strip()
+
+    complete = tcrs.loc[tcrs[list(columns)].ne("").all(axis=1), list(columns)]
+    if complete.empty:
+        return pd.DataFrame(columns=(*columns, "paired_cell_count"))
+
+    return (
+        complete.groupby(list(columns), sort=False)
+        .size()
+        .rename("paired_cell_count")
+        .reset_index()
+    )
+
+
 def _prepare_rcc_vaccine_tcrs(expanded_tcrs: pd.DataFrame) -> pd.DataFrame:
     tcrs = expanded_tcrs.copy()
     for column in RCC_VACCINE_TCR_COLUMNS:
@@ -1069,20 +1192,34 @@ def _viral_beta_status_totals(
     exact_total = 0
     one_edit_total = 0
     for cdr3b in cdr3bs:
-        if cdr3b not in distance_cache:
-            distance_cache[cdr3b] = _nearest_viral_cdr3b_distance(
-                cdr3b,
-                lookup,
-                max_cdr3b_edit_distance,
-            )
-
-        distance = distance_cache[cdr3b]
+        distance = _nearest_cached_viral_cdr3b_distance(
+            cdr3b,
+            lookup,
+            max_cdr3b_edit_distance,
+            distance_cache,
+        )
         if distance == 0:
             exact_total += 1
         elif distance is not None:
             one_edit_total += 1
 
     return exact_total, one_edit_total
+
+
+def _nearest_cached_viral_cdr3b_distance(
+    cdr3b: str,
+    lookup: _ViralCdr3bDeleteLookup,
+    max_cdr3b_edit_distance: int,
+    distance_cache: dict[str, int | None],
+) -> int | None:
+    if cdr3b not in distance_cache:
+        distance_cache[cdr3b] = _nearest_viral_cdr3b_distance(
+            cdr3b,
+            lookup,
+            max_cdr3b_edit_distance,
+        )
+
+    return distance_cache[cdr3b]
 
 
 def _rcc_viral_beta_matched_null_row(

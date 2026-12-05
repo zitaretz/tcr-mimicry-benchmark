@@ -10,6 +10,7 @@ from tcrmimicry.vaccine import (
     build_pdac_vaccine_paired_tcrs,
     build_pdac_vaccine_preexisting_clone_summary,
     build_pdac_vaccine_tcr_sample_manifest,
+    build_pdac_vaccine_viral_trajectory,
     build_rcc_vaccine_expanded_tcrs,
     build_rcc_vaccine_viral_beta_chain_summary,
     build_rcc_vaccine_viral_beta_matched_null,
@@ -209,6 +210,53 @@ def test_build_pdac_vaccine_preexisting_clone_summary_counts_exact_recall() -> N
     assert ctms1["recalled_alpha_beta_fraction"] == 0.5
     assert ctms2["pre_vaccine_alpha_beta_count"] == 0
     assert ctms2["recalled_alpha_beta_count"] == 0
+
+
+def test_build_pdac_vaccine_viral_trajectory_scores_recalled_alpha_betas() -> None:
+    trajectory = build_pdac_vaccine_viral_trajectory(
+        paired_tcrs=pd.DataFrame(
+            [
+                _pdac_paired_tcr(
+                    "pre:1",
+                    "CTMS1",
+                    "pre_vaccine",
+                    "presurgery",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+                _pdac_paired_tcr(
+                    "post:1",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASAAAQGNLIF",
+                    "CASSAAAQYF",
+                ),
+                _pdac_paired_tcr(
+                    "post:2",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASAATQGNLIF",
+                    "CASSAATQYF",
+                ),
+                _pdac_paired_tcr(
+                    "post:3",
+                    "CTMS1",
+                    "post_vaccine",
+                    "pcv1",
+                    "CAASGGGQGNLIF",
+                    "CASSGGGYEQYF",
+                ),
+            ]
+        ),
+        viral_tcrs=pd.DataFrame([_viral_beta("vdjdb:exact", cdr3b="CASSAAAQYF")]),
+    )
+
+    counts = trajectory.set_index(["preexisting_status", "viral_beta_status"])["alpha_beta_count"]
+    assert counts.loc[("preexisting", "exact")] == 1
+    assert counts.loc[("not_seen_pre", "one_edit")] == 1
+    assert counts.loc[("not_seen_pre", "none")] == 1
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:

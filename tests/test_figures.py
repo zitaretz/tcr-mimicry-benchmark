@@ -28,6 +28,7 @@ from tcrmimicry.figures import (
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
+    PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
@@ -56,6 +57,7 @@ from tcrmimicry.figures import (
     plot_duzagac_antigen_beta_group_well_modes,
     plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
+    plot_pdac_vaccine_viral_trajectory,
     plot_rcc_vaccine_viral_beta_summary,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
@@ -95,6 +97,7 @@ from tcrmimicry.figures import (
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
+    save_pdac_vaccine_viral_trajectory_figure,
     save_rcc_vaccine_viral_beta_summary_figure,
     save_recurrent_viral_epitope_sensitivity_figure,
     save_recurrent_viral_feature_enrichment_figure,
@@ -452,6 +455,19 @@ def test_plot_rcc_vaccine_viral_beta_summary_writes_png(tmp_path: Path) -> None:
     out = save_rcc_vaccine_viral_beta_summary_figure(
         figure,
         tmp_path / RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_pdac_vaccine_viral_trajectory_writes_png(tmp_path: Path) -> None:
+    figure = plot_pdac_vaccine_viral_trajectory(_pdac_vaccine_viral_trajectory())
+
+    out = save_pdac_vaccine_viral_trajectory_figure(
+        figure,
+        tmp_path / PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1285,6 +1301,26 @@ def _rcc_vaccine_viral_beta_chain_summary() -> pd.DataFrame:
             "best_cdr3b_edit_similarity": [1, 0.9, 0, 0.92, 0, 1],
             "viral_species_count": [2, 1, 0, 2, 0, 1],
             "viral_species": ["CMV;YFV", "EBV", "", "CMV;EBV", "", "YFV"],
+        }
+    )
+
+
+def _pdac_vaccine_viral_trajectory() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["CTMS1"] * 5,
+            "sample_accession": ["GSM1", "GSM1", "GSM1", "GSM2", "GSM2"],
+            "timepoint": ["pcv1", "pcv1", "pcv1", "followup4", "followup4"],
+            "preexisting_status": [
+                "preexisting",
+                "preexisting",
+                "not_seen_pre",
+                "preexisting",
+                "not_seen_pre",
+            ],
+            "viral_beta_status": ["exact", "none", "one_edit", "one_edit", "none"],
+            "alpha_beta_count": [3, 17, 80, 4, 96],
+            "paired_cell_count": [4, 22, 100, 4, 120],
         }
     )
 

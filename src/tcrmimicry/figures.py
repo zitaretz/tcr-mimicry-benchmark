@@ -95,6 +95,7 @@ DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT = (
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT = "rcc_vaccine_viral_beta_summary.png"
+PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT = "pdac_vaccine_viral_trajectory.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2010,6 +2011,158 @@ def plot_rcc_vaccine_viral_beta_summary(chain_summary: pd.DataFrame) -> Figure:
     axis.legend(loc="lower right", frameon=False, fontsize=8)
 
     for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_pdac_vaccine_viral_trajectory(
+    trajectory: pd.DataFrame,
+    patient_id: str = "CTMS1",
+) -> Figure:
+    """Plot post-vaccine PDAC paired TCR recall and viral beta-neighbor status."""
+    if trajectory.empty:
+        raise ValueError("Cannot plot an empty PDAC vaccine viral trajectory table.")
+
+    preexisting_order = ("preexisting", "not_seen_pre")
+    viral_order = ("exact", "one_edit", "none")
+    status_order = tuple(
+        (preexisting_status, viral_status)
+        for preexisting_status in preexisting_order
+        for viral_status in viral_order
+    )
+    status_labels = {
+        ("preexisting", "exact"): "pre-existing; exact viral beta",
+        ("preexisting", "one_edit"): "pre-existing; 1-edit viral beta",
+        ("preexisting", "none"): "pre-existing; no viral beta",
+        ("not_seen_pre", "exact"): "not seen pre; exact viral beta",
+        ("not_seen_pre", "one_edit"): "not seen pre; 1-edit viral beta",
+        ("not_seen_pre", "none"): "not seen pre; no viral beta",
+    }
+    status_colors = {
+        ("preexisting", "exact"): "#006d2c",
+        ("preexisting", "one_edit"): "#08519c",
+        ("preexisting", "none"): "#969696",
+        ("not_seen_pre", "exact"): "#74c476",
+        ("not_seen_pre", "one_edit"): "#6baed6",
+        ("not_seen_pre", "none"): "#d9d9d9",
+    }
+
+    plot_df = trajectory.copy()
+    for column in (
+        "patient_id",
+        "sample_accession",
+        "timepoint",
+        "preexisting_status",
+        "viral_beta_status",
+    ):
+        plot_df[column] = plot_df[column].fillna("").astype(str).str.strip()
+    plot_df["alpha_beta_count"] = pd.to_numeric(
+        plot_df["alpha_beta_count"],
+        errors="coerce",
+    ).fillna(0)
+    plot_df["preexisting_status"] = plot_df["preexisting_status"].where(
+        plot_df["preexisting_status"].isin(preexisting_order),
+        "not_seen_pre",
+    )
+    plot_df["viral_beta_status"] = plot_df["viral_beta_status"].where(
+        plot_df["viral_beta_status"].isin(viral_order),
+        "none",
+    )
+    plot_df = plot_df.loc[plot_df["patient_id"].eq(patient_id)]
+    if plot_df.empty:
+        raise ValueError(f"PDAC vaccine viral trajectory has no rows for {patient_id}.")
+
+    sample_order = (
+        plot_df.loc[:, ["sample_accession", "timepoint"]]
+        .drop_duplicates()
+        .sort_values(
+            ["timepoint", "sample_accession"],
+            key=_pdac_timepoint_sort_values,
+        )
+        .reset_index(drop=True)
+    )
+    count_lookup = (
+        plot_df.groupby(
+            [
+                "sample_accession",
+                "timepoint",
+                "preexisting_status",
+                "viral_beta_status",
+            ],
+            sort=False,
+        )["alpha_beta_count"]
+        .sum()
+        .to_dict()
+    )
+
+    totals = []
+    for sample in sample_order.itertuples(index=False):
+        totals.append(
+            sum(
+                count_lookup.get(
+                    (
+                        sample.sample_accession,
+                        sample.timepoint,
+                        preexisting_status,
+                        viral_status,
+                    ),
+                    0,
+                )
+                for preexisting_status, viral_status in status_order
+            )
+        )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(8.6, 4.4), layout="constrained")
+
+    positions = list(range(len(sample_order)))
+    bottom = pd.Series(0.0, index=sample_order.index)
+    for preexisting_status, viral_status in status_order:
+        height = []
+        for sample, total in zip(sample_order.itertuples(index=False), totals):
+            count = count_lookup.get(
+                (
+                    sample.sample_accession,
+                    sample.timepoint,
+                    preexisting_status,
+                    viral_status,
+                ),
+                0,
+            )
+            height.append(float(count) / float(total) if total else 0.0)
+
+        axis.bar(
+            positions,
+            height,
+            bottom=bottom,
+            width=0.7,
+            color=status_colors[(preexisting_status, viral_status)],
+            label=status_labels[(preexisting_status, viral_status)],
+        )
+        bottom += pd.Series(height, index=sample_order.index)
+
+    axis.set_xticks(positions, labels=sample_order["timepoint"], rotation=35, ha="right")
+    axis.set_ylim(0, 1)
+    axis.set_ylabel("Fraction of unique post-vaccine paired alpha-beta TCRs")
+    axis.set_title(
+        f"{patient_id} exact pre-vaccine TCR recall and viral beta-neighbor status",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(
+        loc="center left",
+        bbox_to_anchor=(1.02, 0.5),
+        frameon=False,
+        fontsize=8,
+    )
+
+    for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
 
     return figure
@@ -4440,6 +4593,17 @@ def save_rcc_vaccine_viral_beta_summary_figure(
     return out
 
 
+def save_pdac_vaccine_viral_trajectory_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the PDAC vaccine viral trajectory figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_clinical_signal_dashboard_figure(
     figure: Figure,
     out: Path,
@@ -5009,6 +5173,28 @@ def _rcc_phenotype_sort_key(phenotype: object) -> int:
         "CD8": 1,
         "Unresolved": 2,
     }.get(str(phenotype), 99)
+
+
+def _pdac_timepoint_sort_values(values: pd.Series) -> pd.Series:
+    if values.name != "timepoint":
+        return values
+
+    return values.fillna("").astype(str).map(_pdac_timepoint_sort_key)
+
+
+def _pdac_timepoint_sort_key(timepoint: str) -> tuple[int, int, str]:
+    if timepoint == "presurgery":
+        return 0, 0, timepoint
+    if timepoint == "atezo":
+        return 1, 0, timepoint
+
+    for order, prefix in ((2, "pcv"), (3, "mFOL"), (4, "followup")):
+        if timepoint.startswith(prefix):
+            suffix = timepoint.removeprefix(prefix)
+            index = int(suffix or 0) if suffix.isdigit() else 0
+            return order, index, timepoint
+
+    return 99, 0, timepoint
 
 
 def _rank_offsets(ranks: pd.Series) -> pd.Series:
