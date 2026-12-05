@@ -127,6 +127,11 @@ PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS = (
     "fisher_exact_p_value",
 )
 
+PDAC_VACCINE_RECALL_VIRAL_EXPANSION_SENSITIVITY_COLUMNS = (
+    "min_post_paired_cell_count",
+    *PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS,
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -525,10 +530,13 @@ def build_pdac_vaccine_recall_viral_enrichment(
     paired_tcrs: pd.DataFrame,
     viral_tcrs: pd.DataFrame,
     max_cdr3b_edit_distance: int = 1,
+    min_post_paired_cell_count: int = 1,
 ) -> pd.DataFrame:
     """Test whether pre-vaccine-recalled PDAC TCRs are viral-beta enriched."""
     if max_cdr3b_edit_distance < 0:
         raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if min_post_paired_cell_count < 1:
+        raise ValueError("min_post_paired_cell_count must be positive.")
 
     alpha_betas = _pdac_vaccine_alpha_beta_clones(paired_tcrs)
     viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
@@ -539,6 +547,24 @@ def build_pdac_vaccine_recall_viral_enrichment(
     post = alpha_betas.loc[alpha_betas["phase"].eq("post_vaccine")]
     if post.empty:
         return pd.DataFrame(columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
+
+    post_counts = (
+        post.groupby(["patient_id", *key_columns], sort=False)["paired_cell_count"]
+        .sum()
+        .rename("post_paired_cell_count")
+        .reset_index()
+    )
+    eligible = post_counts.loc[
+        post_counts["post_paired_cell_count"].ge(min_post_paired_cell_count)
+    ]
+    if eligible.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
+
+    post = post.merge(
+        eligible.loc[:, ["patient_id", *key_columns]],
+        on=["patient_id", *key_columns],
+        how="inner",
+    )
 
     lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
     distance_cache: dict[str, int | None] = {}
@@ -575,6 +601,35 @@ def build_pdac_vaccine_recall_viral_enrichment(
         )
 
     return pd.DataFrame(rows, columns=PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS)
+
+
+def build_pdac_vaccine_recall_viral_expansion_sensitivity(
+    paired_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    min_post_paired_cell_counts: tuple[int, ...] = (1, 2, 5, 10, 20, 50, 100),
+    max_cdr3b_edit_distance: int = 1,
+) -> pd.DataFrame:
+    """Sweep post-vaccine clone-size cutoffs for PDAC recall viral enrichment."""
+    rows = []
+    for min_count in min_post_paired_cell_counts:
+        enrichment = build_pdac_vaccine_recall_viral_enrichment(
+            paired_tcrs=paired_tcrs,
+            viral_tcrs=viral_tcrs,
+            max_cdr3b_edit_distance=max_cdr3b_edit_distance,
+            min_post_paired_cell_count=min_count,
+        )
+        for row in enrichment.to_dict("records"):
+            rows.append(
+                {
+                    "min_post_paired_cell_count": min_count,
+                    **row,
+                }
+            )
+
+    return pd.DataFrame(
+        rows,
+        columns=PDAC_VACCINE_RECALL_VIRAL_EXPANSION_SENSITIVITY_COLUMNS,
+    )
 
 
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
