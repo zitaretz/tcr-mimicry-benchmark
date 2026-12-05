@@ -7,6 +7,52 @@ frameshift-neoantigen TCR data into a single schema, then compare those TCRs
 against viral specificity datasets with HLA-aware, generation-probability-aware
 baselines before training any model.
 
+## Results at a glance
+
+**Question.** Do validated Lynch syndrome frameshift-neoantigen TCRs have
+public viral-specific neighbours that could mark pathogen-primed clones able to
+cross-recognize shared MMRd tumour antigens?
+
+**Approach.** The benchmark normalizes LS neoantigen-specific TCRs, compares
+them with viral specificity data using HLA-aware nearest-neighbour screens,
+generation-probability-aware negative controls, matched recurrent-clone nulls
+and sensitivity analyses, then sends the paired-alpha-beta shortlist through
+Boltz TCR-pMHC modelling with matched wrong-pMHC decoys.
+
+**Main LS result so far.** A broad recurrent LS beta-chain scan found 957
+viral-neighbour beta groups among 2,544 recurrent LS beta groups. Those
+viral-neighbour groups are enriched in LS blood/PBMC source labels after an
+epitope/HLA/source-matched null: any blood was 283/957 observed versus 233/957
+at the null median, survivor blood was 210/957 versus 183/957 and previvor
+blood was 209/957 versus 188/957 (`p_ge = 0.000999` for all three). The
+tumour/adenoma overlap is still sparse, at 15/957 observed versus 13/957 at the
+matched-null median (`p_ge = 0.0669`), so this is a blood-repertoire signal,
+not yet an outcome-matched protection result.
+
+![Matched recurrent LS viral-neighbour blood signal](docs/figures/ls_recurrent_viral_robustness_dashboard.png)
+
+**Structural filter.** A paired-alpha-beta shortlist produced 20 LS/viral
+candidates. Completed Boltz runs currently cover nine candidates with matched
+wrong-pMHC decoys; seven have observed LS/viral cross-docks, and four of 10 LS
+clones have at least one candidate whose observed viral cross-dock beats every
+matched decoy by ipTM.
+
+![Clone-level Boltz decoy specificity with LS clinical context](docs/figures/ls_viral_structure_support.png)
+
+**Cancer-vaccine check.** Public paired-alpha-beta TCR data from the PDAC
+autogene-cevumeran study did not show viral-beta enrichment among CTMS1 clones
+already seen before vaccination: 188/610 pre-existing post-vaccine clones
+versus 7,674/24,068 clones not seen pre-vaccine had exact or one-edit VDJdb
+viral beta-chain neighbours (`Fisher p = 0.598`).
+
+## Reproduce the local outputs
+
+```bash
+source .venv/bin/activate
+python scripts/rebuild_local_outputs.py
+python scripts/check_rebuilt_outputs.py
+```
+
 ## Initial scope
 
 - **Disease context:** Lynch syndrome / MMRd shared frameshift neoantigens
