@@ -42,6 +42,7 @@ from tcrmimicry.clinical import (
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
+    build_unified_structure_decoy_clinical_context,
     summarize_clinical_groups,
 )
 from tcrmimicry.matches import recurrent_clonotype_row_id
@@ -208,6 +209,74 @@ def test_build_structure_decoy_clinical_context_returns_empty_schema() -> None:
 
     assert context.empty
     assert list(context.columns) == list(STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+
+def test_build_unified_structure_decoy_clinical_context_appends_followup_batch() -> None:
+    shortlist = pd.concat(
+        [
+            _candidate_shortlist(),
+            pd.DataFrame(
+                [
+                    _candidate(
+                        "ls_viral_candidate:followup",
+                        "duzagac_2026:MSH3_C1",
+                        "MSH3",
+                        "CMV",
+                        "FLLALWECSL",
+                    )
+                ]
+            ),
+        ],
+        ignore_index=True,
+    )
+    candidate_context = build_candidate_clinical_overlap(shortlist, _validated_tcrs())
+    first_batch_context = build_structure_decoy_clinical_context(
+        structure_clinical_context=build_structure_clinical_context(
+            candidate_clinical_overlap=build_candidate_clinical_overlap(
+                _candidate_shortlist(),
+                _validated_tcrs(),
+            ),
+            pair_geometry=_pair_geometry(),
+            contact_overlap=_contact_overlap(),
+            cross_dock_contact_summary=_cross_dock_contact_summary(),
+        ),
+        boltz_decoy_null=_boltz_decoy_null(),
+    )
+    followup_decoy_null = pd.DataFrame(
+        [
+            {
+                "selection_rank": 1,
+                "candidate_id": "ls_viral_candidate:followup",
+                "decoy_kind": "ls_tcr_on_decoy_viral_pmhc",
+                "observed_cross_dock_completed": True,
+                "completed_decoy_count": 2,
+                "iptm_decoys_ge_observed": 0,
+                "observed_iptm": 0.91,
+                "decoy_iptm_max": 0.88,
+                "observed_iptm_minus_decoy_median": 0.04,
+            }
+        ]
+    )
+
+    context = build_unified_structure_decoy_clinical_context(
+        first_batch_decoy_context=first_batch_context,
+        candidate_clinical_overlap=candidate_context,
+        additional_boltz_decoy_null=followup_decoy_null,
+    )
+
+    assert list(context.columns) == list(STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+    assert context["candidate_id"].tolist() == [
+        "ls_viral_candidate:exact",
+        "ls_viral_candidate:near",
+        "ls_viral_candidate:followup",
+    ]
+
+    followup = context.iloc[2]
+    assert followup["viral_epitope"] == "FLLALWECSL"
+    assert followup["structure_selection_rank"] == 1
+    assert bool(followup["native_pair_completed"]) is True
+    assert followup["observed_decoy_group_count"] == 1
+    assert followup["min_observed_iptm_minus_decoy_max"] == pytest.approx(0.03)
 
 
 def test_build_structure_decoy_clone_clinical_context_deduplicates_clones() -> None:

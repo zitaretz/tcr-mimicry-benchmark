@@ -700,7 +700,10 @@ def render_boltz_decoy_null_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_structure_decoy_clinical_markdown(context: pd.DataFrame) -> str:
+def render_structure_decoy_clinical_markdown(
+    context: pd.DataFrame,
+    figure_path: str = "../figures/ls_viral_boltz_decoy_clinical_context.png",
+) -> str:
     """Render Boltz wrong-pMHC decoy calls with LS clinical annotations."""
     lines = [
         "# Boltz decoy specificity with LS clinical context",
@@ -724,7 +727,7 @@ def render_structure_decoy_clinical_markdown(context: pd.DataFrame) -> str:
             f"- Candidates whose observed cross-docks all beat decoys: {len(beat_all)}",
             f"- MMRd CRC-associated candidates in this view: {_count_bool(context, 'mmrd_crc_associated')}",
             "",
-            "![Boltz decoy clinical context](../figures/ls_viral_boltz_decoy_clinical_context.png)",
+            f"![Boltz decoy clinical context]({figure_path})",
             "",
             "## Candidate context",
             "",
@@ -738,7 +741,10 @@ def render_structure_decoy_clinical_markdown(context: pd.DataFrame) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_structure_decoy_clone_clinical_markdown(context: pd.DataFrame) -> str:
+def render_structure_decoy_clone_clinical_markdown(
+    context: pd.DataFrame,
+    figure_path: str = "../figures/ls_viral_boltz_decoy_clone_clinical_context.png",
+) -> str:
     """Render clone-level Boltz wrong-pMHC calls with LS clinical annotations."""
     lines = [
         "# Clone-level Boltz decoy specificity with LS clinical context",
@@ -776,7 +782,7 @@ def render_structure_decoy_clone_clinical_markdown(context: pd.DataFrame) -> str
             f"- Survivor/previvor blood observations across these clones: {blood_count}",
             f"- Tumor/TA observations across these clones: {tissue_count}",
             "",
-            "![Clone-level Boltz decoy clinical context](../figures/ls_viral_boltz_decoy_clone_clinical_context.png)",
+            f"![Clone-level Boltz decoy clinical context]({figure_path})",
             "",
             "## Clone context",
             "",

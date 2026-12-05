@@ -938,6 +938,16 @@ This writes `results/tables/ls_viral_boltz_decoy_clone_clinical_context.tsv`,
 `results/figures/ls_viral_boltz_decoy_clone_clinical_context.png`, and
 `results/reports/ls_viral_boltz_decoy_clone_clinical_context.md`.
 
+Unify that first-batch summary with the later Deng-supported Boltz
+cross-docks and matched decoys:
+
+```bash
+python scripts/build_ls_viral_unified_boltz_support.py
+```
+
+This writes unified candidate- and clone-level LS structure support tables,
+figures, and Markdown reports under `results/`.
+
 Compare those clone subsets with the full recurrent LS TCR blood/tissue source
 skew:
 

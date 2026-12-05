@@ -635,6 +635,51 @@ def build_structure_decoy_clinical_context(
     )
 
 
+def build_unified_structure_decoy_clinical_context(
+    first_batch_decoy_context: pd.DataFrame,
+    candidate_clinical_overlap: pd.DataFrame,
+    additional_boltz_decoy_null: pd.DataFrame,
+) -> pd.DataFrame:
+    """Merge first-batch and follow-up Boltz decoy evidence into one LS view."""
+    if first_batch_decoy_context.empty and (
+        candidate_clinical_overlap.empty or additional_boltz_decoy_null.empty
+    ):
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    additional_context = _structure_decoy_context_from_candidate_overlap(
+        candidate_clinical_overlap,
+        additional_boltz_decoy_null,
+    )
+    context = pd.concat(
+        [
+            first_batch_decoy_context.reindex(
+                columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS
+            ),
+            additional_context,
+        ],
+        ignore_index=True,
+    )
+
+    if context.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    context["candidate_rank"] = pd.to_numeric(
+        context["candidate_rank"],
+        errors="coerce",
+    )
+    context["structure_selection_rank"] = pd.to_numeric(
+        context["structure_selection_rank"],
+        errors="coerce",
+    )
+
+    return (
+        context.sort_values(["candidate_rank", "structure_selection_rank"])
+        .drop_duplicates("candidate_id", keep="first")
+        .loc[:, STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
 def build_structure_decoy_clone_clinical_context(
     clinical_clone_summary: pd.DataFrame,
     structure_decoy_clinical_context: pd.DataFrame,
@@ -2052,6 +2097,46 @@ def _summarize_boltz_decoy_null(boltz_decoy_null: pd.DataFrame) -> pd.DataFrame:
         for row in grouped.to_dict("records")
     ]
     return grouped
+
+
+def _structure_decoy_context_from_candidate_overlap(
+    candidate_clinical_overlap: pd.DataFrame,
+    boltz_decoy_null: pd.DataFrame,
+) -> pd.DataFrame:
+    if candidate_clinical_overlap.empty or boltz_decoy_null.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    decoy_summary = _summarize_boltz_decoy_null(boltz_decoy_null)
+    rank_summary = (
+        boltz_decoy_null.assign(
+            selection_rank=lambda df: pd.to_numeric(
+                df["selection_rank"],
+                errors="coerce",
+            )
+        )
+        .groupby("candidate_id", sort=False)
+        .agg(structure_selection_rank=("selection_rank", "min"))
+        .reset_index()
+    )
+    context = (
+        candidate_clinical_overlap.merge(rank_summary, on="candidate_id", how="inner")
+        .merge(decoy_summary, on="candidate_id", how="inner")
+        .assign(
+            native_pair_completed=lambda df: df["observed_decoy_group_count"].gt(0),
+            cross_dock_completed_count=lambda df: df[
+                "observed_decoy_group_count"
+            ].astype(int),
+        )
+    )
+
+    if context.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS)
+
+    return (
+        context.loc[:, STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS]
+        .sort_values("candidate_rank")
+        .reset_index(drop=True)
+    )
 
 
 def _summarize_structure_decoys_by_clone(

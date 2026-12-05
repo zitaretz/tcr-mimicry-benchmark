@@ -63,6 +63,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_structure_clinical_context",
         "build_ls_viral_boltz_decoy_clinical_report",
         "build_ls_viral_boltz_decoy_clone_clinical_report",
+        "build_ls_viral_unified_boltz_support",
         "build_ls_viral_clinical_source_enrichment",
         "build_ls_viral_clinical_signal_dashboard",
         "build_ls_viral_structure_model_input_figures",
