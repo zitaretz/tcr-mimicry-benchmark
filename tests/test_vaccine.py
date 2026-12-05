@@ -1,14 +1,20 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 
 from tcrmimicry.vaccine import (
     build_pdac_geo_patient_access,
     build_pdac_geo_sample_access,
+    build_pdac_vaccine_paired_tcrs,
+    build_pdac_vaccine_preexisting_clone_summary,
+    build_pdac_vaccine_tcr_sample_manifest,
     build_rcc_vaccine_expanded_tcrs,
     build_rcc_vaccine_viral_beta_chain_summary,
     build_rcc_vaccine_viral_beta_matched_null,
     build_rcc_vaccine_viral_beta_neighbors,
+    summarize_pdac_vaccine_paired_tcrs,
 )
 
 
@@ -100,6 +106,109 @@ def test_build_pdac_geo_patient_access_counts_pre_and_post_tcr() -> None:
     assert patient_access.loc[0, "has_post_vaccine_tcr"]
     assert patient_access.loc[0, "public_tcr_timepoints"] == "presurgery;pcv1"
     assert patient_access.loc[1, "public_tcr_timepoints"] == "mFOL1"
+
+
+def test_build_pdac_vaccine_tcr_sample_manifest_keeps_public_tcrs() -> None:
+    manifest = build_pdac_vaccine_tcr_sample_manifest(
+        pd.DataFrame(
+            [
+                {
+                    "series_accession": "GSE222011",
+                    "sample_accession": "GSM_TCR",
+                    "patient_id": "CTMS1",
+                    "timepoint": "presurgery",
+                    "assay": "TCR",
+                    "phase": "pre_vaccine",
+                    "supplementary_filename": (
+                        "GSM_TCR_CTMS1_presurgery_filtered_contig_annotations.csv.gz"
+                    ),
+                    "has_public_file": True,
+                },
+                {
+                    "series_accession": "GSE222011",
+                    "sample_accession": "GSM_GEX",
+                    "patient_id": "CTMS1",
+                    "timepoint": "presurgery",
+                    "assay": "GEX",
+                    "phase": "pre_vaccine",
+                    "supplementary_filename": "GSM_GEX_CTMS1_presurgery.h5",
+                    "has_public_file": True,
+                },
+            ]
+        )
+    )
+
+    assert manifest["sample_accession"].tolist() == ["GSM_TCR"]
+    assert manifest.loc[0, "contigs_file"].endswith(
+        "filtered_contig_annotations.csv.gz"
+    )
+
+
+def test_build_pdac_vaccine_paired_tcrs_reads_contig_files(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    pd.DataFrame(
+        [
+            _contig("BC1", "TRA", "TRAV1", "TRAJ1", "CAASGGSQGNLIF", 4, "clonotype1"),
+            _contig("BC1", "TRB", "TRBV1", "TRBJ1", "CASSLGQETQYF", 7, "clonotype1"),
+            _contig("BC2", "TRB", "TRBV2", "TRBJ2", "CASSDROP", 5, "clonotype2"),
+        ]
+    ).to_csv(
+        raw_dir / "GSM1_filtered_contig_annotations.csv.gz",
+        index=False,
+    )
+    manifest = pd.DataFrame(
+        [
+            {
+                "series_accession": "GSE222011",
+                "sample_accession": "GSM1",
+                "patient_id": "CTMS1",
+                "timepoint": "pcv1",
+                "phase": "post_vaccine",
+                "contigs_file": "GSM1_filtered_contig_annotations.csv.gz",
+            }
+        ]
+    )
+
+    paired = build_pdac_vaccine_paired_tcrs(raw_dir, manifest)
+    summary = summarize_pdac_vaccine_paired_tcrs(manifest, paired)
+
+    assert len(paired) == 1
+    assert paired.loc[0, "cell_id"] == "GSM1:BC1"
+    assert paired.loc[0, "patient_id"] == "CTMS1"
+    assert paired.loc[0, "timepoint"] == "pcv1"
+    assert paired.loc[0, "phase"] == "post_vaccine"
+    assert paired.loc[0, "cdr3a"] == "CAASGGSQGNLIF"
+    assert paired.loc[0, "cdr3b"] == "CASSLGQETQYF"
+    assert paired.loc[0, "tra_umis"] == 4
+    assert paired.loc[0, "trb_umis"] == 7
+    assert paired.loc[0, "clonotype_frequency"] == 1
+    assert summary.loc[0, "paired_cell_count"] == 1
+    assert summary.loc[0, "paired_clonotype_count"] == 1
+
+
+def test_build_pdac_vaccine_preexisting_clone_summary_counts_exact_recall() -> None:
+    summary = build_pdac_vaccine_preexisting_clone_summary(
+        pd.DataFrame(
+            [
+                _pdac_paired_tcr("pre:1", "CTMS1", "pre_vaccine", "pre", "A", "B"),
+                _pdac_paired_tcr("post:1", "CTMS1", "post_vaccine", "pcv1", "A", "B"),
+                _pdac_paired_tcr("post:2", "CTMS1", "post_vaccine", "pcv1", "C", "D"),
+                _pdac_paired_tcr("other:1", "CTMS2", "post_vaccine", "pcv1", "A", "B"),
+            ]
+        )
+    )
+
+    ctms1 = summary.set_index("patient_id").loc["CTMS1"]
+    ctms2 = summary.set_index("patient_id").loc["CTMS2"]
+    assert ctms1["post_paired_cell_count"] == 2
+    assert ctms1["post_alpha_beta_count"] == 2
+    assert ctms1["pre_vaccine_alpha_beta_count"] == 1
+    assert ctms1["recalled_cell_count"] == 1
+    assert ctms1["recalled_alpha_beta_count"] == 1
+    assert ctms1["recalled_alpha_beta_fraction"] == 0.5
+    assert ctms2["pre_vaccine_alpha_beta_count"] == 0
+    assert ctms2["recalled_alpha_beta_count"] == 0
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
@@ -328,4 +437,55 @@ def _viral_beta(
         "mhc_class": "MHCI",
         "vdjdb_score": vdjdb_score,
         "reference": "PMID:1",
+    }
+
+
+def _contig(
+    barcode: str,
+    chain: str,
+    v_gene: str,
+    j_gene: str,
+    cdr3: str,
+    umis: int,
+    raw_clonotype_id: str,
+) -> dict[str, object]:
+    return {
+        "barcode": barcode,
+        "is_cell": True,
+        "contig_id": f"{barcode}_{chain}",
+        "high_confidence": True,
+        "length": 400,
+        "chain": chain,
+        "v_gene": v_gene,
+        "j_gene": j_gene,
+        "full_length": True,
+        "productive": True,
+        "cdr3": cdr3,
+        "reads": umis * 10,
+        "umis": umis,
+        "raw_clonotype_id": raw_clonotype_id,
+    }
+
+
+def _pdac_paired_tcr(
+    cell_id: str,
+    patient_id: str,
+    phase: str,
+    timepoint: str,
+    cdr3a: str,
+    cdr3b: str,
+) -> dict[str, object]:
+    return {
+        "cell_id": cell_id,
+        "sample_accession": cell_id.split(":", maxsplit=1)[0],
+        "patient_id": patient_id,
+        "timepoint": timepoint,
+        "phase": phase,
+        "barcode": cell_id,
+        "trav": "TRAV1",
+        "traj": "TRAJ1",
+        "cdr3a": cdr3a,
+        "trbv": "TRBV1",
+        "trbj": "TRBJ1",
+        "cdr3b": cdr3b,
     }
