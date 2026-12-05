@@ -94,6 +94,7 @@ DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT = (
 )
 DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
+RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT = "rcc_vaccine_viral_beta_summary.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -1918,6 +1919,97 @@ def plot_duzagac_antigen_beta_group_well_modes(well_modes: pd.DataFrame) -> Figu
     axis.set_axisbelow(True)
 
     for spine in ("top", "right"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_rcc_vaccine_viral_beta_summary(chain_summary: pd.DataFrame) -> Figure:
+    """Plot RCC vaccine viral beta-chain status by patient and phenotype."""
+    if chain_summary.empty:
+        raise ValueError("Cannot plot an empty RCC vaccine viral beta-chain table.")
+
+    status_order = ("exact", "one_edit", "none")
+    status_labels = {
+        "exact": "exact CDR3b reuse",
+        "one_edit": "1-edit viral neighbor",
+        "none": "no VDJdb neighbor",
+    }
+    status_colors = {
+        "exact": "#238b45",
+        "one_edit": "#2c7fb8",
+        "none": "#d9d9d9",
+    }
+
+    plot_df = chain_summary.copy()
+    for column in ("patient_id", "phenotype", "viral_beta_status"):
+        plot_df[column] = plot_df[column].fillna("").astype(str).str.strip()
+    plot_df["phenotype"] = plot_df["phenotype"].replace("", "Unresolved")
+    plot_df["viral_beta_status"] = plot_df["viral_beta_status"].where(
+        plot_df["viral_beta_status"].isin(status_order),
+        "none",
+    )
+
+    counts = (
+        plot_df.groupby(["patient_id", "phenotype", "viral_beta_status"])
+        .size()
+        .unstack(fill_value=0)
+        .reindex(columns=status_order, fill_value=0)
+        .reset_index()
+    )
+    counts = counts.assign(
+        _patient_order=counts["patient_id"].map(_rcc_patient_sort_key),
+        _phenotype_order=counts["phenotype"].map(_rcc_phenotype_sort_key),
+    ).sort_values(["_patient_order", "_phenotype_order", "phenotype"])
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure_height = max(3.2, 0.42 * len(counts) + 1.5)
+    figure, axis = plt.subplots(figsize=(8.0, figure_height), layout="constrained")
+
+    positions = list(range(len(counts)))
+    left = pd.Series(0, index=counts.index, dtype=int)
+    for status in status_order:
+        width = counts[status].astype(int)
+        axis.barh(
+            positions,
+            width,
+            left=left,
+            height=0.64,
+            color=status_colors[status],
+            label=status_labels[status],
+        )
+        for position, value, x_left in zip(positions, width, left):
+            if value > 0:
+                axis.text(
+                    x_left + value / 2,
+                    position,
+                    str(value),
+                    va="center",
+                    ha="center",
+                    fontsize=8,
+                    color="white" if status != "none" else "#525252",
+                    fontweight="bold",
+                )
+        left += width
+
+    labels = [f"{row.patient_id} {row.phenotype}" for row in counts.itertuples()]
+    axis.set_yticks(positions, labels=labels)
+    axis.invert_yaxis()
+    axis.set_xlim(0, max(5, int(left.max()) + 2))
+    axis.set_xlabel("Braun RCC vaccine-expanded beta chains")
+    axis.set_title(
+        "Public viral beta-chain neighbors in RCC vaccine-expanded TCRs",
+        pad=12,
+        weight="bold",
+    )
+    axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(loc="lower right", frameon=False, fontsize=8)
+
+    for spine in ("top", "right", "left"):
         axis.spines[spine].set_visible(False)
 
     return figure
@@ -4337,6 +4429,17 @@ def save_duzagac_antigen_beta_group_well_mode_figure(
     return out
 
 
+def save_rcc_vaccine_viral_beta_summary_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the RCC vaccine viral beta-chain summary figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
 def save_clinical_signal_dashboard_figure(
     figure: Figure,
     out: Path,
@@ -4892,6 +4995,20 @@ def _clinical_clone_label(row: object) -> str:
 
 def _truthy(value: object) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes"}
+
+
+def _rcc_patient_sort_key(patient_id: object) -> tuple[int, str]:
+    text = str(patient_id)
+    suffix = text.removeprefix("RCC")
+    return (int(suffix), text) if suffix.isdigit() else (999, text)
+
+
+def _rcc_phenotype_sort_key(phenotype: object) -> int:
+    return {
+        "CD4": 0,
+        "CD8": 1,
+        "Unresolved": 2,
+    }.get(str(phenotype), 99)
 
 
 def _rank_offsets(ranks: pd.Series) -> pd.Series:

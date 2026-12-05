@@ -28,6 +28,7 @@ from tcrmimicry.figures import (
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
+    RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
     build_literature_case_figures,
@@ -55,6 +56,7 @@ from tcrmimicry.figures import (
     plot_duzagac_antigen_beta_group_well_modes,
     plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
+    plot_rcc_vaccine_viral_beta_summary,
     plot_recurrent_viral_epitope_sensitivity,
     plot_recurrent_viral_feature_enrichment,
     plot_recurrent_viral_robustness_dashboard,
@@ -93,6 +95,7 @@ from tcrmimicry.figures import (
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
+    save_rcc_vaccine_viral_beta_summary_figure,
     save_recurrent_viral_epitope_sensitivity_figure,
     save_recurrent_viral_feature_enrichment_figure,
     save_recurrent_viral_robustness_dashboard_figure,
@@ -434,6 +437,21 @@ def test_plot_duzagac_antigen_beta_group_well_modes_writes_png(
     out = save_duzagac_antigen_beta_group_well_mode_figure(
         figure,
         tmp_path / DUZAGAC_ANTIGEN_BETA_GROUP_WELL_MODE_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_rcc_vaccine_viral_beta_summary_writes_png(tmp_path: Path) -> None:
+    figure = plot_rcc_vaccine_viral_beta_summary(
+        _rcc_vaccine_viral_beta_chain_summary()
+    )
+
+    out = save_rcc_vaccine_viral_beta_summary_figure(
+        figure,
+        tmp_path / RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1239,6 +1257,34 @@ def _deng_specificity_profile_cluster_summary() -> pd.DataFrame:
             "blood_sample_count": [3, 1, 1],
             "pbmc_sample_count": [5, 2, 1],
             "top_dominant_epitope_id": ["", "RNF43-3", "TGFBR2-4"],
+        }
+    )
+
+
+def _rcc_vaccine_viral_beta_chain_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "study_id": ["rcc_pcv_braun_2025"] * 6,
+            "patient_id": ["RCC101", "RCC101", "RCC101", "RCC102", "RCC102", "RCC104"],
+            "phenotype": ["CD4", "CD4", "CD8", "CD4", "CD8", "Unresolved"],
+            "cdr3b": ["CASSA", "CASSB", "CASSC", "CASSD", "CASSE", "CASSF"],
+            "trbv": ["TRBV1"] * 6,
+            "trbj": ["TRBJ1-1"] * 6,
+            "viral_beta_status": [
+                "exact",
+                "one_edit",
+                "none",
+                "one_edit",
+                "none",
+                "exact",
+            ],
+            "viral_neighbor_count": [2, 1, 0, 3, 0, 1],
+            "exact_cdr3b_neighbor_count": [1, 0, 0, 0, 0, 1],
+            "one_edit_neighbor_count": [1, 1, 0, 3, 0, 0],
+            "min_cdr3b_edit_distance": [0, 1, "", 1, "", 0],
+            "best_cdr3b_edit_similarity": [1, 0.9, 0, 0.92, 0, 1],
+            "viral_species_count": [2, 1, 0, 2, 0, 1],
+            "viral_species": ["CMV;YFV", "EBV", "", "CMV;EBV", "", "YFV"],
         }
     )
 

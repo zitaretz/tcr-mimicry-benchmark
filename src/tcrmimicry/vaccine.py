@@ -76,6 +76,23 @@ RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS = (
     "cdr3b_edit_similarity",
 )
 
+RCC_VACCINE_VIRAL_BETA_CHAIN_SUMMARY_COLUMNS = (
+    "study_id",
+    "patient_id",
+    "phenotype",
+    "cdr3b",
+    "trbv",
+    "trbj",
+    "viral_beta_status",
+    "viral_neighbor_count",
+    "exact_cdr3b_neighbor_count",
+    "one_edit_neighbor_count",
+    "min_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "viral_species_count",
+    "viral_species",
+)
+
 _PDAC_TITLE = re.compile(r"^CTMS(?P<patient>\d+)_(?P<timepoint>.+?)[-_](?P<assay>TCR|GEX)$")
 _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "presurgery": 0,
@@ -241,6 +258,115 @@ def build_rcc_vaccine_viral_beta_neighbors(
         return pd.DataFrame(columns=RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS)
 
     return pd.DataFrame(rows, columns=RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+
+def build_rcc_vaccine_viral_beta_chain_summary(
+    expanded_tcrs: pd.DataFrame,
+    viral_neighbors: pd.DataFrame,
+) -> pd.DataFrame:
+    """Collapse RCC vaccine viral beta-neighbor rows to one row per beta chain."""
+    tcrs = build_rcc_vaccine_expanded_tcrs(
+        expanded_tcrs.rename(
+            columns={
+                "patient_id": "Patient ID",
+                "phenotype": "Phenotype",
+            }
+        ).assign(
+            ClonotypeID=lambda df: (
+                df.get("trbv", pd.Series("", index=df.index)).fillna("").astype(str)
+                + ","
+                + df.get("trbj", pd.Series("", index=df.index)).fillna("").astype(str)
+                + ","
+                + df.get("cdr3b", pd.Series("", index=df.index)).fillna("").astype(str)
+            )
+        )
+    )
+    if tcrs.empty:
+        return pd.DataFrame(columns=RCC_VACCINE_VIRAL_BETA_CHAIN_SUMMARY_COLUMNS)
+
+    summary = tcrs.copy()
+    summary["viral_neighbor_count"] = 0
+    summary["exact_cdr3b_neighbor_count"] = 0
+    summary["one_edit_neighbor_count"] = 0
+    summary["min_cdr3b_edit_distance"] = pd.NA
+    summary["best_cdr3b_edit_similarity"] = 0.0
+    summary["viral_species_count"] = 0
+    summary["viral_species"] = ""
+
+    if not viral_neighbors.empty:
+        neighbors = viral_neighbors.copy()
+        for column in (
+            "study_id",
+            "patient_id",
+            "phenotype",
+            "rcc_cdr3b",
+            "rcc_trbv",
+            "rcc_trbj",
+            "viral_antigen_species",
+        ):
+            if column not in neighbors:
+                neighbors[column] = ""
+            neighbors[column] = neighbors[column].fillna("").astype(str).str.strip()
+        for column in ("cdr3b_match",):
+            if column not in neighbors:
+                neighbors[column] = False
+            neighbors[column] = neighbors[column].map(_truthy)
+        for column in ("cdr3b_edit_distance", "cdr3b_edit_similarity"):
+            if column not in neighbors:
+                neighbors[column] = pd.NA
+            neighbors[column] = pd.to_numeric(neighbors[column], errors="coerce")
+
+        grouped = neighbors.groupby(
+            ["study_id", "patient_id", "phenotype", "rcc_cdr3b", "rcc_trbv", "rcc_trbj"],
+            sort=False,
+        )
+        stats = grouped.apply(_rcc_neighbor_summary, include_groups=False).reset_index()
+        summary = summary.merge(
+            stats.rename(
+                columns={
+                    "rcc_cdr3b": "cdr3b",
+                    "rcc_trbv": "trbv",
+                    "rcc_trbj": "trbj",
+                }
+            ),
+            on=["study_id", "patient_id", "phenotype", "cdr3b", "trbv", "trbj"],
+            how="left",
+            suffixes=("", "_observed"),
+        )
+        for column in (
+            "viral_neighbor_count",
+            "exact_cdr3b_neighbor_count",
+            "one_edit_neighbor_count",
+            "best_cdr3b_edit_similarity",
+            "viral_species_count",
+        ):
+            summary[column] = summary[f"{column}_observed"].fillna(summary[column])
+            summary = summary.drop(columns=f"{column}_observed")
+        for column in ("min_cdr3b_edit_distance", "viral_species"):
+            summary[column] = summary[f"{column}_observed"].fillna(summary[column])
+            summary = summary.drop(columns=f"{column}_observed")
+
+    summary["viral_beta_status"] = summary["min_cdr3b_edit_distance"].map(
+        _rcc_viral_beta_status
+    )
+    for column in (
+        "viral_neighbor_count",
+        "exact_cdr3b_neighbor_count",
+        "one_edit_neighbor_count",
+        "viral_species_count",
+    ):
+        summary[column] = pd.to_numeric(summary[column], errors="coerce").fillna(
+            0
+        ).astype(int)
+    summary["min_cdr3b_edit_distance"] = pd.to_numeric(
+        summary["min_cdr3b_edit_distance"],
+        errors="coerce",
+    ).astype("Int64")
+    summary["best_cdr3b_edit_similarity"] = pd.to_numeric(
+        summary["best_cdr3b_edit_similarity"],
+        errors="coerce",
+    ).fillna(0)
+    return summary.loc[:, RCC_VACCINE_VIRAL_BETA_CHAIN_SUMMARY_COLUMNS]
 
 
 def _pdac_timepoint_phase(timepoint: str) -> str:
@@ -469,6 +595,34 @@ def _rcc_vaccine_viral_neighbor_sort_key(row: dict[str, object]) -> tuple:
 def _sort_score(value: object) -> float:
     score = pd.to_numeric(value, errors="coerce")
     return -1.0 if pd.isna(score) else float(score)
+
+
+def _rcc_neighbor_summary(group: pd.DataFrame) -> pd.Series:
+    species = sorted(set(group["viral_antigen_species"]) - {""})
+    distances = pd.to_numeric(group["cdr3b_edit_distance"], errors="coerce")
+    similarities = pd.to_numeric(group["cdr3b_edit_similarity"], errors="coerce")
+    return pd.Series(
+        {
+            "viral_neighbor_count": len(group),
+            "exact_cdr3b_neighbor_count": int(distances.eq(0).sum()),
+            "one_edit_neighbor_count": int(distances.eq(1).sum()),
+            "min_cdr3b_edit_distance": int(distances.min()),
+            "best_cdr3b_edit_similarity": float(similarities.max()),
+            "viral_species_count": len(species),
+            "viral_species": ";".join(species),
+        }
+    )
+
+
+def _rcc_viral_beta_status(distance: object) -> str:
+    if pd.isna(distance):
+        return "none"
+
+    return "exact" if int(distance) == 0 else "one_edit"
+
+
+def _truthy(value: object) -> bool:
+    return str(value).strip().lower() in {"1", "true", "yes"}
 
 
 def _rcc_neighbor_id(
