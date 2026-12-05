@@ -7,6 +7,7 @@ from tcrmimicry.vaccine import (
     build_pdac_geo_sample_access,
     build_rcc_vaccine_expanded_tcrs,
     build_rcc_vaccine_viral_beta_chain_summary,
+    build_rcc_vaccine_viral_beta_matched_null,
     build_rcc_vaccine_viral_beta_neighbors,
 )
 
@@ -240,6 +241,65 @@ def test_build_rcc_vaccine_viral_beta_chain_summary_keeps_no_hit_chains() -> Non
     assert no_hit["viral_beta_status"] == "none"
     assert no_hit["viral_neighbor_count"] == 0
     assert no_hit["viral_species"] == ""
+
+
+def test_build_rcc_vaccine_viral_beta_matched_null_samples_real_background() -> None:
+    expanded_tcrs = pd.DataFrame(
+        [
+            {
+                "study_id": "rcc_pcv_braun_2025",
+                "patient_id": "RCC101",
+                "trbv": "TRBV27",
+                "trbj": "TRBJ1-1",
+                "cdr3b": "CASSAAAQYF",
+                "phenotype": "CD8",
+            },
+            {
+                "study_id": "rcc_pcv_braun_2025",
+                "patient_id": "RCC101",
+                "trbv": "TRBV7-9",
+                "trbj": "TRBJ2-1",
+                "cdr3b": "CASSGGGNEQFF",
+                "phenotype": "CD4",
+            },
+        ]
+    )
+    background_tcrs = pd.DataFrame(
+        [
+            {
+                "trbv": "TRBV27",
+                "trbj": "TRBJ1-1",
+                "cdr3b": "CASSAATQYF",
+            },
+            {
+                "trbv": "TRBV7-9",
+                "trbj": "TRBJ1-2",
+                "cdr3b": "CASSLLLLNEQF",
+            },
+        ]
+    )
+    viral_tcrs = pd.DataFrame([_viral_beta("vdjdb:exact", cdr3b="CASSAAAQYF")])
+
+    null = build_rcc_vaccine_viral_beta_matched_null(
+        expanded_tcrs,
+        background_tcrs,
+        viral_tcrs,
+        permutation_count=3,
+        random_state=1,
+    )
+
+    assert null["comparison"].tolist() == [
+        "observed",
+        "matched_null",
+        "matched_null",
+        "matched_null",
+    ]
+    assert null["exact_total"].tolist() == [1, 0, 0, 0]
+    assert null["one_edit_total"].tolist() == [0, 1, 1, 1]
+    assert null["viral_neighbor_total"].tolist() == [1, 1, 1, 1]
+    assert null["same_trbj_length_sampled_total"].tolist() == [0, 1, 1, 1]
+    assert null["same_length_sampled_total"].tolist() == [0, 1, 1, 1]
+    assert null["global_sampled_total"].tolist() == [0, 0, 0, 0]
 
 
 def _viral_beta(

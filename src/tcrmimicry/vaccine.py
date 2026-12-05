@@ -7,6 +7,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from tcrmimicry.scoring import edit_distance
@@ -91,6 +92,20 @@ RCC_VACCINE_VIRAL_BETA_CHAIN_SUMMARY_COLUMNS = (
     "best_cdr3b_edit_similarity",
     "viral_species_count",
     "viral_species",
+)
+
+RCC_VACCINE_VIRAL_BETA_MATCHED_NULL_COLUMNS = (
+    "comparison",
+    "permutation",
+    "chain_total",
+    "exact_total",
+    "one_edit_total",
+    "viral_neighbor_total",
+    "exact_fraction",
+    "viral_neighbor_fraction",
+    "same_trbj_length_sampled_total",
+    "same_length_sampled_total",
+    "global_sampled_total",
 )
 
 _PDAC_TITLE = re.compile(r"^CTMS(?P<patient>\d+)_(?P<timepoint>.+?)[-_](?P<assay>TCR|GEX)$")
@@ -369,6 +384,105 @@ def build_rcc_vaccine_viral_beta_chain_summary(
     return summary.loc[:, RCC_VACCINE_VIRAL_BETA_CHAIN_SUMMARY_COLUMNS]
 
 
+def build_rcc_vaccine_viral_beta_matched_null(
+    expanded_tcrs: pd.DataFrame,
+    background_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    permutation_count: int = 1000,
+    random_state: int = 13,
+    max_cdr3b_edit_distance: int = 1,
+) -> pd.DataFrame:
+    """Sample real beta chains matched to RCC CDR3-beta length and TRBJ usage."""
+    if permutation_count <= 0:
+        raise ValueError("permutation_count must be positive.")
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+
+    target = _prepare_rcc_vaccine_tcrs(expanded_tcrs)
+    background = _prepare_beta_background_tcrs(background_tcrs)
+    viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
+    if target.empty or background.empty or viral.empty:
+        return pd.DataFrame(columns=RCC_VACCINE_VIRAL_BETA_MATCHED_NULL_COLUMNS)
+
+    background = background.assign(cdr3b_length=lambda df: df["cdr3b"].str.len())
+    same_trbj_length = {
+        (trbj, int(cdr3b_length)): np.asarray(index, dtype=int)
+        for (trbj, cdr3b_length), index in background.groupby(
+            ["trbj", "cdr3b_length"],
+            sort=True,
+        ).indices.items()
+    }
+    same_length = {
+        int(cdr3b_length): np.asarray(index, dtype=int)
+        for cdr3b_length, index in background.groupby("cdr3b_length", sort=True).indices.items()
+    }
+    global_indices = background.index.to_numpy(dtype=int)
+
+    lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
+    distance_cache: dict[str, int | None] = {}
+    target_cdr3bs = target["rcc_cdr3b"].tolist()
+    exact_total, one_edit_total = _viral_beta_status_totals(
+        target_cdr3bs,
+        lookup,
+        max_cdr3b_edit_distance,
+        distance_cache,
+    )
+    rows = [
+        _rcc_viral_beta_matched_null_row(
+            comparison="observed",
+            permutation=0,
+            chain_total=len(target_cdr3bs),
+            exact_total=exact_total,
+            one_edit_total=one_edit_total,
+            same_trbj_length_sampled_total=0,
+            same_length_sampled_total=0,
+            global_sampled_total=0,
+        )
+    ]
+
+    target_match_keys = list(zip(target["rcc_trbj"], target["rcc_cdr3b"].str.len()))
+    rng = np.random.default_rng(random_state)
+    for permutation in range(1, permutation_count + 1):
+        sampled_cdr3bs = []
+        tier_counts = {
+            "same_trbj_length": 0,
+            "same_length": 0,
+            "global": 0,
+        }
+        for trbj, cdr3b_length in target_match_keys:
+            indices = same_trbj_length.get((trbj, cdr3b_length))
+            if indices is not None:
+                tier = "same_trbj_length"
+            else:
+                indices = same_length.get(cdr3b_length, global_indices)
+                tier = "same_length" if cdr3b_length in same_length else "global"
+
+            sampled_index = int(rng.choice(indices))
+            sampled_cdr3bs.append(background.at[sampled_index, "cdr3b"])
+            tier_counts[tier] += 1
+
+        exact_total, one_edit_total = _viral_beta_status_totals(
+            sampled_cdr3bs,
+            lookup,
+            max_cdr3b_edit_distance,
+            distance_cache,
+        )
+        rows.append(
+            _rcc_viral_beta_matched_null_row(
+                comparison="matched_null",
+                permutation=permutation,
+                chain_total=len(sampled_cdr3bs),
+                exact_total=exact_total,
+                one_edit_total=one_edit_total,
+                same_trbj_length_sampled_total=tier_counts["same_trbj_length"],
+                same_length_sampled_total=tier_counts["same_length"],
+                global_sampled_total=tier_counts["global"],
+            )
+        )
+
+    return pd.DataFrame(rows, columns=RCC_VACCINE_VIRAL_BETA_MATCHED_NULL_COLUMNS)
+
+
 def _pdac_timepoint_phase(timepoint: str) -> str:
     if timepoint in {"presurgery", "atezo"}:
         return "pre_vaccine"
@@ -463,6 +577,22 @@ def _prepare_viral_tcrs_for_beta_screen(viral_tcrs: pd.DataFrame) -> pd.DataFram
     ].reset_index(drop=True)
 
 
+def _prepare_beta_background_tcrs(background_tcrs: pd.DataFrame) -> pd.DataFrame:
+    background = background_tcrs.copy()
+    for column in ("cdr3b", "trbv", "trbj"):
+        if column not in background:
+            background[column] = ""
+
+    background["cdr3b"] = background["cdr3b"].map(_clean_cdr3)
+    background["trbv"] = background["trbv"].map(_clean_tcr_gene)
+    background["trbj"] = background["trbj"].map(_clean_tcr_gene)
+    return (
+        background.loc[background["cdr3b"].ne(""), ["cdr3b", "trbv", "trbj"]]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+
 def _rcc_vaccine_viral_neighbor_row(
     rcc_row: dict[str, object],
     viral_row: dict[str, object],
@@ -547,6 +677,31 @@ def _nearest_viral_cdr3b_neighbors(
     )
 
 
+def _nearest_viral_cdr3b_distance(
+    cdr3b: str,
+    lookup: _ViralCdr3bDeleteLookup,
+    max_cdr3b_edit_distance: int,
+) -> int | None:
+    min_distance: int | None = None
+    candidate_sequences: set[str] = set()
+    for deleted in _deletion_variants(cdr3b, max_cdr3b_edit_distance):
+        candidate_sequences.update(lookup.sequences_by_delete.get(deleted, set()))
+
+    for sequence in candidate_sequences:
+        if abs(len(sequence) - len(cdr3b)) > max_cdr3b_edit_distance:
+            continue
+
+        distance = edit_distance(cdr3b, sequence)
+        if distance > max_cdr3b_edit_distance:
+            continue
+        if min_distance is None or distance < min_distance:
+            min_distance = distance
+            if min_distance == 0:
+                return min_distance
+
+    return min_distance
+
+
 def _deletion_variants(sequence: str, max_deletions: int) -> set[str]:
     variants = {sequence}
     frontier = {sequence}
@@ -619,6 +774,59 @@ def _rcc_viral_beta_status(distance: object) -> str:
         return "none"
 
     return "exact" if int(distance) == 0 else "one_edit"
+
+
+def _viral_beta_status_totals(
+    cdr3bs: list[str],
+    lookup: _ViralCdr3bDeleteLookup,
+    max_cdr3b_edit_distance: int,
+    distance_cache: dict[str, int | None],
+) -> tuple[int, int]:
+    exact_total = 0
+    one_edit_total = 0
+    for cdr3b in cdr3bs:
+        if cdr3b not in distance_cache:
+            distance_cache[cdr3b] = _nearest_viral_cdr3b_distance(
+                cdr3b,
+                lookup,
+                max_cdr3b_edit_distance,
+            )
+
+        distance = distance_cache[cdr3b]
+        if distance == 0:
+            exact_total += 1
+        elif distance is not None:
+            one_edit_total += 1
+
+    return exact_total, one_edit_total
+
+
+def _rcc_viral_beta_matched_null_row(
+    comparison: str,
+    permutation: int,
+    chain_total: int,
+    exact_total: int,
+    one_edit_total: int,
+    same_trbj_length_sampled_total: int,
+    same_length_sampled_total: int,
+    global_sampled_total: int,
+) -> dict[str, object]:
+    viral_neighbor_total = exact_total + one_edit_total
+    return {
+        "comparison": comparison,
+        "permutation": permutation,
+        "chain_total": chain_total,
+        "exact_total": exact_total,
+        "one_edit_total": one_edit_total,
+        "viral_neighbor_total": viral_neighbor_total,
+        "exact_fraction": exact_total / chain_total if chain_total else float("nan"),
+        "viral_neighbor_fraction": (
+            viral_neighbor_total / chain_total if chain_total else float("nan")
+        ),
+        "same_trbj_length_sampled_total": same_trbj_length_sampled_total,
+        "same_length_sampled_total": same_length_sampled_total,
+        "global_sampled_total": global_sampled_total,
+    }
 
 
 def _truthy(value: object) -> bool:
