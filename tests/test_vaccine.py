@@ -6,6 +6,7 @@ from tcrmimicry.vaccine import (
     build_pdac_geo_patient_access,
     build_pdac_geo_sample_access,
     build_rcc_vaccine_expanded_tcrs,
+    build_rcc_vaccine_viral_beta_chain_summary,
     build_rcc_vaccine_viral_beta_neighbors,
 )
 
@@ -192,6 +193,53 @@ def test_build_rcc_vaccine_viral_beta_neighbors_returns_empty_schema_without_hit
     )
 
     assert neighbors.empty
+
+
+def test_build_rcc_vaccine_viral_beta_chain_summary_keeps_no_hit_chains() -> None:
+    expanded_tcrs = pd.DataFrame(
+        [
+            {
+                "study_id": "rcc_pcv_braun_2025",
+                "patient_id": "RCC101",
+                "trbv": "TRBV27",
+                "trbj": "TRBJ2-5",
+                "cdr3b": "CASSSAGARETQYF",
+                "phenotype": "CD8",
+            },
+            {
+                "study_id": "rcc_pcv_braun_2025",
+                "patient_id": "RCC101",
+                "trbv": "TRBV7-9",
+                "trbj": "TRBJ1-1",
+                "cdr3b": "CASSNOHIT",
+                "phenotype": "CD4",
+            },
+        ]
+    )
+    neighbors = build_rcc_vaccine_viral_beta_neighbors(
+        expanded_tcrs.head(1),
+        pd.DataFrame(
+            [
+                _viral_beta("vdjdb:exact", cdr3b="CASSSAGARETQYF"),
+                _viral_beta("vdjdb:near", cdr3b="CASSSAGARETQFF"),
+            ]
+        ),
+        max_cdr3b_edit_distance=1,
+    )
+
+    summary = build_rcc_vaccine_viral_beta_chain_summary(expanded_tcrs, neighbors)
+
+    exact = summary.set_index("cdr3b").loc["CASSSAGARETQYF"]
+    no_hit = summary.set_index("cdr3b").loc["CASSNOHIT"]
+    assert exact["viral_beta_status"] == "exact"
+    assert exact["viral_neighbor_count"] == 2
+    assert exact["exact_cdr3b_neighbor_count"] == 1
+    assert exact["one_edit_neighbor_count"] == 1
+    assert exact["min_cdr3b_edit_distance"] == 0
+    assert exact["viral_species"] == "YFV"
+    assert no_hit["viral_beta_status"] == "none"
+    assert no_hit["viral_neighbor_count"] == 0
+    assert no_hit["viral_species"] == ""
 
 
 def _viral_beta(
