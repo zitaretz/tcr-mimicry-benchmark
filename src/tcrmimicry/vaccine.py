@@ -6,10 +6,12 @@ import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from tcrmimicry.duzagac import normalize_10x_vdj_contigs
 from tcrmimicry.scoring import edit_distance
 from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
 
@@ -33,6 +35,65 @@ PDAC_PATIENT_ACCESS_COLUMNS = (
     "has_pre_vaccine_tcr",
     "has_post_vaccine_tcr",
     "public_tcr_timepoints",
+)
+
+PDAC_VACCINE_TCR_SAMPLE_COLUMNS = (
+    "series_accession",
+    "sample_accession",
+    "patient_id",
+    "timepoint",
+    "phase",
+    "contigs_file",
+)
+
+PDAC_VACCINE_PAIRED_TCR_COLUMNS = (
+    "cell_id",
+    "sample_accession",
+    "patient_id",
+    "timepoint",
+    "phase",
+    "barcode",
+    "sample_clonotype_id",
+    "raw_clonotype_id",
+    "clonotype_frequency",
+    "clonotype_proportion",
+    "trav",
+    "traj",
+    "cdr3a",
+    "trbv",
+    "trbj",
+    "cdr3b",
+    "tra_umis",
+    "trb_umis",
+    "tra_reads",
+    "trb_reads",
+)
+
+PDAC_VACCINE_TCR_SAMPLE_SUMMARY_COLUMNS = (
+    "series_accession",
+    "sample_accession",
+    "patient_id",
+    "timepoint",
+    "phase",
+    "paired_cell_count",
+    "paired_clonotype_count",
+    "paired_alpha_beta_count",
+    "paired_beta_count",
+    "top_clonotype_cell_count",
+    "top_clonotype_cell_fraction",
+)
+
+PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS = (
+    "patient_id",
+    "sample_accession",
+    "timepoint",
+    "post_paired_cell_count",
+    "post_alpha_beta_count",
+    "pre_vaccine_alpha_beta_count",
+    "recalled_cell_count",
+    "recalled_alpha_beta_count",
+    "recalled_cell_fraction",
+    "recalled_alpha_beta_fraction",
 )
 
 RCC_VACCINE_TCR_COLUMNS = (
@@ -193,6 +254,169 @@ def build_pdac_geo_patient_access(sample_access: pd.DataFrame) -> pd.DataFrame:
         )
 
     return pd.DataFrame(rows, columns=PDAC_PATIENT_ACCESS_COLUMNS)
+
+
+def build_pdac_vaccine_tcr_sample_manifest(
+    sample_access: pd.DataFrame,
+) -> pd.DataFrame:
+    """Keep public autogene-cevumeran TCR contig files from GSE222011."""
+    if sample_access.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_TCR_SAMPLE_COLUMNS)
+
+    manifest = sample_access.copy()
+    for column in PDAC_SAMPLE_ACCESS_COLUMNS:
+        if column not in manifest:
+            manifest[column] = ""
+
+    manifest["assay"] = manifest["assay"].fillna("").astype(str).str.strip()
+    manifest["has_public_file"] = manifest["has_public_file"].map(_truthy)
+    for column in (
+        "series_accession",
+        "sample_accession",
+        "patient_id",
+        "timepoint",
+        "phase",
+        "supplementary_filename",
+    ):
+        manifest[column] = manifest[column].fillna("").astype(str).str.strip()
+
+    manifest = manifest.loc[
+        manifest["assay"].eq("TCR")
+        & manifest["has_public_file"]
+        & manifest["sample_accession"].ne("")
+    ].rename(columns={"supplementary_filename": "contigs_file"})
+
+    return (
+        manifest.loc[:, PDAC_VACCINE_TCR_SAMPLE_COLUMNS]
+        .drop_duplicates()
+        .sort_values(
+            ["patient_id", "timepoint", "sample_accession"],
+            key=_pdac_tcr_sample_sort_value,
+            kind="stable",
+        )
+        .reset_index(drop=True)
+    )
+
+
+def build_pdac_vaccine_paired_tcrs(
+    raw_dir: Path,
+    sample_manifest: pd.DataFrame,
+) -> pd.DataFrame:
+    """Normalize public PDAC autogene-cevumeran 10x VDJ contigs."""
+    pieces = []
+    for sample in sample_manifest.to_dict("records"):
+        contigs = pd.read_csv(_required_raw_path(raw_dir, sample["contigs_file"]))
+        pieces.append(
+            _normalize_pdac_vaccine_contigs(
+                contigs=contigs,
+                sample=sample,
+            )
+        )
+
+    if not pieces:
+        return pd.DataFrame(columns=PDAC_VACCINE_PAIRED_TCR_COLUMNS)
+
+    return pd.concat(pieces, ignore_index=True).loc[:, PDAC_VACCINE_PAIRED_TCR_COLUMNS]
+
+
+def summarize_pdac_vaccine_paired_tcrs(
+    sample_manifest: pd.DataFrame,
+    paired_tcrs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize paired public PDAC TCR yield by timepoint."""
+    rows = []
+    paired_tcrs = paired_tcrs.reindex(columns=PDAC_VACCINE_PAIRED_TCR_COLUMNS)
+    for sample in sample_manifest.to_dict("records"):
+        pairs = paired_tcrs.loc[
+            paired_tcrs["sample_accession"].eq(sample["sample_accession"])
+        ]
+        rows.append(
+            {
+                **{
+                    column: sample[column]
+                    for column in PDAC_VACCINE_TCR_SAMPLE_COLUMNS[:5]
+                },
+                "paired_cell_count": len(pairs),
+                "paired_clonotype_count": pairs["raw_clonotype_id"].nunique(),
+                "paired_alpha_beta_count": pairs[
+                    ["cdr3a", "cdr3b", "trav", "traj", "trbv", "trbj"]
+                ]
+                .drop_duplicates()
+                .shape[0],
+                "paired_beta_count": pairs[["cdr3b", "trbv", "trbj"]]
+                .drop_duplicates()
+                .shape[0],
+                "top_clonotype_cell_count": _top_clonotype_cell_count(pairs),
+                "top_clonotype_cell_fraction": _top_clonotype_cell_fraction(pairs),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=PDAC_VACCINE_TCR_SAMPLE_SUMMARY_COLUMNS)
+
+
+def build_pdac_vaccine_preexisting_clone_summary(
+    paired_tcrs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Count post-vaccine paired TCRs with exact alpha-beta evidence before vaccine."""
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS)
+
+    tcrs = paired_tcrs.copy()
+    for column in (
+        "patient_id",
+        "sample_accession",
+        "timepoint",
+        "phase",
+        "cdr3a",
+        "trav",
+        "traj",
+        "cdr3b",
+        "trbv",
+        "trbj",
+    ):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].fillna("").astype(str).str.strip()
+
+    key_columns = ("cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj")
+    complete = tcrs.loc[tcrs[list(key_columns)].ne("").all(axis=1)].copy()
+    post_samples = complete.loc[complete["phase"].eq("post_vaccine")]
+    if post_samples.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS)
+
+    rows = []
+    for (patient_id, sample_accession, timepoint), sample in post_samples.groupby(
+        ["patient_id", "sample_accession", "timepoint"],
+        sort=False,
+    ):
+        pre_keys = set(
+            complete.loc[
+                complete["patient_id"].eq(patient_id)
+                & complete["phase"].eq("pre_vaccine"),
+                key_columns,
+            ].itertuples(index=False, name=None)
+        )
+        sample_keys = set(sample.loc[:, key_columns].itertuples(index=False, name=None))
+        recalled = sample.loc[
+            sample.loc[:, key_columns]
+            .apply(tuple, axis=1)
+            .isin(pre_keys)
+        ]
+        recalled_keys = sample_keys & pre_keys
+        rows.append(
+            _pdac_vaccine_preexisting_summary_row(
+                patient_id=patient_id,
+                sample_accession=sample_accession,
+                timepoint=timepoint,
+                post_paired_cell_count=len(sample),
+                post_alpha_beta_count=len(sample_keys),
+                pre_vaccine_alpha_beta_count=len(pre_keys),
+                recalled_cell_count=len(recalled),
+                recalled_alpha_beta_count=len(recalled_keys),
+            )
+        )
+
+    return pd.DataFrame(rows, columns=PDAC_VACCINE_PREEXISTING_SUMMARY_COLUMNS)
 
 
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
@@ -499,6 +723,66 @@ def _pdac_timepoint_sort_key(timepoint: str) -> tuple[int, int, str]:
             return order, index, timepoint
 
     return 99, 0, timepoint
+
+
+def _pdac_tcr_sample_sort_value(values: pd.Series) -> pd.Series:
+    if values.name == "timepoint":
+        return values.map(_pdac_timepoint_sort_key)
+
+    return values
+
+
+def _normalize_pdac_vaccine_contigs(
+    contigs: pd.DataFrame,
+    sample: dict[str, object],
+) -> pd.DataFrame:
+    normalized = normalize_10x_vdj_contigs(
+        contigs=contigs,
+        clonotypes=_pdac_clonotype_table_from_contigs(contigs),
+        sample={
+            "sample_accession": sample.get("sample_accession", ""),
+            "gex_sample_accession": "",
+            "patient_id": sample.get("patient_id", ""),
+            "ls_status": "",
+            "sort_type": sample.get("timepoint", ""),
+            "epitope_id": sample.get("phase", ""),
+        },
+    )
+    if normalized.empty:
+        return pd.DataFrame(columns=PDAC_VACCINE_PAIRED_TCR_COLUMNS)
+
+    return (
+        normalized.rename(columns={"sort_type": "timepoint", "epitope_id": "phase"})
+        .loc[:, PDAC_VACCINE_PAIRED_TCR_COLUMNS]
+        .sort_values(["sample_accession", "barcode"], ignore_index=True)
+    )
+
+
+def _pdac_clonotype_table_from_contigs(contigs: pd.DataFrame) -> pd.DataFrame:
+    if contigs.empty or "raw_clonotype_id" not in contigs or "barcode" not in contigs:
+        return pd.DataFrame(columns=("clonotype_id", "frequency", "proportion"))
+
+    clonotypes = contigs.copy()
+    clonotypes["raw_clonotype_id"] = (
+        clonotypes["raw_clonotype_id"].fillna("").astype(str).str.strip()
+    )
+    counts = (
+        clonotypes.loc[clonotypes["raw_clonotype_id"].ne("")]
+        .drop_duplicates(["raw_clonotype_id", "barcode"])
+        .groupby("raw_clonotype_id")
+        .size()
+    )
+    total = counts.sum()
+    if total == 0:
+        return pd.DataFrame(columns=("clonotype_id", "frequency", "proportion"))
+
+    return pd.DataFrame(
+        {
+            "clonotype_id": counts.index,
+            "frequency": counts.to_numpy(dtype=int),
+            "proportion": counts.to_numpy(dtype=float) / total,
+        }
+    )
 
 
 def _prepare_rcc_vaccine_tcrs(expanded_tcrs: pd.DataFrame) -> pd.DataFrame:
@@ -826,6 +1110,60 @@ def _rcc_viral_beta_matched_null_row(
         "same_trbj_length_sampled_total": same_trbj_length_sampled_total,
         "same_length_sampled_total": same_length_sampled_total,
         "global_sampled_total": global_sampled_total,
+    }
+
+
+def _required_raw_path(raw_dir: Path, filename: object) -> Path:
+    path = raw_dir / str(filename)
+    if not path.exists():
+        raise FileNotFoundError(f"Missing 10x VDJ file: {path}")
+
+    return path
+
+
+def _top_clonotype_cell_count(pairs: pd.DataFrame) -> int:
+    if pairs.empty:
+        return 0
+
+    return int(pairs.groupby("raw_clonotype_id").size().max())
+
+
+def _top_clonotype_cell_fraction(pairs: pd.DataFrame) -> float:
+    if pairs.empty:
+        return 0.0
+
+    return _top_clonotype_cell_count(pairs) / len(pairs)
+
+
+def _pdac_vaccine_preexisting_summary_row(
+    patient_id: str,
+    sample_accession: str,
+    timepoint: str,
+    post_paired_cell_count: int,
+    post_alpha_beta_count: int,
+    pre_vaccine_alpha_beta_count: int,
+    recalled_cell_count: int,
+    recalled_alpha_beta_count: int,
+) -> dict[str, object]:
+    return {
+        "patient_id": patient_id,
+        "sample_accession": sample_accession,
+        "timepoint": timepoint,
+        "post_paired_cell_count": post_paired_cell_count,
+        "post_alpha_beta_count": post_alpha_beta_count,
+        "pre_vaccine_alpha_beta_count": pre_vaccine_alpha_beta_count,
+        "recalled_cell_count": recalled_cell_count,
+        "recalled_alpha_beta_count": recalled_alpha_beta_count,
+        "recalled_cell_fraction": (
+            recalled_cell_count / post_paired_cell_count
+            if post_paired_cell_count
+            else float("nan")
+        ),
+        "recalled_alpha_beta_fraction": (
+            recalled_alpha_beta_count / post_alpha_beta_count
+            if post_alpha_beta_count
+            else float("nan")
+        ),
     }
 
 

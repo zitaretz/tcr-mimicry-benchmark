@@ -90,6 +90,20 @@ python scripts/build_pdac_vaccine_access_report.py
 This writes `results/tables/pdac_vaccine_geo_sample_access.tsv` and
 `results/tables/pdac_vaccine_geo_patient_access.tsv`.
 
+Download the public GSE222011 TCR contig CSVs, normalize paired alpha-beta
+chains, and count exact post-vaccine clonotypes that were already seen in a
+pre-vaccine sample:
+
+```bash
+python scripts/fetch_pdac_vaccine_tcr_contigs.py
+python scripts/build_pdac_vaccine_tcrs.py
+python scripts/build_pdac_vaccine_preexisting_summary.py
+```
+
+This writes `data/processed/pdac_vaccine_paired_tcrs.tsv`,
+`results/tables/pdac_vaccine_tcr_sample_summary.tsv`, and
+`results/tables/pdac_vaccine_preexisting_clone_summary.tsv`.
+
 ## GEO inventory
 
 Fetch the Lynch syndrome GEO Series records and their linked sample metadata:
