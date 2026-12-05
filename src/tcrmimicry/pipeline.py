@@ -302,6 +302,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_boltz_decoy_clone_clinical_report.py",
     ),
     PipelineStep(
+        key="build_ls_viral_unified_boltz_support",
+        description="Unify first-batch and Deng-supported LS Boltz decoy evidence",
+        script="scripts/build_ls_viral_unified_boltz_support.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_clinical_source_enrichment",
         description="Compare clinical source skew with all recurrent LS TCRs",
         script="scripts/build_ls_viral_clinical_source_enrichment.py",
