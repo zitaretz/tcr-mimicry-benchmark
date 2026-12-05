@@ -75,6 +75,20 @@ python scripts/build_vaccine_tcr_dataset_triage.py
 
 This writes `results/tables/cancer_vaccine_tcr_dataset_triage.tsv`.
 
+Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
+exposes the tetramer-positive scTCR contigs and feature barcodes needed for
+clone-to-neoepitope mapping:
+
+```bash
+python scripts/fetch_geo_metadata.py \
+  --accessions data/references/hnscc_tg4050_geo_accessions.tsv \
+  --raw-dir data/raw/geo/hnscc_tg4050 \
+  --out-dir results/tables \
+  --prefix hnscc_tg4050_geo
+```
+
+This writes generic `results/tables/hnscc_tg4050_geo_*` inventory tables.
+
 Fetch the public autogene-cevumeran GEO metadata and summarize the sample-level
 and patient-level GSE222011 scTCR/GEX access:
 
