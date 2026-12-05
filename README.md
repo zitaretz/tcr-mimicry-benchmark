@@ -402,6 +402,24 @@ The first two commands write Boltz JSON payloads and a capped submission
 manifest; after those jobs are downloaded, the remaining commands write the
 observed-vs-decoy TSV, PNG, and Markdown report under `results/`.
 
+## MMRd CRC immuneACCESS tumour overlap
+
+After immuneACCESS exports for the public MMRd colorectal tumour TCR-beta
+repertoires are downloaded as one TSV per sample under
+`data/raw/immuneaccess/mmrd_crc/`, normalize the productive TCR-beta rows and
+match them to the recurrent LS viral-neighbour beta groups:
+
+```bash
+python scripts/normalize_mmrd_crc_immuneaccess.py
+python scripts/build_mmrd_crc_recurrent_overlap.py
+```
+
+These write `data/processed/mmrd_crc_tcr_beta.tsv`,
+`results/tables/mmrd_crc_ls_viral_overlap.tsv`, and
+`results/tables/mmrd_crc_ls_viral_overlap_summary.tsv`. The overlap is an exact
+CDR3-beta/TRBV/TRBJ tumour-side check against MMRd CRC bulk repertoires, not a
+paired-alpha-beta specificity assay.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
