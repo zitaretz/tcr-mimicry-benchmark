@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
+from collections import defaultdict
+from dataclasses import dataclass
 
 import pandas as pd
+
+from tcrmimicry.scoring import edit_distance
+from tcrmimicry.tcr import normalize_cdr3, normalize_tcr_gene
 
 PDAC_SAMPLE_ACCESS_COLUMNS = (
     "series_accession",
@@ -37,6 +43,39 @@ RCC_VACCINE_TCR_COLUMNS = (
     "phenotype",
 )
 
+RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS = (
+    "neighbor_id",
+    "neighbor_rank",
+    "study_id",
+    "patient_id",
+    "phenotype",
+    "rcc_cdr3b",
+    "rcc_trbv",
+    "rcc_trbj",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "cdr3b_match",
+    "trbv_match",
+    "trbj_match",
+    "cdr3b_length_delta",
+    "cdr3b_edit_distance",
+    "cdr3b_edit_similarity",
+)
+
 _PDAC_TITLE = re.compile(r"^CTMS(?P<patient>\d+)_(?P<timepoint>.+?)[-_](?P<assay>TCR|GEX)$")
 _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "presurgery": 0,
@@ -45,6 +84,12 @@ _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "mFOL": 3,
     "followup": 4,
 }
+
+
+@dataclass(frozen=True)
+class _ViralCdr3bDeleteLookup:
+    rows_by_sequence: dict[str, pd.DataFrame]
+    sequences_by_delete: dict[str, set[str]]
 
 
 def build_pdac_geo_sample_access(
@@ -151,6 +196,53 @@ def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def build_rcc_vaccine_viral_beta_neighbors(
+    expanded_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 1,
+    neighbors_per_tcr: int = 25,
+) -> pd.DataFrame:
+    """Find exact and one-edit public viral beta-chain neighbors for RCC vaccine TCRs."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if neighbors_per_tcr <= 0:
+        raise ValueError("neighbors_per_tcr must be positive.")
+
+    rcc = _prepare_rcc_vaccine_tcrs(expanded_tcrs)
+    viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
+    if rcc.empty or viral.empty:
+        return pd.DataFrame(columns=RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+    lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
+
+    rows = []
+    for rcc_row in rcc.to_dict("records"):
+        neighbors = _nearest_viral_cdr3b_neighbors(
+            rcc_row["rcc_cdr3b"],
+            lookup,
+            max_cdr3b_edit_distance,
+        )
+        neighbor_rows = sorted(
+            (
+                _rcc_vaccine_viral_neighbor_row(rcc_row, viral_row, neighbor_rank=0)
+                for viral_row in neighbors
+            ),
+            key=_rcc_vaccine_viral_neighbor_sort_key,
+        )[:neighbors_per_tcr]
+        for neighbor_rank, row in enumerate(neighbor_rows, start=1):
+            rows.append(
+                {
+                    **row,
+                    "neighbor_rank": neighbor_rank,
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+    return pd.DataFrame(rows, columns=RCC_VACCINE_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+
 def _pdac_timepoint_phase(timepoint: str) -> str:
     if timepoint in {"presurgery", "atezo"}:
         return "pre_vaccine"
@@ -167,3 +259,224 @@ def _pdac_timepoint_sort_key(timepoint: str) -> tuple[int, int, str]:
             return order, index, timepoint
 
     return 99, 0, timepoint
+
+
+def _prepare_rcc_vaccine_tcrs(expanded_tcrs: pd.DataFrame) -> pd.DataFrame:
+    tcrs = expanded_tcrs.copy()
+    for column in RCC_VACCINE_TCR_COLUMNS:
+        if column not in tcrs:
+            tcrs[column] = ""
+
+    tcrs = tcrs.rename(
+        columns={
+            "cdr3b": "rcc_cdr3b",
+            "trbv": "rcc_trbv",
+            "trbj": "rcc_trbj",
+        }
+    )
+    tcrs["rcc_cdr3b"] = tcrs["rcc_cdr3b"].map(_clean_cdr3)
+    tcrs["rcc_trbv"] = tcrs["rcc_trbv"].map(_clean_tcr_gene)
+    tcrs["rcc_trbj"] = tcrs["rcc_trbj"].map(_clean_tcr_gene)
+    for column in ("study_id", "patient_id", "phenotype"):
+        tcrs[column] = tcrs[column].fillna("").astype(str).str.strip()
+
+    return (
+        tcrs.loc[tcrs["rcc_cdr3b"].ne("")]
+        .loc[
+            :,
+            (
+                "study_id",
+                "patient_id",
+                "phenotype",
+                "rcc_cdr3b",
+                "rcc_trbv",
+                "rcc_trbj",
+            ),
+        ]
+        .drop_duplicates()
+        .reset_index(drop=True)
+    )
+
+
+def _prepare_viral_tcrs_for_beta_screen(viral_tcrs: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "source_db",
+        "source_record",
+        "complex_id",
+        "epitope",
+        "antigen_species",
+        "hla",
+        "mhc_a",
+        "mhc_b",
+        "cdr3a",
+        "trav",
+        "traj",
+        "cdr3b",
+        "trbv",
+        "trbj",
+        "vdjdb_score",
+        "reference",
+    )
+    viral = viral_tcrs.copy()
+    for column in columns:
+        if column not in viral:
+            viral[column] = ""
+
+    viral = viral.rename(columns={column: f"viral_{column}" for column in columns})
+    viral["viral_cdr3b"] = viral["viral_cdr3b"].map(_clean_cdr3)
+    for column in ("viral_trbv", "viral_trbj", "viral_trav", "viral_traj"):
+        viral[column] = viral[column].map(_clean_tcr_gene)
+    for column in viral.columns.difference(
+        ("viral_cdr3b", "viral_trbv", "viral_trbj", "viral_trav", "viral_traj")
+    ):
+        viral[column] = viral[column].fillna("").astype(str).str.strip()
+
+    return viral.loc[
+        viral["viral_cdr3b"].ne(""),
+        [f"viral_{column}" for column in columns],
+    ].reset_index(drop=True)
+
+
+def _rcc_vaccine_viral_neighbor_row(
+    rcc_row: dict[str, object],
+    viral_row: dict[str, object],
+    neighbor_rank: int,
+) -> dict[str, object]:
+    trbv_match = _shared_match(rcc_row["rcc_trbv"], viral_row["viral_trbv"])
+    trbj_match = _shared_match(rcc_row["rcc_trbj"], viral_row["viral_trbj"])
+    return {
+        "neighbor_id": _rcc_neighbor_id(
+            rcc_row["patient_id"],
+            rcc_row["rcc_cdr3b"],
+            viral_row["viral_source_record"],
+        ),
+        "neighbor_rank": neighbor_rank,
+        **rcc_row,
+        **viral_row,
+        "cdr3b_match": int(viral_row["cdr3b_edit_distance"]) == 0,
+        "trbv_match": trbv_match,
+        "trbj_match": trbj_match,
+    }
+
+
+def _build_cdr3b_delete_lookup(
+    viral: pd.DataFrame,
+    max_cdr3b_edit_distance: int,
+) -> _ViralCdr3bDeleteLookup:
+    rows_by_sequence = {
+        sequence: group.copy()
+        for sequence, group in viral.groupby("viral_cdr3b", dropna=False)
+    }
+    sequences_by_delete: dict[str, set[str]] = defaultdict(set)
+    for sequence in rows_by_sequence:
+        for deleted in _deletion_variants(sequence, max_cdr3b_edit_distance):
+            sequences_by_delete[deleted].add(sequence)
+
+    return _ViralCdr3bDeleteLookup(
+        rows_by_sequence=rows_by_sequence,
+        sequences_by_delete=dict(sequences_by_delete),
+    )
+
+
+def _nearest_viral_cdr3b_neighbors(
+    rcc_cdr3b: str,
+    lookup: _ViralCdr3bDeleteLookup,
+    max_cdr3b_edit_distance: int,
+) -> list[dict[str, object]]:
+    candidate_sequences: set[str] = set()
+    for deleted in _deletion_variants(rcc_cdr3b, max_cdr3b_edit_distance):
+        candidate_sequences.update(lookup.sequences_by_delete.get(deleted, set()))
+
+    rows = []
+    for sequence in candidate_sequences:
+        length_delta = len(sequence) - len(rcc_cdr3b)
+        if abs(length_delta) > max_cdr3b_edit_distance:
+            continue
+
+        distance = edit_distance(rcc_cdr3b, sequence)
+        if distance > max_cdr3b_edit_distance:
+            continue
+
+        edit_similarity_score = 1 - distance / max(len(rcc_cdr3b), len(sequence))
+        for row in lookup.rows_by_sequence[sequence].to_dict("records"):
+            rows.append(
+                {
+                    **row,
+                    "cdr3b_length_delta": length_delta,
+                    "cdr3b_edit_distance": distance,
+                    "cdr3b_edit_similarity": edit_similarity_score,
+                }
+            )
+
+    return sorted(
+        rows,
+        key=lambda row: (
+            int(row["cdr3b_edit_distance"]),
+            abs(int(row["cdr3b_length_delta"])),
+            -_sort_score(row["viral_vdjdb_score"]),
+            row["viral_antigen_species"],
+            row["viral_epitope"],
+            row["viral_source_record"],
+        ),
+    )
+
+
+def _deletion_variants(sequence: str, max_deletions: int) -> set[str]:
+    variants = {sequence}
+    frontier = {sequence}
+
+    for _ in range(max_deletions):
+        frontier = {
+            candidate[:index] + candidate[index + 1 :]
+            for candidate in frontier
+            for index in range(len(candidate))
+        }
+        variants.update(frontier)
+
+    return variants
+
+
+def _clean_cdr3(value: object) -> str:
+    text = str(value).strip()
+    return normalize_cdr3(text) if text and text.lower() != "nan" else ""
+
+
+def _clean_tcr_gene(value: object) -> str:
+    text = str(value).strip()
+    if not text or text.lower() == "nan":
+        return ""
+
+    return normalize_tcr_gene(text).split("*", maxsplit=1)[0]
+
+
+def _shared_match(left: object, right: object) -> bool:
+    return bool(left and right and left == right)
+
+
+def _rcc_vaccine_viral_neighbor_sort_key(row: dict[str, object]) -> tuple:
+    return (
+        int(row["cdr3b_edit_distance"]),
+        not bool(row["trbv_match"]),
+        not bool(row["trbj_match"]),
+        abs(int(row["cdr3b_length_delta"])),
+        -_sort_score(row["viral_vdjdb_score"]),
+        row["viral_antigen_species"],
+        row["viral_epitope"],
+        row["viral_source_record"],
+    )
+
+
+def _sort_score(value: object) -> float:
+    score = pd.to_numeric(value, errors="coerce")
+    return -1.0 if pd.isna(score) else float(score)
+
+
+def _rcc_neighbor_id(
+    patient_id: object,
+    cdr3b: object,
+    viral_source_record: object,
+) -> str:
+    digest = hashlib.sha1(
+        f"{patient_id}|{cdr3b}|{viral_source_record}".encode()
+    ).hexdigest()[:12]
+    return f"rcc_viral_beta:{digest}"
