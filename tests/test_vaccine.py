@@ -6,6 +6,7 @@ from tcrmimicry.vaccine import (
     build_pdac_geo_patient_access,
     build_pdac_geo_sample_access,
     build_rcc_vaccine_expanded_tcrs,
+    build_rcc_vaccine_viral_beta_neighbors,
 )
 
 
@@ -124,3 +125,99 @@ def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
     assert expanded.loc[0, "cdr3b"] == "CASSSAGARETQYF"
     assert expanded.loc[0, "phenotype"] == "Unresolved"
     assert expanded.loc[1, "cdr3b"] == "CASIPIGTGKTYEQYF"
+
+
+def test_build_rcc_vaccine_viral_beta_neighbors_keeps_nearest_public_betas() -> None:
+    expanded_tcrs = pd.DataFrame(
+        [
+            {
+                "study_id": "rcc_pcv_braun_2025",
+                "patient_id": "RCC101",
+                "trbv": "TRBV27",
+                "trbj": "TRBJ2-5",
+                "cdr3b": "CASSSAGARETQYF",
+                "phenotype": "CD8",
+            }
+        ]
+    )
+    viral_tcrs = pd.DataFrame(
+        [
+            _viral_beta(
+                "vdjdb:exact-other-genes",
+                cdr3b="CASSSAGARETQYF",
+                trbv="TRBV28",
+                trbj="TRBJ1-1",
+                vdjdb_score=3,
+            ),
+            _viral_beta("vdjdb:exact", cdr3b="CASSSAGARETQYF"),
+            _viral_beta("vdjdb:near", cdr3b="CASSSAGARETQFF", vdjdb_score=2),
+            _viral_beta("vdjdb:far", cdr3b="CASSNEGATIVE"),
+        ]
+    )
+
+    neighbors = build_rcc_vaccine_viral_beta_neighbors(
+        expanded_tcrs,
+        viral_tcrs,
+        max_cdr3b_edit_distance=1,
+    )
+
+    assert neighbors["viral_source_record"].tolist() == [
+        "vdjdb:exact",
+        "vdjdb:exact-other-genes",
+        "vdjdb:near",
+    ]
+    assert neighbors["cdr3b_edit_distance"].tolist() == [0, 0, 1]
+    assert neighbors["cdr3b_match"].tolist() == [True, True, False]
+    assert neighbors["trbv_match"].tolist() == [True, False, True]
+    assert neighbors["trbj_match"].tolist() == [True, False, True]
+    assert neighbors["viral_antigen_species"].tolist() == ["YFV", "YFV", "YFV"]
+
+
+def test_build_rcc_vaccine_viral_beta_neighbors_returns_empty_schema_without_hits() -> None:
+    neighbors = build_rcc_vaccine_viral_beta_neighbors(
+        pd.DataFrame(
+            [
+                {
+                    "study_id": "rcc_pcv_braun_2025",
+                    "patient_id": "RCC101",
+                    "trbv": "TRBV27",
+                    "trbj": "TRBJ2-5",
+                    "cdr3b": "CASSSAGARETQYF",
+                    "phenotype": "CD8",
+                }
+            ]
+        ),
+        pd.DataFrame([_viral_beta("vdjdb:far", cdr3b="CASSNEGATIVE")]),
+        max_cdr3b_edit_distance=1,
+    )
+
+    assert neighbors.empty
+
+
+def _viral_beta(
+    source_record: str,
+    cdr3b: str,
+    vdjdb_score: int = 0,
+    trbv: str = "TRBV27",
+    trbj: str = "TRBJ2-5",
+) -> dict[str, object]:
+    return {
+        "source_db": "VDJdb",
+        "source_record": source_record,
+        "complex_id": source_record,
+        "cdr3a": "",
+        "trav": "",
+        "traj": "",
+        "cdr3b": cdr3b,
+        "trbv": trbv,
+        "trbj": trbj,
+        "epitope": "LLWNGPMAV",
+        "epitope_source": "NS4B",
+        "antigen_species": "YFV",
+        "hla": "HLA-A*02:01",
+        "mhc_a": "HLA-A*02:01",
+        "mhc_b": "B2M",
+        "mhc_class": "MHCI",
+        "vdjdb_score": vdjdb_score,
+        "reference": "PMID:1",
+    }
