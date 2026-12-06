@@ -5,9 +5,11 @@ import pandas as pd
 from tcrmimicry.mmrd_crc import (
     MMRD_CRC_BETA_GROUP_OVERLAP_COLUMNS,
     MMRD_CRC_BETA_GROUP_SUMMARY_COLUMNS,
+    MMRD_CRC_IMMUNEACCESS_SAMPLE_COLUMNS,
     MMRD_CRC_TCR_BETA_COLUMNS,
     build_mmrd_crc_beta_group_overlap,
     build_mmrd_crc_beta_group_summary,
+    build_mmrd_crc_immuneaccess_sample_manifest,
     normalize_adaptive_tcr_gene,
     normalize_immuneaccess_tcrb,
     normalize_immuneaccess_tcrb_files,
@@ -57,6 +59,74 @@ def test_normalize_immuneaccess_tcrb_files_uses_file_stems(tmp_path: Path) -> No
     assert normalized["sample_id"].tolist() == ["CRC1"]
     assert normalized["cdr3b"].tolist() == ["CASSA"]
     assert normalized["trbv"].tolist() == ["TRBV5-5"]
+
+
+def test_build_mmrd_crc_immuneaccess_sample_manifest_joins_sequence_results() -> None:
+    manifest = build_mmrd_crc_immuneaccess_sample_manifest(
+        browse_samples=[
+            {
+                "id": "sample-16",
+                "name": "Tumor_DNA_16-2017611614",
+                "displayName": "16_Primary_Tumor",
+                "sequenceResultId": "seq-16",
+                "species": "Human",
+                "locus": "TCRB",
+                "projects": [
+                    {
+                        "id": "5058a0bd-bd73-4db5-b94b-b90dc2a09ba9",
+                        "name": "Diaz",
+                        "tags": [
+                            "HLA-A*0301",
+                            "HLA-A*1101",
+                            "HLA-B*1518",
+                            "HLA-C*0704",
+                            "Tumor",
+                        ],
+                    }
+                ],
+            },
+            {
+                "id": "pbmc-16",
+                "name": "PBMC_DNA_16",
+                "displayName": "16_Pre_treatment_PBMC",
+                "sequenceResultId": "pbmc-seq",
+                "species": "Human",
+                "locus": "TCRB",
+                "projects": [
+                    {
+                        "id": "5058a0bd-bd73-4db5-b94b-b90dc2a09ba9",
+                        "name": "Diaz",
+                        "tags": ["PBMC"],
+                    }
+                ],
+            },
+            {
+                "id": "wrong-project",
+                "name": "Tumor_DNA_16",
+                "displayName": "16_Primary_Tumor",
+                "sequenceResultId": "wrong-seq",
+                "projects": [{"id": "other", "name": "Other"}],
+            },
+        ],
+    )
+
+    assert list(manifest.columns) == list(MMRD_CRC_IMMUNEACCESS_SAMPLE_COLUMNS)
+    assert manifest.to_dict("records") == [
+        {
+            "sample_id": "16_Primary_Tumor",
+            "immuneaccess_sample_id": "sample-16",
+            "sequence_result_id": "seq-16",
+            "export_sample_name": "Tumor_DNA_16-2017611614",
+            "project_id": "5058a0bd-bd73-4db5-b94b-b90dc2a09ba9",
+            "project_name": "Diaz",
+            "species": "Human",
+            "locus": "TCRB",
+            "hla_a": "HLA-A*0301;HLA-A*1101",
+            "hla_b": "HLA-B*1518",
+            "hla_c": "HLA-C*0704",
+            "tags": "HLA-A*0301;HLA-A*1101;HLA-B*1518;HLA-C*0704;Tumor",
+        }
+    ]
 
 
 def test_build_mmrd_crc_beta_group_overlap_matches_exact_vj_keys() -> None:

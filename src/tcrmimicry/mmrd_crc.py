@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 import pandas as pd
@@ -23,6 +23,29 @@ MMRD_CRC_TCR_BETA_COLUMNS = (
 )
 
 MMRD_CRC_BETA_MATCH_KEY_COLUMNS = ("cdr3b", "trbv", "trbj")
+
+MMRD_CRC_IMMUNEACCESS_PROJECT_ID = "5058a0bd-bd73-4db5-b94b-b90dc2a09ba9"
+
+MMRD_CRC_IMMUNEACCESS_SAMPLE_NAMES = (
+    "15_Primary_Tumor",
+    "16_Primary_Tumor",
+    "19_Primary_Tumor",
+)
+
+MMRD_CRC_IMMUNEACCESS_SAMPLE_COLUMNS = (
+    "sample_id",
+    "immuneaccess_sample_id",
+    "sequence_result_id",
+    "export_sample_name",
+    "project_id",
+    "project_name",
+    "species",
+    "locus",
+    "hla_a",
+    "hla_b",
+    "hla_c",
+    "tags",
+)
 
 MMRD_CRC_BETA_GROUP_OVERLAP_COLUMNS = (
     "sample_id",
@@ -122,6 +145,52 @@ def normalize_immuneaccess_tcrb_files(paths: Iterable[Path]) -> pd.DataFrame:
         return pd.DataFrame(columns=MMRD_CRC_TCR_BETA_COLUMNS)
 
     return pd.concat(frames, ignore_index=True).loc[:, MMRD_CRC_TCR_BETA_COLUMNS]
+
+
+def build_mmrd_crc_immuneaccess_sample_manifest(
+    browse_samples: Iterable[Mapping[str, object]],
+    sample_names: Sequence[str] = MMRD_CRC_IMMUNEACCESS_SAMPLE_NAMES,
+    project_id: str = MMRD_CRC_IMMUNEACCESS_PROJECT_ID,
+) -> pd.DataFrame:
+    """Build the public Diaz primary-tumour manifest from immuneACCESS browse rows."""
+    selected_names = set(sample_names)
+    rows = []
+    for sample in browse_samples:
+        projects = _as_mappings(sample.get("projects"))
+        matching_projects = [
+            project for project in projects if _text(project.get("id")) == project_id
+        ]
+        sample_name = _text(sample.get("displayName"))
+        if not matching_projects or sample_name not in selected_names:
+            continue
+
+        browse_project = matching_projects[0]
+        tags = _as_text_list(browse_project.get("tags"))
+        rows.append(
+            {
+                "sample_id": sample_name,
+                "immuneaccess_sample_id": _text(sample.get("id")),
+                "sequence_result_id": _text(sample.get("sequenceResultId")),
+                "export_sample_name": _text(sample.get("name")),
+                "project_id": _text(browse_project.get("id")) or project_id,
+                "project_name": _text(browse_project.get("name")),
+                "species": _text(sample.get("species")),
+                "locus": _text(sample.get("locus")),
+                "hla_a": _join_tags(tags, "HLA-A"),
+                "hla_b": _join_tags(tags, "HLA-B"),
+                "hla_c": _join_tags(tags, "HLA-C"),
+                "tags": ";".join(tags),
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=MMRD_CRC_IMMUNEACCESS_SAMPLE_COLUMNS)
+
+    return (
+        pd.DataFrame(rows, columns=MMRD_CRC_IMMUNEACCESS_SAMPLE_COLUMNS)
+        .sort_values("sample_id")
+        .reset_index(drop=True)
+    )
 
 
 def build_mmrd_crc_beta_group_overlap(
@@ -289,6 +358,22 @@ def _first_float(row: dict[str, object], names: Iterable[str]) -> float:
 
 def _join_unique(values: pd.Series) -> str:
     return ",".join(sorted(values.dropna().map(str).unique()))
+
+
+def _join_tags(tags: Sequence[str], prefix: str) -> str:
+    return ";".join(tag for tag in tags if tag.startswith(prefix))
+
+
+def _as_mappings(value: object) -> list[Mapping[str, object]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, Mapping)]
+
+
+def _as_text_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return sorted(_text(item) for item in value if _text(item))
 
 
 def _bool(value: object) -> bool:
