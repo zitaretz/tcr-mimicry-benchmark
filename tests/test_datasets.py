@@ -71,6 +71,45 @@ def test_build_followup_dataset_triage_handles_empty_inputs() -> None:
     assert triage.empty
 
 
+def test_build_followup_dataset_triage_keeps_unreleased_tissue_sets_but_deprioritizes_them() -> None:
+    triage = build_followup_dataset_triage(
+        pd.DataFrame(
+            [
+                {
+                    "dataset_id": "public_tumor",
+                    "short_name": "Public tumor",
+                    "sample_count": 9,
+                    "donor_count": 9,
+                    "paired_alpha_beta": False,
+                    "hla_available": False,
+                    "antigen_specific": False,
+                    "tumor_tissue": True,
+                    "ls_status_available": False,
+                    "access_status": "public_check",
+                    "priority_grade": "A",
+                },
+                {
+                    "dataset_id": "unreleased_lesion",
+                    "short_name": "Unreleased lesion",
+                    "sample_count": 14,
+                    "donor_count": 14,
+                    "paired_alpha_beta": False,
+                    "hla_available": True,
+                    "antigen_specific": False,
+                    "tumor_tissue": True,
+                    "ls_status_available": True,
+                    "access_status": "unreleased",
+                    "priority_grade": "A",
+                },
+            ]
+        )
+    )
+
+    assert triage["dataset_id"].tolist() == ["public_tumor", "unreleased_lesion"]
+    assert triage.loc[0, "priority_score"] == 6
+    assert triage.loc[1, "priority_score"] == 5
+
+
 def test_build_vaccine_tcr_dataset_triage_prioritizes_pre_post_clone_maps() -> None:
     triage = build_vaccine_tcr_dataset_triage(
         pd.DataFrame(
