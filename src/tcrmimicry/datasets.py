@@ -70,6 +70,15 @@ _PRIORITY_GRADE_ORDER = {
 }
 
 
+_FOLLOWUP_ACCESS_ORDER = {
+    "public_check": 0,
+    "needs_discovery": 1,
+    "done": 2,
+    "unreleased": 3,
+    "controlled": 4,
+}
+
+
 _VACCINE_ACCESS_ORDER = {
     "public": 0,
     "supplement_public": 1,
@@ -124,14 +133,8 @@ def build_followup_dataset_triage(datasets: pd.DataFrame) -> pd.DataFrame:
             _grade_order=lambda df: df["priority_grade"]
             .map(_PRIORITY_GRADE_ORDER)
             .fillna(99),
-            _access_order=lambda df: df["access_status"].map(
-                {
-                    "public_check": 0,
-                    "needs_discovery": 1,
-                    "done": 2,
-                    "controlled": 3,
-                }
-            )
+            _access_order=lambda df: df["access_status"]
+            .map(_FOLLOWUP_ACCESS_ORDER)
             .fillna(99),
         )
         .sort_values(
@@ -226,6 +229,7 @@ def _followup_dataset_priority_score(datasets: pd.DataFrame) -> pd.Series:
     score += datasets["ls_status_available"].astype(int) * 2
     score += datasets["access_status"].eq("public_check").astype(int) * 2
     score += datasets["access_status"].eq("needs_discovery").astype(int)
+    score -= datasets["access_status"].eq("unreleased").astype(int) * 4
     score -= datasets["priority_grade"].eq("blocked").astype(int) * 100
     return score
 
