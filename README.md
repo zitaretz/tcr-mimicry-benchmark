@@ -420,6 +420,25 @@ These write `data/processed/mmrd_crc_tcr_beta.tsv`,
 CDR3-beta/TRBV/TRBJ tumour-side check against MMRd CRC bulk repertoires, not a
 paired-alpha-beta specificity assay.
 
+## CRC single-cell VDJ background
+
+Fetch the public `GSE164522` colorectal cancer paired VDJ table, normalize
+productive paired alpha-beta TCRs by patient and tissue, and compare exact
+CDR3-beta/TRBV/TRBJ keys against the recurrent LS viral-neighbour beta groups:
+
+```bash
+python scripts/fetch_crc_gse164522_vdj.py
+python scripts/normalize_crc_gse164522_vdj.py
+python scripts/build_crc_gse164522_recurrent_overlap.py
+```
+
+These write `data/processed/crc_gse164522_paired_tcrs.tsv`,
+`results/tables/crc_gse164522_sample_summary.tsv`,
+`results/tables/crc_gse164522_ls_viral_overlap.tsv`, and
+`results/tables/crc_gse164522_ls_viral_overlap_summary.tsv`. `GSE164522` is a
+generic CRC single-cell tissue/PBMC background, not a Lynch/MMRd outcome
+cohort.
+
 ## Supplement normalization
 
 Normalize the priority supplement tables into rebuilt analysis TSVs:
