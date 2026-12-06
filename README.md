@@ -430,14 +430,15 @@ CDR3-beta/TRBV/TRBJ keys against the recurrent LS viral-neighbour beta groups:
 python scripts/fetch_crc_gse164522_vdj.py
 python scripts/normalize_crc_gse164522_vdj.py
 python scripts/build_crc_gse164522_recurrent_overlap.py
+python scripts/build_crc_gse164522_report.py
 ```
 
 These write `data/processed/crc_gse164522_paired_tcrs.tsv`,
 `results/tables/crc_gse164522_sample_summary.tsv`,
 `results/tables/crc_gse164522_ls_viral_overlap.tsv`, and
-`results/tables/crc_gse164522_ls_viral_overlap_summary.tsv`. `GSE164522` is a
-generic CRC single-cell tissue/PBMC background, not a Lynch/MMRd outcome
-cohort.
+`results/tables/crc_gse164522_ls_viral_overlap_summary.tsv`, plus a compact
+Markdown report under `results/reports/`. `GSE164522` is a generic CRC
+single-cell tissue/PBMC background, not a Lynch/MMRd outcome cohort.
 
 ## Supplement normalization
 
