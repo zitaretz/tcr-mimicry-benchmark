@@ -31,6 +31,7 @@ from tcrmimicry.report import (
     render_candidate_markdown,
     render_clinical_overlap_markdown,
     render_clinical_source_enrichment_markdown,
+    render_crc_gse164522_markdown,
     render_deng_boltz_cross_dock_markdown,
     render_duzagac_single_cell_markdown,
     render_recurrent_viral_beta_group_markdown,
@@ -566,6 +567,86 @@ def test_render_duzagac_single_cell_markdown_returns_empty_message() -> None:
     )
 
     assert "No Duzagac antigen-vs-pan-T status rows are available yet." in markdown
+
+
+def test_render_crc_gse164522_markdown_summarizes_background_hits() -> None:
+    markdown = render_crc_gse164522_markdown(
+        sample_summary=pd.DataFrame(
+            [
+                {
+                    "sample_id": "P14_PT",
+                    "patient_id": "P14",
+                    "tissue": "primary tumor",
+                    "cell_count": 20,
+                },
+                {
+                    "sample_id": "P14_PBMC",
+                    "patient_id": "P14",
+                    "tissue": "PBMC",
+                    "cell_count": 30,
+                },
+            ]
+        ),
+        overlap=pd.DataFrame(
+            [
+                {
+                    "sample_id": "P14_PT",
+                    "patient_id": "P14",
+                    "tissue": "primary tumor",
+                    "epitope_id": "TGFBR2-4",
+                    "cdr3a": "CAVK",
+                    "trav": "TRAV12-2",
+                    "traj": "TRAJ34",
+                    "cdr3b": "CASSPGDEQFF",
+                    "trbv": "TRBV25-1",
+                    "trbj": "TRBJ2-1",
+                    "best_viral_antigen_species": "CMV",
+                    "best_viral_epitope": "TPRVTGGGAM",
+                    "cell_count": 2,
+                }
+            ]
+        ),
+        beta_group_summary=pd.DataFrame(
+            [
+                {
+                    "epitope_id": "TGFBR2-4",
+                    "hla": "HLA-B*07:02",
+                    "cdr3b": "CASSPGDEQFF",
+                    "trbv": "TRBV25-1",
+                    "trbj": "TRBJ2-1",
+                    "has_viral_neighbor": True,
+                    "best_viral_antigen_species": "CMV",
+                    "best_viral_epitope": "TPRVTGGGAM",
+                    "crc_gse164522_cell_count": 2,
+                    "crc_gse164522_sample_count": 1,
+                    "crc_gse164522_patient_count": 1,
+                    "crc_gse164522_tissues": "primary tumor",
+                }
+            ]
+        ),
+    )
+
+    assert markdown.startswith("# GSE164522 CRC background overlap")
+    assert "- Patient-by-tissue samples: 2" in markdown
+    assert "- Tumour-compartment hit cells: 2" in markdown
+    assert (
+        "| TGFBR2-4 | HLA-B\\*07:02 | `CASSPGDEQFF / TRBV25-1 / TRBJ2-1` | "
+        "CMV TPRVTGGGAM | 2 | 1 | 1 | primary tumor |"
+    ) in markdown
+    assert (
+        "| P14 | primary tumor | TGFBR2-4 | `CAVK / TRAV12-2 / TRAJ34` | "
+        "`CASSPGDEQFF / TRBV25-1 / TRBJ2-1` | CMV TPRVTGGGAM | 2 |"
+    ) in markdown
+
+
+def test_render_crc_gse164522_markdown_returns_empty_message() -> None:
+    markdown = render_crc_gse164522_markdown(
+        sample_summary=pd.DataFrame(),
+        overlap=pd.DataFrame(),
+        beta_group_summary=pd.DataFrame(),
+    )
+
+    assert "No GSE164522 CRC overlap rows are available yet." in markdown
 
 
 def test_render_recurrent_viral_neighbor_markdown_summarizes_hits() -> None:

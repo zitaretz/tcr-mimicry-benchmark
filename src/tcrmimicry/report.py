@@ -1031,6 +1031,119 @@ def render_duzagac_single_cell_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_crc_gse164522_markdown(
+    sample_summary: pd.DataFrame,
+    overlap: pd.DataFrame,
+    beta_group_summary: pd.DataFrame,
+) -> str:
+    """Render a Markdown report for the GSE164522 generic CRC background check."""
+    lines = [
+        "# GSE164522 CRC background overlap",
+        "",
+    ]
+    if sample_summary.empty and overlap.empty and beta_group_summary.empty:
+        lines.append("No GSE164522 CRC overlap rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    sample_count = _unique_count(sample_summary, "sample_id")
+    patient_count = _unique_count(sample_summary, "patient_id")
+    paired_cell_count = _int_sum(sample_summary, "cell_count")
+    overlap_cell_count = _int_sum(overlap, "cell_count")
+    hit_groups = _positive_crc_summary_rows(beta_group_summary)
+    viral_hit_groups = (
+        int(hit_groups["has_viral_neighbor"].map(_bool).sum())
+        if not hit_groups.empty
+        else 0
+    )
+    tumor_hits = (
+        overlap.loc[overlap["tissue"].isin(_CRC_TUMOR_TISSUES)]
+        if not overlap.empty
+        else overlap
+    )
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Patient-by-tissue samples: {sample_count}",
+            f"- CRC patients: {patient_count}",
+            f"- Paired alpha-beta cells: {paired_cell_count}",
+            (
+                "- Exact LS beta-group overlaps: "
+                f"{len(overlap)} rows covering {overlap_cell_count} cells"
+            ),
+            (
+                "- Recurrent LS beta groups with GSE164522 support: "
+                f"{len(hit_groups)}"
+            ),
+            f"- Viral-neighbor supported hit groups: {viral_hit_groups}/{len(hit_groups)}",
+            f"- Tumour-compartment hit cells: {_int_sum(tumor_hits, 'cell_count')}",
+            "",
+            (
+                "`GSE164522` is a generic CRC paired-VDJ tissue/PBMC background; "
+                "it is not MMRd/LS-specific and has no HLA or outcome labels."
+            ),
+        ]
+    )
+
+    if not overlap.empty:
+        lines.extend(
+            [
+                "",
+                "## Tissue Breakdown",
+                "",
+                "| Tissue | Exact rows | Cells |",
+                "| --- | ---: | ---: |",
+            ]
+        )
+        for row in _crc_overlap_by_tissue(overlap).to_dict("records"):
+            lines.append(
+                f"| {_markdown_cell(row['tissue'])} "
+                f"| {int(row['exact_rows'])} "
+                f"| {int(row['cell_count'])} |"
+            )
+
+    if not hit_groups.empty:
+        top = hit_groups.sort_values(
+            ["crc_gse164522_cell_count", "crc_gse164522_patient_count"],
+            ascending=[False, False],
+        )
+        lines.extend(
+            [
+                "",
+                "## Matched LS Beta Groups",
+                "",
+                "| Epitope | HLA | CDR3-beta/V/J | Best viral | Cells | Samples | Patients | Tissues |",
+                "| --- | --- | --- | --- | ---: | ---: | ---: | --- |",
+            ]
+        )
+        for row in top.to_dict("records"):
+            lines.append(_crc_beta_group_markdown_row(row))
+
+    if not overlap.empty:
+        matched = overlap.copy()
+        matched["cell_count"] = pd.to_numeric(
+            matched["cell_count"], errors="coerce"
+        ).fillna(0)
+        matched = matched.sort_values(
+            ["cell_count", "patient_id", "sample_id"],
+            ascending=[False, True, True],
+        )
+        lines.extend(
+            [
+                "",
+                "## Matched CRC Clonotypes",
+                "",
+                "| Patient | Tissue | LS epitope | CDR3-alpha/V/J | CDR3-beta/V/J | Best viral | Cells |",
+                "| --- | --- | --- | --- | --- | --- | ---: |",
+            ]
+        )
+        for row in matched.to_dict("records"):
+            lines.append(_crc_overlap_markdown_row(row))
+
+    return "\n".join(lines) + "\n"
+
+
 def render_recurrent_viral_neighbor_markdown(
     clinical_summary: pd.DataFrame,
     feature_enrichment: pd.DataFrame,
@@ -2494,6 +2607,95 @@ def _structure_decoy_clone_clinical_markdown_row(row: dict[str, object]) -> str:
         f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
         f"| {'yes' if _bool(row['is_public']) else 'no'} |"
     )
+
+
+_CRC_TUMOR_TISSUES = frozenset(("primary tumor", "metastasis tumor"))
+
+
+def _crc_overlap_by_tissue(overlap: pd.DataFrame) -> pd.DataFrame:
+    by_tissue = overlap.copy()
+    by_tissue["cell_count"] = pd.to_numeric(
+        by_tissue["cell_count"], errors="coerce"
+    ).fillna(0)
+    return (
+        by_tissue.groupby("tissue", as_index=False)
+        .agg(
+            exact_rows=("sample_id", "size"),
+            cell_count=("cell_count", "sum"),
+        )
+        .sort_values(["cell_count", "exact_rows", "tissue"], ascending=[False, False, True])
+        .reset_index(drop=True)
+    )
+
+
+def _positive_crc_summary_rows(summary: pd.DataFrame) -> pd.DataFrame:
+    if summary.empty:
+        return summary
+
+    hits = summary.copy()
+    hits["crc_gse164522_cell_count"] = pd.to_numeric(
+        hits["crc_gse164522_cell_count"], errors="coerce"
+    ).fillna(0)
+    for column in ("crc_gse164522_sample_count", "crc_gse164522_patient_count"):
+        hits[column] = pd.to_numeric(hits[column], errors="coerce").fillna(0)
+
+    return hits.loc[hits["crc_gse164522_cell_count"].gt(0)].reset_index(drop=True)
+
+
+def _crc_beta_group_markdown_row(row: dict[str, object]) -> str:
+    beta = _tcr_key(row, "cdr3b", "trbv", "trbj")
+    viral = _viral_label(row)
+    return (
+        f"| {_markdown_cell(row['epitope_id'])} "
+        f"| {_markdown_cell(row['hla'])} "
+        f"| `{_markdown_cell(beta)}` "
+        f"| {_markdown_cell(viral)} "
+        f"| {int(row['crc_gse164522_cell_count'])} "
+        f"| {int(row['crc_gse164522_sample_count'])} "
+        f"| {int(row['crc_gse164522_patient_count'])} "
+        f"| {_markdown_cell(row['crc_gse164522_tissues'])} |"
+    )
+
+
+def _crc_overlap_markdown_row(row: dict[str, object]) -> str:
+    alpha = _tcr_key(row, "cdr3a", "trav", "traj")
+    beta = _tcr_key(row, "cdr3b", "trbv", "trbj")
+    viral = _viral_label(row)
+    return (
+        f"| {_markdown_cell(row['patient_id'])} "
+        f"| {_markdown_cell(row['tissue'])} "
+        f"| {_markdown_cell(row['epitope_id'])} "
+        f"| `{_markdown_cell(alpha)}` "
+        f"| `{_markdown_cell(beta)}` "
+        f"| {_markdown_cell(viral)} "
+        f"| {int(row['cell_count'])} |"
+    )
+
+
+def _tcr_key(row: dict[str, object], cdr3: str, v_gene: str, j_gene: str) -> str:
+    return " / ".join(_text(row[column]) or "-" for column in (cdr3, v_gene, j_gene))
+
+
+def _viral_label(row: dict[str, object]) -> str:
+    species = _text(row.get("best_viral_antigen_species"))
+    epitope = _text(row.get("best_viral_epitope"))
+    if not species and not epitope:
+        return "none"
+    return " ".join(value for value in (species, epitope) if value)
+
+
+def _unique_count(table: pd.DataFrame, column: str) -> int:
+    if table.empty or column not in table:
+        return 0
+
+    return int(table[column].dropna().map(_text).loc[lambda values: values.ne("")].nunique())
+
+
+def _int_sum(table: pd.DataFrame, column: str) -> int:
+    if table.empty or column not in table:
+        return 0
+
+    return int(pd.to_numeric(table[column], errors="coerce").fillna(0).sum())
 
 
 def _clinical_source_enrichment_markdown_row(row: dict[str, object]) -> str:
