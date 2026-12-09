@@ -1,0 +1,61 @@
+sample_id	patient_id	repertoire_id	sample_type	tissue	diagnosis	disease_stage
+CRA-185-12_TCRB_normal	CRA-185-12	358eab7e-91c9-4195-86b6-0e0c955d6662	normal	ascending colon	mucinous adenocarcinoma	II
+CRA-185-12_TCRB_tumour	CRA-185-12	997a7571-fe33-4c3d-92f4-f72d0cea6021	tumor	ascending colon	mucinous adenocarcinoma	II
+CRA-186-12_TCRB_normal	CRA-186-12	1cbd5ed8-4d87-4b24-bb3f-fa1d43838aca	normal	caecum	adenocarcinoma	III
+CRA-186-12_TCRB_tumour	CRA-186-12	41f5898f-7f78-4e16-a0c4-38bb1ce9c18f	tumor	caecum	adenocarcinoma	III
+CRA-209-12_TCRB_normal	CRA-209-12	aafa44a3-f577-4bfd-8fd1-6fa4f9e0f4c6	normal	hepatic flexure of colon	mucinous adenocarcinoma	III
+CRA-209-12_TCRB_tumour	CRA-209-12	e1ad7463-ed34-473c-be99-cb9a6809f310	tumor	hepatic flexure of colon	mucinous adenocarcinoma	III
+CRA-210-12_TCRB_normal	CRA-210-12	246bfe6d-0170-4cd6-8df2-dc34fc8d6e5f	normal	ascending colon	mucinous adenocarcinoma	III
+CRA-210-12_TCRB_tumour	CRA-210-12	452a086d-970b-4967-be60-1c857e6d46dd	tumor	ascending colon	mucinous adenocarcinoma	III
+CRA-261-13_TCRB_normal	CRA-261-13	486fbfac-876d-4ce3-a930-b10e1191a58e	normal	ascending colon	adenocarcinoma	II
+CRA-261-13_TCRB_tumour	CRA-261-13	e6ddcf65-5b30-4786-8edb-f58c50cc9de0	tumor	ascending colon	adenocarcinoma	II
+CRA-330-13_TCRB_normal	CRA-330-13	0402526e-7f9e-44a4-97ef-148c612ba799	normal	transverse colon	adenocarcinoma	III
+CRA-330-13_TCRB_tumour	CRA-330-13	e957f419-1b64-4e3c-a185-5a598e017f0d	tumor	transverse colon	adenocarcinoma	III
+CRA-515-15_TCRB_normal	CRA-515-15	14a400cd-1450-4419-bea2-b21d489715d3	normal	ascending colon	adenocarcinoma	II
+CRA-515-15_TCRB_tumour	CRA-515-15	d895bf06-4976-45b7-b2c6-7b5394fcdcbd	tumor	ascending colon	adenocarcinoma	II
+CRA-522-15_TCRB_normal	CRA-522-15	84916f48-88bf-4a78-84d4-961e831db24f	normal	transverse colon	adenocarcinoma	II
+CRA-522-15_TCRB_tumour	CRA-522-15	4760122f-43a4-4a18-a1cb-ab9ce441bbb6	tumor	transverse colon	adenocarcinoma	II
+CRA-530-15_TCRB_normal	CRA-530-15	8a224728-9172-4996-ba67-608ee887e80a	normal	ascending colon	adenocarcinoma	I
+CRA-530-15_TCRB_tumour	CRA-530-15	dc3367b0-7287-472a-954c-9e076d9cba62	tumor	ascending colon	adenocarcinoma	I
+CRA-537-15_TCRB_normal	CRA-537-15	8b41ee4e-4ae5-422d-9764-be6d3adae851	normal	caecum	adenocarcinoma	I
+CRA-537-15_TCRB_tumour	CRA-537-15	8309bc54-5f71-4242-8da6-c49ff63b383e	tumor	caecum	adenocarcinoma	I
+CRA-538-15_TCRB_normal	CRA-538-15	8c22a9f6-d6d3-47e0-a4f8-0ca5c5694437	normal	ascending colon	mucinous adenocarcinoma	I
+CRA-538-15_TCRB_tumour	CRA-538-15	ba8153aa-68d2-42d9-a8fb-10316a01886c	tumor	ascending colon	mucinous adenocarcinoma	I
+CRA-585-15_TCRB_normal	CRA-585-15	11382801-4077-4af1-b090-d84e26955c99	normal	caecum	adenocarcinoma	II
+CRA-585-15_TCRB_tumour	CRA-585-15	8860a281-1b16-467c-9947-1d811bf07c04	tumor	caecum	adenocarcinoma	II
+CRA-594-15_TCRB_normal	CRA-594-15	34e5a2f4-51b8-4cfe-8e23-e1a5de263913	normal	transverse colon	mucinous adenocarcinoma	I
+CRA-594-15_TCRB_tumour	CRA-594-15	05245880-7368-4fc5-b980-4316f14c5bef	tumor	transverse colon	mucinous adenocarcinoma	I
+CRA-644-16_TCRB_normal	CRA-644-16	12885c80-a5a1-4075-bb6f-9425f1e28da1	normal	hepatic flexure of colon	adenocarcinoma	II
+CRA-644-16_TCRB_tumour	CRA-644-16	cd3f2427-92c9-477b-848f-aa5b4af73d32	tumor	hepatic flexure of colon	adenocarcinoma	II
+CRA-664-17_TCRB_normal	CRA-664-17	a0dd8107-e093-4562-bdec-9f407a1396e8	normal	ascending colon	adenocarcinoma	III
+CRA-664-17_TCRB_tumour	CRA-664-17	12b667b2-6f77-4f43-bba5-a03199ff56e9	tumor	ascending colon	adenocarcinoma	III
+CRA-671-17_TCRB_normal	CRA-671-17	b6f02caf-f5c2-48d1-93a8-9b2c559f5280	normal	ascending colon	adenocarcinoma	I
+CRA-671-17_TCRB_tumour	CRA-671-17	a509c7ea-b83b-4727-9653-8e7f63580214	tumor	ascending colon	adenocarcinoma	I
+CRA-673-17_TCRB_normal	CRA-673-17	92b83cb7-c4d8-4c41-897b-aa2ab53bb58b	normal	ascending colon	adenocarcinoma	II
+CRA-673-17_TCRB_tumour	CRA-673-17	5be33e33-2f2b-4fca-ac23-c4a102b1f00d	tumor	ascending colon	adenocarcinoma	II
+CRA-698-17_TCRB_normal	CRA-698-17	f5c5dfc2-e8a4-447b-b2d1-d2984be9f4da	normal	caecum	adenocarcinoma	II
+CRA-698-17_TCRB_tumour	CRA-698-17	0d920e1c-bd5c-447e-ae19-b8824d780f1e	tumor	caecum	adenocarcinoma	II
+CRA-730-17_TCRB_normal	CRA-730-17	63c53e3e-0176-47e6-90bd-a6766434eaf7	normal	ascending colon	adenocarcinoma	III
+CRA-730-17_TCRB_tumour	CRA-730-17	760b420f-b4b9-437e-927a-fefef9bf0d17	tumor	ascending colon	adenocarcinoma	III
+CRA-761-18_TCRB_normal	CRA-761-18	1b2a5042-babb-47f8-8ee2-6fd0fa93240b	normal	transverse colon	adenocarcinoma	II
+CRA-761-18_TCRB_tumour	CRA-761-18	0a4a2b7d-2fac-455b-9d31-5c1165f56454	tumor	transverse colon	adenocarcinoma	II
+CRA-780-18_TCRB_normal	CRA-780-18	e0d4a09c-c9b6-4466-9d16-4ee664979094	normal	ascending colon	adenocarcinoma	II
+CRA-780-18_TCRB_tumour	CRA-780-18	b589d9e7-3d00-4621-a4b5-3fe2e8b1743d	tumor	ascending colon	adenocarcinoma	II
+CRA-782-18_TCRB_normal	CRA-782-18	19afb8e8-73a7-4777-af88-f5da4a1d7e04	normal	caecum	mucinous adenocarcinoma	III
+CRA-782-18_TCRB_tumour	CRA-782-18	a01e1064-db13-4880-9bad-e50cac51e2c9	tumor	caecum	mucinous adenocarcinoma	III
+CRA-794-18_TCRB_normal	CRA-794-18	ec3ec2bf-8f4b-41e6-896a-a5391c2f994f	normal	hepatic flexure of colon	adenocarcinoma	III
+CRA-794-18_TCRB_tumour	CRA-794-18	8ca54b5b-7c3a-44bd-b985-5ef57f138eb5	tumor	hepatic flexure of colon	adenocarcinoma	III
+CRA-801-18_TCRB_normal	CRA-801-18	ccc7bc60-82a9-4a94-a7cc-b16b16b0d2f3	normal	rectum	adenocarcinoma	II
+CRA-801-18_TCRB_tumour	CRA-801-18	75da1283-7493-4cd6-9a75-7af320a13bd6	tumor	rectum	adenocarcinoma	II
+CRA-810-18_TCRB_normal	CRA-810-18	8c8402b2-d210-4626-bded-b3f2d647b985	normal	ascending colon	adenocarcinoma	I
+CRA-810-18_TCRB_tumour	CRA-810-18	a2eb3001-a915-4c40-a21f-6e9f84189fb2	tumor	ascending colon	adenocarcinoma	I
+CRA-823-18_TCRB_normal	CRA-823-18	2c740afd-374e-4ff4-a8ce-fed30dd056f0	normal	caecum	adenocarcinoma	III
+CRA-823-18_TCRB_tumour	CRA-823-18	a4843f58-4cb5-4c86-b59e-3cabf9cacc41	tumor	caecum	adenocarcinoma	III
+CRA-832-19_TCRB_normal	CRA-832-19	c37928af-5091-4c1a-8cf9-192ae24aa8c2	normal	transverse colon	adenocarcinoma	II
+CRA-832-19_TCRB_tumour	CRA-832-19	6c784435-4de3-4642-9d19-4deb27476a60	tumor	transverse colon	adenocarcinoma	II
+CRA-833-19_TCRB_normal	CRA-833-19	f6a2672b-3ded-464c-87b1-342e60095cb1	normal	ascending colon	adenocarcinoma	I
+CRA-833-19_TCRB_tumour	CRA-833-19	85fb80f5-de17-4909-b50b-beaa5726c39e	tumor	ascending colon	adenocarcinoma	I
+CRA-834-19_TCRB_normal	CRA-834-19	a0a03647-eea1-442e-82f9-a6e246dc1ea2	normal	caecum	adenocarcinoma	II
+CRA-834-19_TCRB_tumour	CRA-834-19	96a597c9-87fb-4322-b1d8-fe5fb1beabe5	tumor	caecum	adenocarcinoma	II
+CRG-033-18_TCRB_normal	CRG-033-18	98a1908d-f923-4b01-be21-0409dc608cc7	normal	ascending colon	adenocarcinoma	III
+CRG-033-18_TCRB_tumour	CRG-033-18	b38ccfe1-a97d-4575-b73c-8aa6701253eb	tumor	ascending colon	adenocarcinoma	III

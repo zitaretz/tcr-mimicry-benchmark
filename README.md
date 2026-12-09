@@ -420,6 +420,24 @@ These write `data/processed/mmrd_crc_tcr_beta.tsv`,
 CDR3-beta/TRBV/TRBJ tumour-side check against MMRd CRC bulk repertoires, not a
 paired-alpha-beta specificity assay.
 
+## SOTON dMMR CRC VDJServer overlap
+
+Fetch the public SOTON dMMR CRC tumour/adjacent-normal TRB repertoires from
+VDJServer's AIRR Data Commons API, normalize productive TCR-beta rows, and
+match them to the recurrent LS viral-neighbour beta groups:
+
+```bash
+python scripts/fetch_soton_vdjserver_tcrb.py
+python scripts/normalize_soton_vdjserver_tcrb.py
+python scripts/build_soton_dmmr_crc_recurrent_overlap.py
+```
+
+These write `data/references/soton_dmmr_crc_samples.tsv`,
+`data/raw/vdjserver/soton_dmmr_crc/soton_trb_rearrangements.tsv.gz`,
+`data/processed/soton_dmmr_crc_tcr_beta.tsv`,
+`results/tables/soton_dmmr_crc_ls_viral_overlap.tsv`, and
+`results/tables/soton_dmmr_crc_ls_viral_overlap_summary.tsv`.
+
 ## CRC single-cell VDJ background
 
 Fetch the public `GSE164522` colorectal cancer paired VDJ table, normalize
