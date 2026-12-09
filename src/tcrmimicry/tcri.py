@@ -150,6 +150,25 @@ TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS = (
     "fraction_mana_nearest_le2",
 )
 
+TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS = (
+    "iteration",
+    "sampled_mana_rows",
+    "min_nearest_cdr3b_edit_distance",
+    "median_nearest_cdr3b_edit_distance",
+    "mean_nearest_cdr3b_edit_distance",
+    "fraction_mana_nearest_le2",
+)
+
+TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS = (
+    "metric",
+    "observed",
+    "null_median",
+    "null_p05",
+    "null_p95",
+    "p_null_lte_observed",
+    "p_null_gte_observed",
+)
+
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
     column
     for column in TCRI_FIGURE4_CELL_CONTEXT_COLUMNS
@@ -667,6 +686,119 @@ def build_tcri_mana_viral_patient_summary(
         rows.append(row)
 
     return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS)
+
+
+def build_tcri_mana_viral_distance_null(
+    cell_context: pd.DataFrame,
+    iterations: int = 1000,
+    random_seed: int = 1,
+    near_distance: int = 2,
+) -> pd.DataFrame:
+    """Build a cross-patient viral beta-chain null for MANA nearest distances."""
+    if iterations <= 0:
+        raise ValueError("iterations must be positive.")
+    if near_distance < 0:
+        raise ValueError("near_distance must be nonnegative.")
+    if cell_context.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS)
+
+    clones = _figure4_clones_from_cell_context(cell_context)
+    mana = clones.loc[clones["figure4_specificity_group"].eq("MANA")].copy()
+    viral = clones.loc[clones["figure4_specificity_group"].eq("Viral")].copy()
+    viral_counts = viral.groupby("patient_id").size().to_dict()
+    mana = mana.loc[mana["patient_id"].isin(viral_counts)].reset_index(drop=True)
+    if mana.empty or viral.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS)
+
+    rows = []
+    for iteration in range(iterations):
+        distances = []
+        for index, mana_row in enumerate(mana.itertuples(index=False)):
+            viral_pool = viral.loc[viral["patient_id"].ne(mana_row.patient_id)]
+            if viral_pool.empty:
+                continue
+
+            draw_count = int(viral_counts[mana_row.patient_id])
+            sampled_viral = viral_pool.sample(
+                n=draw_count,
+                replace=draw_count > len(viral_pool),
+                random_state=random_seed + iteration * len(mana) + index,
+            )
+            nearest = _nearest_viral_beta(str(mana_row.cdr3_beta), sampled_viral)
+            distances.append(float(nearest["cdr3b_edit_distance"]))
+
+        if distances:
+            distance_series = pd.Series(distances, dtype=float)
+            rows.append(
+                {
+                    "iteration": iteration,
+                    "sampled_mana_rows": len(distances),
+                    "min_nearest_cdr3b_edit_distance": int(distance_series.min()),
+                    "median_nearest_cdr3b_edit_distance": float(
+                        distance_series.median()
+                    ),
+                    "mean_nearest_cdr3b_edit_distance": float(distance_series.mean()),
+                    "fraction_mana_nearest_le2": float(
+                        distance_series.le(near_distance).mean()
+                    ),
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS)
+
+    return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS)
+
+
+def build_tcri_mana_viral_distance_null_summary(
+    distances: pd.DataFrame,
+    distance_null: pd.DataFrame,
+    near_distance: int = 2,
+) -> pd.DataFrame:
+    """Compare observed MANA-to-viral beta-chain distances with a null."""
+    if near_distance < 0:
+        raise ValueError("near_distance must be nonnegative.")
+    if distances.empty or distance_null.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS)
+
+    distance_values = distances.copy()
+    distance_values["cdr3b_edit_distance"] = pd.to_numeric(
+        distance_values["cdr3b_edit_distance"],
+        errors="coerce",
+    )
+    distance_values = distance_values.dropna(subset=["cdr3b_edit_distance"])
+    if distance_values.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS)
+
+    nearest = distance_values["cdr3b_edit_distance"].astype(float)
+    observed = {
+        "min_nearest_cdr3b_edit_distance": float(nearest.min()),
+        "median_nearest_cdr3b_edit_distance": float(nearest.median()),
+        "mean_nearest_cdr3b_edit_distance": float(nearest.mean()),
+        "fraction_mana_nearest_le2": float(nearest.le(near_distance).mean()),
+    }
+
+    rows = []
+    for metric, observed_value in observed.items():
+        null_values = pd.to_numeric(
+            distance_null.get(metric),
+            errors="coerce",
+        ).dropna()
+        if null_values.empty:
+            continue
+        rows.append(
+            {
+                "metric": metric,
+                "observed": observed_value,
+                "null_median": float(null_values.quantile(0.5)),
+                "null_p05": float(null_values.quantile(0.05)),
+                "null_p95": float(null_values.quantile(0.95)),
+                "p_null_lte_observed": float(null_values.le(observed_value).mean()),
+                "p_null_gte_observed": float(null_values.ge(observed_value).mean()),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS)
 
 
 def _path_feature_hits(path: str) -> dict[str, bool]:

@@ -13,6 +13,8 @@ from tcrmimicry.tcri import (
     TCRI_FIGURE4_CLONOTYPE_COLUMNS,
     TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS,
     TCRI_MANA_VIRAL_DISTANCE_COLUMNS,
+    TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS,
+    TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS,
     TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
@@ -21,6 +23,8 @@ from tcrmimicry.tcri import (
     build_tcri_archive_inventory,
     build_tcri_figure4_cell_context,
     build_tcri_figure4_patient_summary,
+    build_tcri_mana_viral_distance_null,
+    build_tcri_mana_viral_distance_null_summary,
     build_tcri_mana_viral_distances,
     build_tcri_mana_viral_patient_summary,
     build_tcri_nsclc_candidate_files,
@@ -529,6 +533,51 @@ def test_build_tcri_mana_viral_patient_summary_counts_near_rows() -> None:
     ]
 
 
+def test_build_tcri_mana_viral_distance_null_draws_other_patient_viral() -> None:
+    distance_null = build_tcri_mana_viral_distance_null(
+        _tcri_cell_context_for_distances(),
+        iterations=3,
+        random_seed=1,
+    )
+
+    assert list(distance_null.columns) == list(TCRI_MANA_VIRAL_DISTANCE_NULL_COLUMNS)
+    assert distance_null["sampled_mana_rows"].tolist() == [1, 1, 1]
+    assert distance_null["min_nearest_cdr3b_edit_distance"].tolist() == [3, 3, 3]
+    assert distance_null["median_nearest_cdr3b_edit_distance"].tolist() == [3.0, 3.0, 3.0]
+    assert distance_null["mean_nearest_cdr3b_edit_distance"].tolist() == [3.0, 3.0, 3.0]
+    assert distance_null["fraction_mana_nearest_le2"].tolist() == [0.0, 0.0, 0.0]
+
+
+def test_build_tcri_mana_viral_distance_null_summary_compares_observed_to_null() -> None:
+    summary = build_tcri_mana_viral_distance_null_summary(
+        distances=pd.DataFrame([{"cdr3b_edit_distance": 1}]),
+        distance_null=pd.DataFrame(
+            {
+                "iteration": [0, 1, 2],
+                "sampled_mana_rows": [1, 1, 1],
+                "min_nearest_cdr3b_edit_distance": [3, 3, 3],
+                "median_nearest_cdr3b_edit_distance": [3.0, 3.0, 3.0],
+                "mean_nearest_cdr3b_edit_distance": [3.0, 3.0, 3.0],
+                "fraction_mana_nearest_le2": [0.0, 0.0, 0.0],
+            }
+        ),
+    )
+
+    assert list(summary.columns) == list(
+        TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS
+    )
+
+    mean = summary.loc[
+        summary["metric"].eq("mean_nearest_cdr3b_edit_distance")
+    ].iloc[0]
+    assert mean["observed"] == 1.0
+    assert mean["null_median"] == 3.0
+    assert mean["null_p05"] == 3.0
+    assert mean["null_p95"] == 3.0
+    assert mean["p_null_lte_observed"] == 0.0
+    assert mean["p_null_gte_observed"] == 1.0
+
+
 def _tcri_cell_context_for_distances() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -562,6 +611,24 @@ def _tcri_cell_context_for_distances() -> pd.DataFrame:
                 specificity="Viral (CMV, EBV, Influenza A)",
             ),
             _tcri_context_row(4, "MD01-005", "R", "MANA", "CASSCCCC", "cell-6"),
+            _tcri_context_row(
+                5,
+                "MD01-006",
+                "R",
+                "Viral",
+                "CASSGGGA",
+                "cell-7",
+                specificity="Viral (Influenza)",
+            ),
+            _tcri_context_row(
+                6,
+                "MD01-006",
+                "R",
+                "Viral",
+                "CASSGGGT",
+                "cell-8",
+                specificity="Viral (Influenza)",
+            ),
         ]
     )
 
