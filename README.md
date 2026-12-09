@@ -121,6 +121,21 @@ python scripts/build_vaccine_tcr_dataset_triage.py
 
 This writes `results/tables/cancer_vaccine_tcr_dataset_triage.tsv`.
 
+## ICB TCRi dataset inventory
+
+Track the public TCRi ICB reanalysis cohorts and inspect the Zenodo deposit for
+files likely to contain the GSE176022 NSCLC MANA/ViraFEST clonotypes:
+
+```bash
+python scripts/fetch_tcri_zenodo_manifest.py
+python scripts/build_tcri_zenodo_archive_inventory.py
+```
+
+The first step writes `data/references/tcri_zenodo_files.tsv`. Download
+`tcri_deposit.tar.gz` to `data/raw/zenodo/tcri/21723747/` before the second
+step; it writes `results/tables/tcri_zenodo_archive_files.tsv` and
+`results/tables/tcri_nsclc_candidate_files.tsv`.
+
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for
 clone-to-neoepitope mapping:
