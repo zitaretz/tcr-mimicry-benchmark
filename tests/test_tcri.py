@@ -7,10 +7,14 @@ import pandas as pd
 
 from tcrmimicry.tcri import (
     TCRI_ARCHIVE_FILE_COLUMNS,
+    TCRI_FIGURE4_CELL_CONTEXT_COLUMNS,
     TCRI_FIGURE4_CLONOTYPE_COLUMNS,
+    TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_archive_inventory,
+    build_tcri_figure4_cell_context,
+    build_tcri_figure4_patient_summary,
     build_tcri_nsclc_candidate_files,
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
@@ -151,6 +155,174 @@ def test_extract_tcri_figure4_clonotypes_from_archive_reads_figure4_member(
         "tcri_deposit/figure_4/figure_4.ipynb"
     ]
     assert clonotypes["cdr3_beta"].tolist() == ["CASSLPGTPYEQYF"]
+
+
+def test_build_tcri_figure4_cell_context_joins_by_patient_beta() -> None:
+    figure4 = pd.DataFrame(
+        [
+            {
+                "source_member": "figure_4.ipynb",
+                "row_id": 1,
+                "patient_id": "MD01-004",
+                "cdr3_beta": "CASSLPGTPYEQYF",
+                "specificity": "MANA",
+                "specificity_group": "MANA",
+            },
+            {
+                "source_member": "figure_4.ipynb",
+                "row_id": 2,
+                "patient_id": "MD01-005",
+                "cdr3_beta": "CASSFGGNEQFF",
+                "specificity": "Viral (Influenza)",
+                "specificity_group": "Viral",
+            },
+        ]
+    )
+    obs = pd.DataFrame(
+        [
+            {
+                "patient_ID": "MD01-004",
+                "TRB_aa_1": "CASSLPGTPYEQYF",
+                "response": "NR",
+                "relapse": "N",
+                "specificity": "MANA",
+                "response_specific": "MANA-NR",
+                "CellType": "TRM1",
+                "TCRType": "pTRC",
+                "MANAscoreType": "MANAscorehi",
+                "MANAscore": 0.4,
+                "clone_size": 3,
+                "trb_unique": "CASSLPGTPYEQYF_MD01-004",
+                "tissue": "tumor",
+                "tissue_type": "tumor",
+                "sample": "sample-a",
+            },
+            {
+                "patient_ID": "MD01-999",
+                "TRB_aa_1": "CASSLPGTPYEQYF",
+                "response": "R",
+                "relapse": "N",
+            },
+        ],
+        index=["cell-a", "cell-b"],
+    )
+
+    context = build_tcri_figure4_cell_context(figure4, obs)
+
+    assert list(context.columns) == list(TCRI_FIGURE4_CELL_CONTEXT_COLUMNS)
+    assert context.to_dict("records") == [
+        {
+            "source_member": "figure_4.ipynb",
+            "figure4_row_id": 1,
+            "patient_id": "MD01-004",
+            "response": "NR",
+            "relapse": "N",
+            "cdr3_beta": "CASSLPGTPYEQYF",
+            "figure4_specificity": "MANA",
+            "figure4_specificity_group": "MANA",
+            "h5ad_specificity": "MANA",
+            "h5ad_response_specific": "MANA-NR",
+            "cell_id": "cell-a",
+            "cell_type": "TRM1",
+            "tcr_type": "pTRC",
+            "mana_score_type": "MANAscorehi",
+            "mana_score": 0.4,
+            "clone_size": 3,
+            "trb_unique": "CASSLPGTPYEQYF_MD01-004",
+            "tissue": "tumor",
+            "tissue_type": "tumor",
+            "sample": "sample-a",
+        }
+    ]
+
+
+def test_build_tcri_figure4_patient_summary_counts_matched_rows_and_cells() -> None:
+    figure4 = pd.DataFrame(
+        [
+            {
+                "row_id": 1,
+                "patient_id": "MD01-004",
+                "cdr3_beta": "CASSLPGTPYEQYF",
+                "specificity": "MANA",
+                "specificity_group": "MANA",
+            },
+            {
+                "row_id": 2,
+                "patient_id": "MD01-004",
+                "cdr3_beta": "CASSFGGNEQFF",
+                "specificity": "Viral (Influenza)",
+                "specificity_group": "Viral",
+            },
+            {
+                "row_id": 3,
+                "patient_id": "MD01-005",
+                "cdr3_beta": "CASSMISS",
+                "specificity": "MANA",
+                "specificity_group": "MANA",
+            },
+        ]
+    )
+    cell_context = pd.DataFrame(
+        [
+            {
+                "figure4_row_id": 1,
+                "patient_id": "MD01-004",
+                "response": "NR",
+                "relapse": "N",
+                "figure4_specificity_group": "MANA",
+            },
+            {
+                "figure4_row_id": 1,
+                "patient_id": "MD01-004",
+                "response": "NR",
+                "relapse": "N",
+                "figure4_specificity_group": "MANA",
+            },
+            {
+                "figure4_row_id": 2,
+                "patient_id": "MD01-004",
+                "response": "NR",
+                "relapse": "N",
+                "figure4_specificity_group": "Viral",
+            },
+        ]
+    )
+
+    summary = build_tcri_figure4_patient_summary(figure4, cell_context)
+
+    assert list(summary.columns) == list(TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS)
+    assert summary.to_dict("records") == [
+        {
+            "patient_id": "MD01-004",
+            "response": "NR",
+            "relapse": "N",
+            "figure4_rows": 2,
+            "figure4_mana_rows": 1,
+            "figure4_viral_rows": 1,
+            "matched_figure4_rows": 2,
+            "matched_mana_rows": 1,
+            "matched_viral_rows": 1,
+            "matched_cells": 3,
+            "matched_mana_cells": 2,
+            "matched_viral_cells": 1,
+            "matched_fraction": 1.0,
+        },
+        {
+            "patient_id": "MD01-005",
+            "response": "",
+            "relapse": "",
+            "figure4_rows": 1,
+            "figure4_mana_rows": 1,
+            "figure4_viral_rows": 0,
+            "matched_figure4_rows": 0,
+            "matched_mana_rows": 0,
+            "matched_viral_rows": 0,
+            "matched_cells": 0,
+            "matched_mana_cells": 0,
+            "matched_viral_cells": 0,
+            "matched_fraction": 0.0,
+        },
+    ]
 
 
 def _write_tarball(archive: Path, members: dict[str, bytes]) -> None:

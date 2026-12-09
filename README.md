@@ -130,6 +130,7 @@ files likely to contain the GSE176022 NSCLC MANA/ViraFEST clonotypes:
 python scripts/fetch_tcri_zenodo_manifest.py
 python scripts/build_tcri_zenodo_archive_inventory.py
 python scripts/extract_tcri_figure4_clonotypes.py
+python scripts/build_tcri_nsclc_figure4_response_context.py
 ```
 
 The first step writes `data/references/tcri_zenodo_files.tsv`. Download
@@ -137,7 +138,11 @@ The first step writes `data/references/tcri_zenodo_files.tsv`. Download
 step; it writes `results/tables/tcri_zenodo_archive_files.tsv` and
 `results/tables/tcri_nsclc_candidate_files.tsv`. The final step extracts the
 embedded Figure 4 NSCLC MANA/ViraFEST clonotype table to
-`data/processed/tcri_nsclc_figure4_clonotypes.tsv`.
+`data/processed/tcri_nsclc_figure4_clonotypes.tsv`. After extracting
+`smith_chkpt.h5ad` from the Zenodo tarball, the response-context step joins
+those beta chains to filtered H5AD cells and writes
+`data/processed/tcri_nsclc_figure4_cell_context.tsv` plus
+`results/tables/tcri_nsclc_figure4_patient_summary.tsv`.
 
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for
