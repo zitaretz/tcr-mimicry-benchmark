@@ -6,6 +6,8 @@ from pathlib import Path
 import pandas as pd
 
 from tcrmimicry.tcri import (
+    TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS,
+    TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS,
     TCRI_ARCHIVE_FILE_COLUMNS,
     TCRI_FIGURE4_CELL_CONTEXT_COLUMNS,
     TCRI_FIGURE4_CLONOTYPE_COLUMNS,
@@ -14,6 +16,8 @@ from tcrmimicry.tcri import (
     TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
+    build_tcri_antigen_cell_type_composition,
+    build_tcri_antigen_cell_type_response_summary,
     build_tcri_archive_inventory,
     build_tcri_figure4_cell_context,
     build_tcri_figure4_patient_summary,
@@ -329,6 +333,97 @@ def test_build_tcri_figure4_patient_summary_counts_matched_rows_and_cells() -> N
     ]
 
 
+def test_build_tcri_antigen_cell_type_composition_clone_normalizes_cells() -> None:
+    cell_context = pd.DataFrame(
+        [
+            _tcri_cell(1, "cell-a", "TRM1"),
+            _tcri_cell(1, "cell-b", "TRM1"),
+            _tcri_cell(1, "cell-c", "TRM1"),
+            _tcri_cell(1, "cell-d", "Effector1"),
+            _tcri_cell(2, "cell-e", "Effector1"),
+        ]
+    )
+
+    composition = build_tcri_antigen_cell_type_composition(cell_context)
+
+    assert list(composition.columns) == list(TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS)
+    assert composition.to_dict("records") == [
+        {
+            "patient_id": "MD01-005",
+            "response": "R",
+            "relapse": "N",
+            "specificity_group": "MANA",
+            "cell_type": "Effector1",
+            "cell_count": 2,
+            "total_cell_count": 5,
+            "cell_fraction": 0.4,
+            "clone_count": 2,
+            "total_clone_count": 2,
+            "clone_fraction": 1.0,
+            "clone_normalized_fraction": 0.625,
+        },
+        {
+            "patient_id": "MD01-005",
+            "response": "R",
+            "relapse": "N",
+            "specificity_group": "MANA",
+            "cell_type": "TRM1",
+            "cell_count": 3,
+            "total_cell_count": 5,
+            "cell_fraction": 0.6,
+            "clone_count": 1,
+            "total_clone_count": 2,
+            "clone_fraction": 0.5,
+            "clone_normalized_fraction": 0.375,
+        },
+    ]
+
+
+def test_build_tcri_antigen_cell_type_response_summary_averages_patients() -> None:
+    composition = pd.DataFrame(
+        [
+            {
+                "patient_id": "MD01-004",
+                "response": "NR",
+                "specificity_group": "MANA",
+                "cell_type": "TRM1",
+                "cell_count": 3,
+                "clone_count": 1,
+                "cell_fraction": 0.6,
+                "clone_normalized_fraction": 0.375,
+            },
+            {
+                "patient_id": "MD01-005",
+                "response": "NR",
+                "specificity_group": "MANA",
+                "cell_type": "TRM1",
+                "cell_count": 1,
+                "clone_count": 1,
+                "cell_fraction": 0.2,
+                "clone_normalized_fraction": 0.125,
+            },
+        ]
+    )
+
+    summary = build_tcri_antigen_cell_type_response_summary(composition)
+
+    assert list(summary.columns) == list(
+        TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS
+    )
+    assert summary.to_dict("records") == [
+        {
+            "response": "NR",
+            "specificity_group": "MANA",
+            "cell_type": "TRM1",
+            "patient_count": 2,
+            "cell_count": 4,
+            "clone_count": 2,
+            "mean_cell_fraction": 0.4,
+            "mean_clone_normalized_fraction": 0.25,
+        }
+    ]
+
+
 def test_build_tcri_mana_viral_distances_finds_nearest_same_patient_viral() -> None:
     distances = build_tcri_mana_viral_distances(_tcri_cell_context_for_distances())
 
@@ -498,3 +593,15 @@ def _write_tarball(archive: Path, members: dict[str, bytes]) -> None:
             info = tarfile.TarInfo(name)
             info.size = len(content)
             handle.addfile(info, fileobj=io.BytesIO(content))
+
+
+def _tcri_cell(row_id: int, cell_id: str, cell_type: str) -> dict[str, object]:
+    return {
+        "patient_id": "MD01-005",
+        "response": "R",
+        "relapse": "N",
+        "figure4_specificity_group": "MANA",
+        "figure4_row_id": row_id,
+        "cell_type": cell_type,
+        "cell_id": cell_id,
+    }

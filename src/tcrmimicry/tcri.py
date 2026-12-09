@@ -93,6 +93,32 @@ TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS = (
     "matched_fraction",
 )
 
+TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "specificity_group",
+    "cell_type",
+    "cell_count",
+    "total_cell_count",
+    "cell_fraction",
+    "clone_count",
+    "total_clone_count",
+    "clone_fraction",
+    "clone_normalized_fraction",
+)
+
+TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS = (
+    "response",
+    "specificity_group",
+    "cell_type",
+    "patient_count",
+    "cell_count",
+    "clone_count",
+    "mean_cell_fraction",
+    "mean_clone_normalized_fraction",
+)
+
 TCRI_MANA_VIRAL_DISTANCE_COLUMNS = (
     "patient_id",
     "response",
@@ -383,6 +409,159 @@ def build_tcri_figure4_patient_summary(
         rows.append(row)
 
     return pd.DataFrame(rows, columns=TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS)
+
+
+def build_tcri_antigen_cell_type_composition(
+    cell_context: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize matched TCRi MANA/Viral H5AD cells by patient and cell type."""
+    if cell_context.empty:
+        return pd.DataFrame(columns=TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS)
+
+    data = cell_context.copy()
+    required_columns = (
+        "patient_id",
+        "response",
+        "relapse",
+        "figure4_specificity_group",
+        "figure4_row_id",
+        "cell_type",
+        "cell_id",
+    )
+    for column in required_columns:
+        if column not in data:
+            data[column] = ""
+        data[column] = data[column].map(_text)
+
+    data = data.rename(columns={"figure4_specificity_group": "specificity_group"})
+    data = data.loc[
+        data["patient_id"].ne("")
+        & data["specificity_group"].ne("")
+        & data["figure4_row_id"].ne("")
+        & data["cell_type"].ne("")
+    ].copy()
+    if data.empty:
+        return pd.DataFrame(columns=TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS)
+
+    key_columns = ["patient_id", "response", "relapse", "specificity_group"]
+    group_columns = [*key_columns, "cell_type"]
+
+    patient_groups = data.loc[:, key_columns].drop_duplicates().reset_index(drop=True)
+    cell_types = pd.DataFrame({"cell_type": sorted(data["cell_type"].unique())})
+    composition = patient_groups.merge(cell_types, how="cross")
+
+    total_counts = (
+        data.groupby(key_columns, sort=False)
+        .agg(
+            total_cell_count=("cell_id", "size"),
+            total_clone_count=("figure4_row_id", "nunique"),
+        )
+        .reset_index()
+    )
+    cell_counts = (
+        data.groupby(group_columns, sort=False)
+        .agg(
+            cell_count=("cell_id", "size"),
+            clone_count=("figure4_row_id", "nunique"),
+        )
+        .reset_index()
+    )
+
+    clone_cell_counts = (
+        data.groupby([*key_columns, "figure4_row_id", "cell_type"], sort=False)
+        .size()
+        .rename("clone_cell_count")
+        .reset_index()
+    )
+    clone_totals = clone_cell_counts.groupby(
+        [*key_columns, "figure4_row_id"],
+        sort=False,
+    )["clone_cell_count"].transform("sum")
+    clone_cell_counts["clone_cell_fraction"] = (
+        clone_cell_counts["clone_cell_count"] / clone_totals
+    )
+    clone_fraction_sums = (
+        clone_cell_counts.groupby(group_columns, sort=False)["clone_cell_fraction"]
+        .sum()
+        .rename("clone_fraction_sum")
+        .reset_index()
+    )
+
+    composition = (
+        composition.merge(total_counts, on=key_columns, how="left")
+        .merge(cell_counts, on=group_columns, how="left")
+        .merge(clone_fraction_sums, on=group_columns, how="left")
+    )
+    for column in ("cell_count", "clone_count", "clone_fraction_sum"):
+        composition[column] = composition[column].fillna(0)
+
+    composition["cell_fraction"] = (
+        composition["cell_count"] / composition["total_cell_count"]
+    )
+    composition["clone_fraction"] = (
+        composition["clone_count"] / composition["total_clone_count"]
+    )
+    composition["clone_normalized_fraction"] = (
+        composition["clone_fraction_sum"] / composition["total_clone_count"]
+    )
+    composition[["cell_count", "clone_count"]] = composition[
+        ["cell_count", "clone_count"]
+    ].astype(int)
+
+    return (
+        composition.loc[:, TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS]
+        .sort_values(
+            ["patient_id", "specificity_group", "cell_type"],
+            kind="stable",
+        )
+        .reset_index(drop=True)
+    )
+
+
+def build_tcri_antigen_cell_type_response_summary(
+    composition: pd.DataFrame,
+) -> pd.DataFrame:
+    """Average TCRi cell-type composition across patients by response."""
+    if composition.empty:
+        return pd.DataFrame(columns=TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS)
+
+    data = composition.copy()
+    for column in ("response", "specificity_group", "cell_type", "patient_id"):
+        if column not in data:
+            data[column] = ""
+        data[column] = data[column].map(_text)
+    for column in (
+        "cell_count",
+        "clone_count",
+        "cell_fraction",
+        "clone_normalized_fraction",
+    ):
+        if column not in data:
+            data[column] = 0
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    if data.empty:
+        return pd.DataFrame(columns=TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS)
+
+    summary = (
+        data.groupby(["response", "specificity_group", "cell_type"], sort=False)
+        .agg(
+            patient_count=("patient_id", "nunique"),
+            cell_count=("cell_count", "sum"),
+            clone_count=("clone_count", "sum"),
+            mean_cell_fraction=("cell_fraction", "mean"),
+            mean_clone_normalized_fraction=("clone_normalized_fraction", "mean"),
+        )
+        .reset_index()
+    )
+    return (
+        summary.loc[:, TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS]
+        .sort_values(
+            ["response", "specificity_group", "cell_type"],
+            kind="stable",
+        )
+        .reset_index(drop=True)
+    )
 
 
 def build_tcri_mana_viral_distances(cell_context: pd.DataFrame) -> pd.DataFrame:

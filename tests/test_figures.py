@@ -31,6 +31,7 @@ from tcrmimicry.figures import (
     PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
+    TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
@@ -74,6 +75,7 @@ from tcrmimicry.figures import (
     plot_soton_dmmr_crc_overlap,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
+    plot_tcri_nsclc_antigen_cell_type_context,
     plot_tcri_nsclc_mana_viral_distances,
     save_candidate_figures,
     save_clinical_figures,
@@ -117,6 +119,7 @@ from tcrmimicry.figures import (
     save_soton_dmmr_crc_overlap_figure,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
+    save_tcri_nsclc_antigen_cell_type_context_figure,
     save_tcri_nsclc_mana_viral_distance_figure,
 )
 
@@ -491,6 +494,24 @@ def test_plot_soton_dmmr_crc_overlap_writes_png(tmp_path: Path) -> None:
     )
 
     assert out.stat().st_size > 1_000
+
+
+def test_plot_tcri_nsclc_antigen_cell_type_context_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_tcri_nsclc_antigen_cell_type_context(
+        _tcri_nsclc_antigen_cell_type_response_summary(),
+    )
+
+    out = save_tcri_nsclc_antigen_cell_type_context_figure(
+        figure,
+        tmp_path / TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+
+    _close_figures({"tcri_nsclc_antigen_cell_type_context": figure})
     figure.clf()
 
 
@@ -1381,6 +1402,21 @@ def _soton_dmmr_crc_overlap() -> pd.DataFrame:
             "templates": [6, 4],
             "seq_reads": [6, 4],
             "productive_frequency": [0.0090497737556561, 0.000025337302844112243],
+        }
+    )
+
+
+def _tcri_nsclc_antigen_cell_type_response_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "response": ["R", "R", "NR", "NR"],
+            "specificity_group": ["MANA", "Viral", "MANA", "Viral"],
+            "cell_type": ["TRM1", "Effector2", "TRM1", "Effector2"],
+            "patient_count": [2, 3, 2, 1],
+            "cell_count": [100, 80, 200, 40],
+            "clone_count": [4, 3, 5, 2],
+            "mean_cell_fraction": [0.41, 0.32, 0.52, 0.22],
+            "mean_clone_normalized_fraction": [0.35, 0.28, 0.44, 0.19],
         }
     )
 
