@@ -52,6 +52,57 @@ TCRI_FIGURE4_CLONOTYPE_COLUMNS = (
     "specificity_group",
 )
 
+TCRI_FIGURE4_CELL_CONTEXT_COLUMNS = (
+    "source_member",
+    "figure4_row_id",
+    "patient_id",
+    "response",
+    "relapse",
+    "cdr3_beta",
+    "figure4_specificity",
+    "figure4_specificity_group",
+    "h5ad_specificity",
+    "h5ad_response_specific",
+    "cell_id",
+    "cell_type",
+    "tcr_type",
+    "mana_score_type",
+    "mana_score",
+    "clone_size",
+    "trb_unique",
+    "tissue",
+    "tissue_type",
+    "sample",
+)
+
+TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "figure4_rows",
+    "figure4_mana_rows",
+    "figure4_viral_rows",
+    "matched_figure4_rows",
+    "matched_mana_rows",
+    "matched_viral_rows",
+    "matched_cells",
+    "matched_mana_cells",
+    "matched_viral_cells",
+    "matched_fraction",
+)
+
+_TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
+    column
+    for column in TCRI_FIGURE4_CELL_CONTEXT_COLUMNS
+    if column
+    not in {
+        "source_member",
+        "figure4_row_id",
+        "figure4_specificity",
+        "figure4_specificity_group",
+    }
+)
+
 TCRI_FIGURE4_MEMBER = "tcri_deposit/figure_4/figure_4.ipynb"
 _FIGURE4_TRB_TABLE = re.compile(
     r'trb\s*=\s*"""(?P<table>.*?)"""\.splitlines',
@@ -202,6 +253,105 @@ def extract_tcri_figure4_clonotypes(
     return pd.DataFrame(rows, columns=TCRI_FIGURE4_CLONOTYPE_COLUMNS)
 
 
+def build_tcri_figure4_cell_context(
+    figure4_clonotypes: pd.DataFrame,
+    h5ad_obs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Join Figure 4 MANA/ViraFEST beta chains to matching H5AD cells."""
+    if figure4_clonotypes.empty or h5ad_obs.empty:
+        return pd.DataFrame(columns=TCRI_FIGURE4_CELL_CONTEXT_COLUMNS)
+
+    obs = _normalize_tcri_obs(h5ad_obs)
+    joined = figure4_clonotypes.merge(
+        obs,
+        on=["patient_id", "cdr3_beta"],
+        how="inner",
+    )
+    if joined.empty:
+        return pd.DataFrame(columns=TCRI_FIGURE4_CELL_CONTEXT_COLUMNS)
+
+    joined = joined.rename(
+        columns={
+            "row_id": "figure4_row_id",
+            "specificity": "figure4_specificity",
+            "specificity_group": "figure4_specificity_group",
+        }
+    )
+    return (
+        joined.loc[:, TCRI_FIGURE4_CELL_CONTEXT_COLUMNS]
+        .sort_values(["patient_id", "figure4_row_id", "cell_id"])
+        .reset_index(drop=True)
+    )
+
+
+def build_tcri_figure4_patient_summary(
+    figure4_clonotypes: pd.DataFrame,
+    cell_context: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Figure 4 antigen-specific rows and matched cells by patient."""
+    if figure4_clonotypes.empty:
+        return pd.DataFrame(columns=TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS)
+
+    rows = []
+    for patient_id, patient_rows in figure4_clonotypes.groupby("patient_id", sort=True):
+        patient_cells = cell_context.loc[
+            cell_context["patient_id"].eq(patient_id)
+        ].copy()
+        response = _unique_text(patient_cells, "response")
+        relapse = _unique_text(patient_cells, "relapse")
+        matched_rows = (
+            patient_cells.loc[
+                :, ["figure4_row_id", "figure4_specificity_group"]
+            ].drop_duplicates()
+            if not patient_cells.empty
+            else pd.DataFrame(
+                columns=["figure4_row_id", "figure4_specificity_group"]
+            )
+        )
+        row = {
+            "patient_id": patient_id,
+            "response": response,
+            "relapse": relapse,
+            "figure4_rows": len(patient_rows),
+            "figure4_mana_rows": _count_group(patient_rows, "specificity_group", "MANA"),
+            "figure4_viral_rows": _count_group(
+                patient_rows,
+                "specificity_group",
+                "Viral",
+            ),
+            "matched_figure4_rows": len(matched_rows),
+            "matched_mana_rows": _count_group(
+                matched_rows,
+                "figure4_specificity_group",
+                "MANA",
+            ),
+            "matched_viral_rows": _count_group(
+                matched_rows,
+                "figure4_specificity_group",
+                "Viral",
+            ),
+            "matched_cells": len(patient_cells),
+            "matched_mana_cells": _count_group(
+                patient_cells,
+                "figure4_specificity_group",
+                "MANA",
+            ),
+            "matched_viral_cells": _count_group(
+                patient_cells,
+                "figure4_specificity_group",
+                "Viral",
+            ),
+        }
+        row["matched_fraction"] = (
+            row["matched_figure4_rows"] / row["figure4_rows"]
+            if row["figure4_rows"]
+            else 0.0
+        )
+        rows.append(row)
+
+    return pd.DataFrame(rows, columns=TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS)
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -250,6 +400,40 @@ def _source_text(cell: Mapping[str, object]) -> str:
     if isinstance(source, list):
         return "".join(str(line) for line in source)
     return _text(source)
+
+
+def _normalize_tcri_obs(obs: pd.DataFrame) -> pd.DataFrame:
+    index_name = obs.index.name or "cell_id"
+    normalized = obs.reset_index(names=index_name).rename(
+        columns={
+            index_name: "cell_id",
+            "patient_ID": "patient_id",
+            "TRB_aa_1": "cdr3_beta",
+            "specificity": "h5ad_specificity",
+            "response_specific": "h5ad_response_specific",
+            "CellType": "cell_type",
+            "TCRType": "tcr_type",
+            "MANAscoreType": "mana_score_type",
+            "MANAscore": "mana_score",
+        }
+    )
+    for column in _TCRI_FIGURE4_H5AD_OBS_COLUMNS:
+        if column not in normalized.columns:
+            normalized[column] = ""
+    return normalized.loc[:, _TCRI_FIGURE4_H5AD_OBS_COLUMNS]
+
+
+def _unique_text(data: pd.DataFrame, column: str) -> str:
+    if column not in data or data.empty:
+        return ""
+    values = sorted(_text(value) for value in data[column].dropna().unique())
+    return ";".join(value for value in values if value)
+
+
+def _count_group(data: pd.DataFrame, column: str, value: str) -> int:
+    if column not in data:
+        return 0
+    return int(data[column].eq(value).sum())
 
 
 def _int(value: object) -> int:
