@@ -77,6 +77,34 @@ SOTON_LS_VIRAL_SUMMARY_COLUMNS = (
     "soton_sample_ids",
 )
 
+SOTON_SAMPLE_CONTEXT_COLUMNS = (
+    *SOTON_TRB_SAMPLE_COLUMNS,
+    "productive_beta_count",
+    "productive_templates",
+    "productive_seq_reads",
+    "exact_ls_viral_overlap_count",
+    "exact_ls_viral_beta_group_count",
+    "exact_ls_viral_template_count",
+    "exact_ls_viral_max_productive_frequency",
+    "exact_ls_viral_epitope_ids",
+    "exact_ls_viral_species",
+)
+
+SOTON_SAMPLE_TYPE_CONTEXT_COLUMNS = (
+    "sample_type",
+    "sample_count",
+    "patient_count",
+    "productive_beta_count",
+    "productive_templates",
+    "productive_seq_reads",
+    "exact_ls_viral_hit_sample_count",
+    "exact_ls_viral_hit_sample_fraction",
+    "exact_ls_viral_overlap_count",
+    "exact_ls_viral_beta_group_count",
+    "exact_ls_viral_template_count",
+    "exact_ls_viral_max_productive_frequency",
+)
+
 
 def build_soton_trb_sample_manifest(
     repertoires: Iterable[Mapping[str, object]],
@@ -276,6 +304,132 @@ def build_soton_ls_viral_summary(
     )
 
 
+def build_soton_sample_context(
+    tcrb: pd.DataFrame,
+    overlap: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize total productive SOTON material and exact hits per sample."""
+    tcrb = _normalize_soton_tcrb(tcrb)
+    if tcrb.empty:
+        return pd.DataFrame(columns=SOTON_SAMPLE_CONTEXT_COLUMNS)
+
+    context = (
+        tcrb.groupby(list(SOTON_TRB_SAMPLE_COLUMNS), as_index=False)
+        .agg(
+            productive_beta_count=("cdr3b", "size"),
+            productive_templates=("templates", "sum"),
+            productive_seq_reads=("seq_reads", "sum"),
+        )
+        .astype(
+            {
+                "productive_beta_count": "int64",
+                "productive_templates": "int64",
+                "productive_seq_reads": "int64",
+            }
+        )
+    )
+
+    overlap_summary = _summarize_soton_sample_overlap(overlap)
+    if overlap_summary.empty:
+        context = context.assign(
+            exact_ls_viral_overlap_count=0,
+            exact_ls_viral_beta_group_count=0,
+            exact_ls_viral_template_count=0,
+            exact_ls_viral_max_productive_frequency=0.0,
+            exact_ls_viral_epitope_ids="",
+            exact_ls_viral_species="",
+        )
+    else:
+        context = context.merge(overlap_summary, on="sample_id", how="left")
+        for column in (
+            "exact_ls_viral_overlap_count",
+            "exact_ls_viral_beta_group_count",
+            "exact_ls_viral_template_count",
+        ):
+            context[column] = context[column].fillna(0).astype(int)
+        context["exact_ls_viral_max_productive_frequency"] = context[
+            "exact_ls_viral_max_productive_frequency"
+        ].fillna(0.0)
+        for column in ("exact_ls_viral_epitope_ids", "exact_ls_viral_species"):
+            context[column] = context[column].fillna("")
+
+    return (
+        context.loc[:, SOTON_SAMPLE_CONTEXT_COLUMNS]
+        .sort_values(["patient_id", "sample_type", "sample_id"])
+        .reset_index(drop=True)
+    )
+
+
+def build_soton_sample_type_context(sample_context: pd.DataFrame) -> pd.DataFrame:
+    """Summarize SOTON exact-hit denominators by tumor/normal sample type."""
+    if sample_context.empty:
+        return pd.DataFrame(columns=SOTON_SAMPLE_TYPE_CONTEXT_COLUMNS)
+
+    context = sample_context.loc[:, SOTON_SAMPLE_CONTEXT_COLUMNS].copy()
+    context["sample_type"] = context["sample_type"].map(_normalize_soton_sample_type)
+    for column in (
+        "productive_beta_count",
+        "productive_templates",
+        "productive_seq_reads",
+        "exact_ls_viral_overlap_count",
+        "exact_ls_viral_beta_group_count",
+        "exact_ls_viral_template_count",
+    ):
+        context[column] = pd.to_numeric(context[column], errors="coerce").fillna(0).astype(int)
+    context["exact_ls_viral_max_productive_frequency"] = pd.to_numeric(
+        context["exact_ls_viral_max_productive_frequency"],
+        errors="coerce",
+    ).fillna(0.0)
+
+    summary = (
+        context.groupby("sample_type", as_index=False)
+        .agg(
+            sample_count=("sample_id", "nunique"),
+            patient_count=("patient_id", "nunique"),
+            productive_beta_count=("productive_beta_count", "sum"),
+            productive_templates=("productive_templates", "sum"),
+            productive_seq_reads=("productive_seq_reads", "sum"),
+            exact_ls_viral_hit_sample_count=(
+                "exact_ls_viral_overlap_count",
+                lambda counts: int(counts.gt(0).sum()),
+            ),
+            exact_ls_viral_overlap_count=("exact_ls_viral_overlap_count", "sum"),
+            exact_ls_viral_beta_group_count=("exact_ls_viral_beta_group_count", "sum"),
+            exact_ls_viral_template_count=("exact_ls_viral_template_count", "sum"),
+            exact_ls_viral_max_productive_frequency=(
+                "exact_ls_viral_max_productive_frequency",
+                "max",
+            ),
+        )
+        .astype(
+            {
+                "sample_count": "int64",
+                "patient_count": "int64",
+                "productive_beta_count": "int64",
+                "productive_templates": "int64",
+                "productive_seq_reads": "int64",
+                "exact_ls_viral_hit_sample_count": "int64",
+                "exact_ls_viral_overlap_count": "int64",
+                "exact_ls_viral_beta_group_count": "int64",
+                "exact_ls_viral_template_count": "int64",
+            }
+        )
+    )
+    summary["exact_ls_viral_hit_sample_fraction"] = (
+        summary["exact_ls_viral_hit_sample_count"] / summary["sample_count"]
+    ).fillna(0.0)
+    summary["_sample_type_order"] = (
+        summary["sample_type"].map({"normal": 0, "tumor": 1}).fillna(99).astype(int)
+    )
+
+    return (
+        summary.loc[:, [*SOTON_SAMPLE_TYPE_CONTEXT_COLUMNS, "_sample_type_order"]]
+        .sort_values(["_sample_type_order", "sample_type"])
+        .drop(columns="_sample_type_order")
+        .reset_index(drop=True)
+    )
+
+
 def _normalize_soton_tcrb(tcrb: pd.DataFrame) -> pd.DataFrame:
     if tcrb.empty:
         return pd.DataFrame(columns=SOTON_TCRB_COLUMNS)
@@ -303,6 +457,49 @@ def _normalize_soton_tcrb(tcrb: pd.DataFrame) -> pd.DataFrame:
         "trbj",
     )
     return table.loc[table.loc[:, required].ne("").all(axis=1)].reset_index(drop=True)
+
+
+def _summarize_soton_sample_overlap(overlap: pd.DataFrame) -> pd.DataFrame:
+    if overlap.empty:
+        return pd.DataFrame(columns=SOTON_SAMPLE_CONTEXT_COLUMNS)
+
+    table = overlap.loc[:, SOTON_LS_VIRAL_OVERLAP_COLUMNS].copy()
+    table["sample_id"] = table["sample_id"].map(_text)
+    table["beta_group_id"] = table["beta_group_id"].map(_text)
+    table["epitope_id"] = table["epitope_id"].map(_text)
+    table["best_viral_antigen_species"] = table["best_viral_antigen_species"].map(_text)
+    table["templates"] = pd.to_numeric(
+        table["templates"],
+        errors="coerce",
+    ).fillna(0).astype(int)
+    table["productive_frequency"] = pd.to_numeric(
+        table["productive_frequency"],
+        errors="coerce",
+    ).fillna(0.0)
+
+    table = table.loc[table["sample_id"].ne("")]
+    if table.empty:
+        return pd.DataFrame(columns=SOTON_SAMPLE_CONTEXT_COLUMNS)
+
+    return (
+        table.groupby("sample_id", as_index=False)
+        .agg(
+            exact_ls_viral_overlap_count=("sample_id", "size"),
+            exact_ls_viral_beta_group_count=("beta_group_id", "nunique"),
+            exact_ls_viral_template_count=("templates", "sum"),
+            exact_ls_viral_max_productive_frequency=("productive_frequency", "max"),
+            exact_ls_viral_epitope_ids=("epitope_id", _join_unique),
+            exact_ls_viral_species=("best_viral_antigen_species", _join_unique),
+        )
+        .astype(
+            {
+                "exact_ls_viral_overlap_count": "int64",
+                "exact_ls_viral_beta_group_count": "int64",
+                "exact_ls_viral_template_count": "int64",
+                "exact_ls_viral_max_productive_frequency": "float64",
+            }
+        )
+    )
 
 
 def _first_gene_call(value: object) -> str:

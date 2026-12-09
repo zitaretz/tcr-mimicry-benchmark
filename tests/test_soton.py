@@ -3,10 +3,14 @@ import pandas as pd
 from tcrmimicry.soton import (
     SOTON_LS_VIRAL_OVERLAP_COLUMNS,
     SOTON_LS_VIRAL_SUMMARY_COLUMNS,
+    SOTON_SAMPLE_CONTEXT_COLUMNS,
+    SOTON_SAMPLE_TYPE_CONTEXT_COLUMNS,
     SOTON_TCRB_COLUMNS,
     SOTON_TRB_SAMPLE_COLUMNS,
     build_soton_ls_viral_overlap,
     build_soton_ls_viral_summary,
+    build_soton_sample_context,
+    build_soton_sample_type_context,
     build_soton_trb_sample_manifest,
     normalize_soton_airr_rearrangements,
 )
@@ -97,6 +101,44 @@ def test_soton_overlap_and_summary_match_exact_beta_keys() -> None:
     miss = summary.loc[summary["beta_group_id"].eq("group-b")].iloc[0]
     assert miss["soton_beta_row_count"] == 0
     assert miss["soton_sample_ids"] == ""
+
+
+def test_soton_sample_context_keeps_zero_hit_denominators() -> None:
+    overlap = build_soton_ls_viral_overlap(
+        tcrb=_tcrb(),
+        beta_groups=_beta_groups(),
+    )
+
+    sample_context = build_soton_sample_context(
+        tcrb=_tcrb(),
+        overlap=overlap,
+    )
+    sample_type_context = build_soton_sample_type_context(sample_context)
+
+    assert list(sample_context.columns) == list(SOTON_SAMPLE_CONTEXT_COLUMNS)
+    assert sample_context["sample_id"].tolist() == [
+        "CRA-1_TCRB_normal",
+        "CRA-1_TCRB_tumour",
+    ]
+
+    normal = sample_context.loc[sample_context["sample_type"].eq("normal")].iloc[0]
+    assert normal["productive_beta_count"] == 1
+    assert normal["exact_ls_viral_overlap_count"] == 0
+    assert normal["exact_ls_viral_epitope_ids"] == ""
+
+    tumor = sample_context.loc[sample_context["sample_type"].eq("tumor")].iloc[0]
+    assert tumor["productive_beta_count"] == 1
+    assert tumor["exact_ls_viral_overlap_count"] == 1
+    assert tumor["exact_ls_viral_beta_group_count"] == 1
+    assert tumor["exact_ls_viral_template_count"] == 2
+    assert tumor["exact_ls_viral_epitope_ids"] == "RNF43-3"
+    assert tumor["exact_ls_viral_species"] == "YFV"
+
+    assert list(sample_type_context.columns) == list(SOTON_SAMPLE_TYPE_CONTEXT_COLUMNS)
+    assert sample_type_context["sample_type"].tolist() == ["normal", "tumor"]
+    assert sample_type_context["sample_count"].tolist() == [1, 1]
+    assert sample_type_context["exact_ls_viral_hit_sample_count"].tolist() == [0, 1]
+    assert sample_type_context["exact_ls_viral_hit_sample_fraction"].tolist() == [0.0, 1.0]
 
 
 def _repertoire(
