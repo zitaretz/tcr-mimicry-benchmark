@@ -30,6 +30,7 @@ from tcrmimicry.figures import (
     NEIGHBOR_FIGURE_OUTPUTS,
     PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
+    SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
     build_literature_case_figures,
@@ -69,6 +70,7 @@ from tcrmimicry.figures import (
     plot_recurrent_viral_target_sensitivity,
     plot_recurrent_viral_target_summary,
     plot_recurrent_viral_vdjdb_sensitivity,
+    plot_soton_dmmr_crc_overlap,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     save_candidate_figures,
@@ -110,6 +112,7 @@ from tcrmimicry.figures import (
     save_recurrent_viral_target_summary_figure,
     save_recurrent_viral_vdjdb_sensitivity_figure,
     save_report_figures,
+    save_soton_dmmr_crc_overlap_figure,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
 )
@@ -468,6 +471,19 @@ def test_plot_pdac_vaccine_viral_trajectory_writes_png(tmp_path: Path) -> None:
     out = save_pdac_vaccine_viral_trajectory_figure(
         figure,
         tmp_path / PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_soton_dmmr_crc_overlap_writes_png(tmp_path: Path) -> None:
+    figure = plot_soton_dmmr_crc_overlap(_soton_dmmr_crc_overlap())
+
+    out = save_soton_dmmr_crc_overlap_figure(
+        figure,
+        tmp_path / SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1321,6 +1337,30 @@ def _pdac_vaccine_viral_trajectory() -> pd.DataFrame:
             "viral_beta_status": ["exact", "none", "one_edit", "one_edit", "none"],
             "alpha_beta_count": [3, 17, 80, 4, 96],
             "paired_cell_count": [4, 22, 100, 4, 120],
+        }
+    )
+
+
+def _soton_dmmr_crc_overlap() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "sample_id": ["CRA-832-19_TCRB_normal", "CRA-515-15_TCRB_tumour"],
+            "patient_id": ["CRA-832-19", "CRA-515-15"],
+            "sample_type": ["normal", "tumor"],
+            "tissue": ["transverse colon", "ascending colon"],
+            "beta_group_id": ["RNF43-3:CSAR", "TGFBR2-4:CATS"],
+            "epitope_id": ["RNF43-3", "TGFBR2-4"],
+            "hla": ["HLA-A*02:01", "HLA-B*07:02"],
+            "cdr3b": ["CSARDRVGNTIYF", "CATSDGETQYF"],
+            "trbv": ["TRBV20-1", "TRBV24-1"],
+            "trbj": ["TRBJ1-3", "TRBJ2-5"],
+            "has_viral_neighbor": [True, True],
+            "has_exact_viral_cdr3b_reuse": [True, False],
+            "best_viral_antigen_species": ["EBV", "CMV"],
+            "best_viral_epitope": ["GLCTLVAML", "TPRVTGGGAM"],
+            "templates": [6, 4],
+            "seq_reads": [6, 4],
+            "productive_frequency": [0.0090497737556561, 0.000025337302844112243],
         }
     )
 

@@ -96,6 +96,7 @@ DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT = "duzagac_antigen_pan_t_enrichment.png"
 DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.png"
 RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT = "rcc_vaccine_viral_beta_summary.png"
 PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT = "pdac_vaccine_viral_trajectory.png"
+SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT = "soton_dmmr_crc_ls_viral_overlap.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2161,6 +2162,78 @@ def plot_pdac_vaccine_viral_trajectory(
         frameon=False,
         fontsize=8,
     )
+
+    for spine in ("top", "right"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_soton_dmmr_crc_overlap(overlap: pd.DataFrame) -> Figure:
+    """Plot SOTON dMMR CRC exact recurrent LS beta-chain hits by tissue type."""
+    if overlap.empty:
+        raise ValueError("Cannot plot an empty SOTON dMMR CRC overlap table.")
+
+    sample_type_order = {"normal": 0, "tumor": 1}
+    plot_df = overlap.copy()
+    plot_df["_sample_type_order"] = (
+        plot_df["sample_type"].map(sample_type_order).fillna(99).astype(int)
+    )
+    plot_df = plot_df.sort_values(
+        ["_sample_type_order", "productive_frequency", "epitope_id"],
+        ascending=[True, False, True],
+    ).reset_index(drop=True)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    colors = {"normal": "#2c7fb8", "tumor": "#e6550d"}
+    x_positions = [sample_type_order.get(str(row.sample_type), 99) for row in plot_df.itertuples()]
+    y_values = (
+        pd.to_numeric(plot_df["productive_frequency"], errors="coerce")
+        .fillna(0)
+        .clip(lower=1e-6)
+    )
+    sizes = (pd.to_numeric(plot_df["templates"], errors="coerce").fillna(0) * 16 + 80).tolist()
+
+    figure, axis = plt.subplots(figsize=(6.6, 4.4), layout="constrained")
+    axis.scatter(
+        x_positions,
+        y_values * 100,
+        s=sizes,
+        color=[colors.get(str(row.sample_type), "#737373") for row in plot_df.itertuples()],
+        edgecolor="white",
+        linewidth=1,
+        zorder=3,
+    )
+
+    for x_position, row in zip(x_positions, plot_df.itertuples()):
+        viral = str(row.best_viral_antigen_species) or "viral"
+        label_y_offset = -18 if x_position == 0 else 18
+        axis.annotate(
+            f"{row.epitope_id} / {viral}\n{int(row.templates)} templates",
+            xy=(x_position, float(row.productive_frequency) * 100),
+            xytext=(12 if x_position == 0 else -12, label_y_offset),
+            textcoords="offset points",
+            ha="left" if x_position == 0 else "right",
+            va="top" if x_position == 0 else "bottom",
+            fontsize=9,
+            arrowprops={
+                "arrowstyle": "-",
+                "color": "#737373",
+                "linewidth": 0.8,
+            },
+        )
+
+    axis.set_xticks([0, 1], labels=["Adjacent normal", "dMMR tumor"])
+    axis.set_xlim(-0.55, 1.55)
+    axis.set_yscale("log")
+    axis.set_ylim(float((y_values * 100).min()) / 2.5, float((y_values * 100).max()) * 2.5)
+    axis.set_ylabel("Productive TCR-beta template frequency (%)")
+    axis.set_title("SOTON dMMR CRC exact LS/viral beta-chain hits", pad=12, weight="bold")
+    axis.grid(axis="y", alpha=0.22, linewidth=0.8)
+    axis.set_axisbelow(True)
 
     for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
@@ -4599,6 +4672,17 @@ def save_pdac_vaccine_viral_trajectory_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the PDAC vaccine viral trajectory figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_soton_dmmr_crc_overlap_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the SOTON dMMR CRC overlap figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
