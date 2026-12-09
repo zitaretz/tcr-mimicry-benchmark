@@ -97,6 +97,9 @@ DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT = "duzagac_single_cell_state_enrichment.p
 RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT = "rcc_vaccine_viral_beta_summary.png"
 PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT = "pdac_vaccine_viral_trajectory.png"
 SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT = "soton_dmmr_crc_ls_viral_overlap.png"
+TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT = (
+    "tcri_nsclc_antigen_cell_type_context.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2237,6 +2240,112 @@ def plot_soton_dmmr_crc_overlap(overlap: pd.DataFrame) -> Figure:
 
     for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_tcri_nsclc_antigen_cell_type_context(response_summary: pd.DataFrame) -> Figure:
+    """Plot clone-normalized TCRi NSCLC MANA/Viral cell types by response."""
+    if response_summary.empty:
+        raise ValueError("Cannot plot an empty TCRi antigen cell-type summary.")
+
+    plot_df = response_summary.copy()
+    for column in ("response", "specificity_group", "cell_type"):
+        plot_df[column] = plot_df[column].fillna("").astype(str).str.strip()
+    plot_df["mean_clone_normalized_fraction"] = pd.to_numeric(
+        plot_df["mean_clone_normalized_fraction"],
+        errors="coerce",
+    ).fillna(0)
+
+    observed_pairs = plot_df.loc[:, ["response", "specificity_group"]].drop_duplicates()
+    response_order = [
+        response
+        for response in ("R", "NR")
+        if response in set(observed_pairs["response"])
+    ]
+    response_order.extend(
+        sorted(set(observed_pairs["response"]) - set(response_order))
+    )
+    specificity_order = [
+        specificity
+        for specificity in ("MANA", "Viral")
+        if specificity in set(observed_pairs["specificity_group"])
+    ]
+    specificity_order.extend(
+        sorted(set(observed_pairs["specificity_group"]) - set(specificity_order))
+    )
+    column_pairs = [
+        (response, specificity)
+        for response in response_order
+        for specificity in specificity_order
+        if not plot_df.loc[
+            plot_df["response"].eq(response)
+            & plot_df["specificity_group"].eq(specificity)
+        ].empty
+    ]
+    cell_order = (
+        plot_df.groupby("cell_type")["mean_clone_normalized_fraction"]
+        .max()
+        .sort_values(ascending=False)
+        .index.tolist()
+    )
+
+    values = []
+    for cell_type in cell_order:
+        row_values = []
+        for response, specificity in column_pairs:
+            matches = plot_df.loc[
+                plot_df["response"].eq(response)
+                & plot_df["specificity_group"].eq(specificity)
+                & plot_df["cell_type"].eq(cell_type),
+                "mean_clone_normalized_fraction",
+            ]
+            row_values.append(float(matches.iloc[0]) if len(matches) else 0.0)
+        values.append(row_values)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(7.0, 5.4), layout="constrained")
+    image = axis.imshow(
+        values,
+        aspect="auto",
+        cmap="YlGnBu",
+        vmin=0,
+        vmax=max(0.65, max(max(row) for row in values)),
+    )
+
+    axis.set_xticks(
+        range(len(column_pairs)),
+        labels=[f"{response}\n{specificity}" for response, specificity in column_pairs],
+    )
+    axis.set_yticks(range(len(cell_order)), labels=cell_order)
+    axis.set_title(
+        "TCRi NSCLC antigen-specific clones by single-cell state",
+        pad=12,
+        weight="bold",
+    )
+
+    for y, row in enumerate(values):
+        for x, value in enumerate(row):
+            axis.text(
+                x,
+                y,
+                f"{value * 100:.0f}%" if value else "",
+                ha="center",
+                va="center",
+                color="white" if value > 0.45 else "#252525",
+                fontsize=8,
+                fontweight="bold" if value > 0 else "normal",
+            )
+
+    colorbar = figure.colorbar(image, ax=axis, shrink=0.82)
+    colorbar.set_label("Mean clone-normalized fraction")
+    axis.tick_params(axis="both", length=0)
+
+    for spine in axis.spines.values():
+        spine.set_visible(False)
 
     return figure
 
@@ -4683,6 +4792,17 @@ def save_soton_dmmr_crc_overlap_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the SOTON dMMR CRC overlap figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_nsclc_antigen_cell_type_context_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the TCRi NSCLC antigen cell-type context figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
