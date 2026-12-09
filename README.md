@@ -149,7 +149,10 @@ step computes each matched MANA beta chain's nearest same-patient viral
 beta-chain distance and writes
 `results/tables/tcri_nsclc_mana_viral_distances.tsv`,
 `results/tables/tcri_nsclc_mana_viral_patient_summary.tsv`, and
-`results/figures/tcri_nsclc_mana_viral_distances.png`. The antigen-state
+`results/figures/tcri_nsclc_mana_viral_distances.png`. It also compares the
+observed same-patient distances with cross-patient viral beta-chain draws in
+`results/tables/tcri_nsclc_mana_viral_distance_null_summary.tsv` and
+`results/figures/tcri_nsclc_mana_viral_distance_null.png`. The antigen-state
 step summarizes matched MANA versus viral cells by patient and response using
 clone-normalized cell-type fractions, then writes
 `results/tables/tcri_nsclc_antigen_cell_type_composition.tsv`,

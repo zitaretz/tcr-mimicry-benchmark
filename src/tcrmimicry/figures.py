@@ -101,6 +101,9 @@ TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT = (
     "tcri_nsclc_antigen_cell_type_context.png"
 )
 TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT = "tcri_nsclc_mana_viral_distances.png"
+TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT = (
+    "tcri_nsclc_mana_viral_distance_null.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2484,6 +2487,69 @@ def plot_tcri_nsclc_mana_viral_distances(
     for axis in axes:
         for spine in ("top", "right"):
             axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_tcri_nsclc_mana_viral_distance_null(
+    distance_null: pd.DataFrame,
+    null_summary: pd.DataFrame,
+) -> Figure:
+    """Plot the TCRi cross-patient MANA-to-viral beta-distance null."""
+    if distance_null.empty:
+        raise ValueError("Cannot plot an empty TCRi MANA-to-viral distance null.")
+    if null_summary.empty:
+        raise ValueError("Cannot plot an empty TCRi MANA-to-viral null summary.")
+
+    plot_values = pd.to_numeric(
+        distance_null["mean_nearest_cdr3b_edit_distance"],
+        errors="coerce",
+    ).dropna()
+    observed_row = null_summary.loc[
+        null_summary["metric"].eq("mean_nearest_cdr3b_edit_distance")
+    ]
+    if plot_values.empty or observed_row.empty:
+        raise ValueError("Distance null plot requires mean-distance rows.")
+
+    observed = float(observed_row["observed"].iloc[0])
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(6.6, 4.4), layout="constrained")
+    axis.hist(
+        plot_values,
+        bins=24,
+        color="#c6dbef",
+        edgecolor="white",
+    )
+    axis.axvline(
+        observed,
+        color="#e6550d",
+        linewidth=2.4,
+        label="same-patient observed",
+    )
+    axis.axvline(
+        float(plot_values.median()),
+        color="#252525",
+        linewidth=2.0,
+        linestyle="--",
+        label="cross-patient null median",
+    )
+    axis.set_xlabel("Mean nearest MANA-to-viral CDR3b edit distance")
+    axis.set_ylabel("Null iterations")
+    axis.set_title(
+        "TCRi NSCLC MANA-viral beta-distance null",
+        weight="bold",
+        pad=12,
+    )
+    axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(frameon=False, fontsize=8)
+
+    for spine in ("top", "right"):
+        axis.spines[spine].set_visible(False)
 
     return figure
 
@@ -4952,6 +5018,17 @@ def save_tcri_nsclc_mana_viral_distance_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the TCRi NSCLC MANA-to-viral distance figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_nsclc_mana_viral_distance_null_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the TCRi NSCLC MANA-to-viral distance-null figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

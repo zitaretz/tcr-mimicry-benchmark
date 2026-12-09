@@ -33,6 +33,7 @@ from tcrmimicry.figures import (
     SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
     TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
+    TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
     build_literature_case_figures,
@@ -76,6 +77,7 @@ from tcrmimicry.figures import (
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     plot_tcri_nsclc_antigen_cell_type_context,
+    plot_tcri_nsclc_mana_viral_distance_null,
     plot_tcri_nsclc_mana_viral_distances,
     save_candidate_figures,
     save_clinical_figures,
@@ -121,6 +123,7 @@ from tcrmimicry.figures import (
     save_structure_decoy_clone_clinical_figure,
     save_tcri_nsclc_antigen_cell_type_context_figure,
     save_tcri_nsclc_mana_viral_distance_figure,
+    save_tcri_nsclc_mana_viral_distance_null_figure,
 )
 
 
@@ -528,6 +531,24 @@ def test_plot_tcri_nsclc_mana_viral_distances_writes_png(tmp_path: Path) -> None
     )
 
     assert len(figure.axes) == 2
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_tcri_nsclc_mana_viral_distance_null_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_tcri_nsclc_mana_viral_distance_null(
+        distance_null=_tcri_mana_viral_distance_null(),
+        null_summary=_tcri_mana_viral_distance_null_summary(),
+    )
+
+    out = save_tcri_nsclc_mana_viral_distance_null_figure(
+        figure,
+        tmp_path / TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
     assert out.stat().st_size > 1_000
     figure.clf()
 
@@ -1456,6 +1477,33 @@ def _tcri_mana_viral_patient_summary() -> pd.DataFrame:
             "median_nearest_cdr3b_edit_distance": [1, 2.5],
             "mean_nearest_cdr3b_edit_distance": [1, 2.5],
             "fraction_mana_nearest_le2": [1, 0.5],
+        }
+    )
+
+
+def _tcri_mana_viral_distance_null() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "iteration": [0, 1, 2, 3, 4],
+            "sampled_mana_rows": [3, 3, 3, 3, 3],
+            "min_nearest_cdr3b_edit_distance": [1, 2, 2, 3, 3],
+            "median_nearest_cdr3b_edit_distance": [2, 3, 3, 4, 4],
+            "mean_nearest_cdr3b_edit_distance": [2.0, 3.0, 3.2, 4.0, 4.2],
+            "fraction_mana_nearest_le2": [0.4, 0.2, 0.0, 0.0, 0.0],
+        }
+    )
+
+
+def _tcri_mana_viral_distance_null_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "metric": ["mean_nearest_cdr3b_edit_distance"],
+            "observed": [1.8],
+            "null_median": [3.2],
+            "null_p05": [2.2],
+            "null_p95": [4.16],
+            "p_null_lte_observed": [0.0],
+            "p_null_gte_observed": [1.0],
         }
     )
 
