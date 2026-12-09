@@ -158,6 +158,10 @@ clone-normalized cell-type fractions, then writes
 `results/tables/tcri_nsclc_antigen_cell_type_composition.tsv`,
 `results/tables/tcri_nsclc_antigen_cell_type_response_summary.tsv`, and
 `results/figures/tcri_nsclc_antigen_cell_type_context.png`.
+`scripts/build_tcri_nsclc_public_viral_overlay.py` overlays those matched
+MANA/ViraFEST beta chains onto public viral beta-chain references and writes
+`results/tables/tcri_nsclc_public_viral_overlay.tsv` plus
+`results/figures/tcri_nsclc_public_viral_overlay.png`.
 
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for
