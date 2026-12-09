@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import tarfile
 from collections.abc import Mapping
 from pathlib import Path
@@ -39,6 +41,21 @@ TCRI_ARCHIVE_FILE_COLUMNS = (
 TCRI_NSCLC_CANDIDATE_FILE_COLUMNS = (
     "priority_rank",
     *TCRI_ARCHIVE_FILE_COLUMNS,
+)
+
+TCRI_FIGURE4_CLONOTYPE_COLUMNS = (
+    "source_member",
+    "row_id",
+    "patient_id",
+    "cdr3_beta",
+    "specificity",
+    "specificity_group",
+)
+
+TCRI_FIGURE4_MEMBER = "tcri_deposit/figure_4/figure_4.ipynb"
+_FIGURE4_TRB_TABLE = re.compile(
+    r'trb\s*=\s*"""(?P<table>.*?)"""\.splitlines',
+    re.DOTALL,
 )
 
 
@@ -111,6 +128,8 @@ def build_tcri_nsclc_candidate_files(archive_files: pd.DataFrame) -> pd.DataFram
         pd.to_numeric(archive_files["nsclc_candidate_score"], errors="coerce")
         .fillna(0)
         .gt(0)
+        & archive_files["is_file"].astype(bool)
+        & ~archive_files["member_name"].astype("string").fillna("").str.startswith("._")
     ].copy()
     if candidates.empty:
         return pd.DataFrame(columns=TCRI_NSCLC_CANDIDATE_FILE_COLUMNS)
@@ -123,15 +142,86 @@ def build_tcri_nsclc_candidate_files(archive_files: pd.DataFrame) -> pd.DataFram
     return candidates.loc[:, TCRI_NSCLC_CANDIDATE_FILE_COLUMNS]
 
 
+def extract_tcri_figure4_clonotypes_from_archive(
+    archive: Path,
+    member: str = TCRI_FIGURE4_MEMBER,
+) -> pd.DataFrame:
+    """Extract the embedded NSCLC MANA/ViraFEST clonotype table from Figure 4."""
+    with tarfile.open(archive, "r:*") as handle:
+        notebook_file = handle.extractfile(member)
+        if notebook_file is None:
+            raise FileNotFoundError(f"Could not extract {member!r} from {archive}")
+        notebook = json.load(notebook_file)
+
+    clonotypes = extract_tcri_figure4_clonotypes(notebook)
+    if clonotypes.empty:
+        return clonotypes
+
+    return clonotypes.assign(source_member=member).loc[
+        :, TCRI_FIGURE4_CLONOTYPE_COLUMNS
+    ]
+
+
+def extract_tcri_figure4_clonotypes(
+    notebook: Mapping[str, object],
+) -> pd.DataFrame:
+    """Extract Figure 4's tab-delimited TRB specificity table from a notebook."""
+    text = "\n".join(
+        _source_text(cell)
+        for cell in _list(notebook.get("cells"))
+        if isinstance(cell, Mapping)
+    )
+    match = _FIGURE4_TRB_TABLE.search(text)
+    if match is None:
+        return pd.DataFrame(columns=TCRI_FIGURE4_CLONOTYPE_COLUMNS)
+
+    rows = []
+    for row_id, line in enumerate(match.group("table").splitlines(), start=1):
+        fields = line.strip().split("\t")
+        if fields == [""]:
+            continue
+        if len(fields) != 3:
+            raise ValueError(f"Malformed Figure 4 TRB row: {line!r}")
+        patient_id, cdr3_beta, specificity = fields
+        rows.append(
+            {
+                "source_member": "",
+                "row_id": row_id,
+                "patient_id": patient_id,
+                "cdr3_beta": cdr3_beta,
+                "specificity": specificity,
+                "specificity_group": (
+                    "Viral" if "viral" in specificity.lower() else specificity
+                ),
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=TCRI_FIGURE4_CLONOTYPE_COLUMNS)
+
+    return pd.DataFrame(rows, columns=TCRI_FIGURE4_CLONOTYPE_COLUMNS)
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
+    compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
+    if Path(text).name.startswith("._"):
+        return {
+            "gse176022_hint": False,
+            "caushi_hint": False,
+            "mana_hint": False,
+            "vira_hint": False,
+            "h5ad_hint": False,
+            "figure4_hint": False,
+        }
+
     return {
         "gse176022_hint": "gse176022" in text,
         "caushi_hint": "caushi" in text or "causchi" in text,
         "mana_hint": "mana" in text or "mpr" in text or "neoantigen" in text,
         "vira_hint": "vira" in text or "viral" in text,
         "h5ad_hint": text.endswith(".h5ad"),
-        "figure4_hint": "figure4" in text or "fig4" in text,
+        "figure4_hint": "figure4" in compact_text or "fig4" in compact_text,
     }
 
 
@@ -153,6 +243,13 @@ def _mapping(value: object) -> Mapping[str, object]:
 
 def _list(value: object) -> list[object]:
     return value if isinstance(value, list) else []
+
+
+def _source_text(cell: Mapping[str, object]) -> str:
+    source = cell.get("source", "")
+    if isinstance(source, list):
+        return "".join(str(line) for line in source)
+    return _text(source)
 
 
 def _int(value: object) -> int:
