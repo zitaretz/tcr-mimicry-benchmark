@@ -12,6 +12,8 @@ from tcrmimicry.tcri import (
     TCRI_FIGURE4_CELL_CONTEXT_COLUMNS,
     TCRI_FIGURE4_CLONOTYPE_COLUMNS,
     TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS,
+    TCRI_MANA_VIRAL_DISTANCE_COLUMNS,
+    TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_antigen_cell_type_composition,
@@ -19,6 +21,8 @@ from tcrmimicry.tcri import (
     build_tcri_archive_inventory,
     build_tcri_figure4_cell_context,
     build_tcri_figure4_patient_summary,
+    build_tcri_mana_viral_distances,
+    build_tcri_mana_viral_patient_summary,
     build_tcri_nsclc_candidate_files,
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
@@ -418,6 +422,169 @@ def test_build_tcri_antigen_cell_type_response_summary_averages_patients() -> No
             "mean_clone_normalized_fraction": 0.25,
         }
     ]
+
+
+def test_build_tcri_mana_viral_distances_finds_nearest_same_patient_viral() -> None:
+    distances = build_tcri_mana_viral_distances(_tcri_cell_context_for_distances())
+
+    assert list(distances.columns) == list(TCRI_MANA_VIRAL_DISTANCE_COLUMNS)
+    assert distances.to_dict("records") == [
+        {
+            "patient_id": "MD01-004",
+            "response": "NR",
+            "relapse": "N",
+            "mana_figure4_row_id": 1,
+            "mana_cdr3_beta": "CASSAAAA",
+            "mana_cell_count": 2,
+            "has_viral_comparator": True,
+            "viral_figure4_row_id": 2,
+            "viral_cdr3_beta": "CASSAAAT",
+            "viral_specificity": "Viral (Influenza)",
+            "viral_cell_count": 2,
+            "cdr3b_edit_distance": 1,
+            "cdr3b_edit_similarity": 0.875,
+        },
+        {
+            "patient_id": "MD01-005",
+            "response": "R",
+            "relapse": "N",
+            "mana_figure4_row_id": 4,
+            "mana_cdr3_beta": "CASSCCCC",
+            "mana_cell_count": 1,
+            "has_viral_comparator": False,
+            "viral_figure4_row_id": "",
+            "viral_cdr3_beta": "",
+            "viral_specificity": "",
+            "viral_cell_count": "",
+            "cdr3b_edit_distance": "",
+            "cdr3b_edit_similarity": "",
+        },
+    ]
+
+
+def test_build_tcri_mana_viral_patient_summary_counts_near_rows() -> None:
+    summary = build_tcri_mana_viral_patient_summary(
+        patient_summary=pd.DataFrame(
+            [
+                {
+                    "patient_id": "MD01-004",
+                    "response": "NR",
+                    "relapse": "N",
+                    "matched_mana_rows": 2,
+                    "matched_viral_rows": 3,
+                },
+                {
+                    "patient_id": "MD01-005",
+                    "response": "R",
+                    "relapse": "N",
+                    "matched_mana_rows": 1,
+                    "matched_viral_rows": 0,
+                },
+            ]
+        ),
+        distances=pd.DataFrame(
+            [
+                {
+                    "patient_id": "MD01-004",
+                    "cdr3b_edit_distance": 0,
+                },
+                {
+                    "patient_id": "MD01-004",
+                    "cdr3b_edit_distance": 3,
+                },
+            ]
+        ),
+    )
+
+    assert list(summary.columns) == list(TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS)
+    assert summary.to_dict("records") == [
+        {
+            "patient_id": "MD01-004",
+            "response": "NR",
+            "relapse": "N",
+            "matched_mana_rows": 2,
+            "matched_viral_rows": 3,
+            "mana_rows_with_viral_comparator": 2,
+            "exact_beta_matches": 1,
+            "near_beta_matches": 1,
+            "min_nearest_cdr3b_edit_distance": 0,
+            "median_nearest_cdr3b_edit_distance": 1.5,
+            "mean_nearest_cdr3b_edit_distance": 1.5,
+            "fraction_mana_nearest_le2": 0.5,
+        },
+        {
+            "patient_id": "MD01-005",
+            "response": "R",
+            "relapse": "N",
+            "matched_mana_rows": 1,
+            "matched_viral_rows": 0,
+            "mana_rows_with_viral_comparator": 0,
+            "exact_beta_matches": 0,
+            "near_beta_matches": 0,
+            "min_nearest_cdr3b_edit_distance": "",
+            "median_nearest_cdr3b_edit_distance": "",
+            "mean_nearest_cdr3b_edit_distance": "",
+            "fraction_mana_nearest_le2": 0.0,
+        },
+    ]
+
+
+def _tcri_cell_context_for_distances() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            _tcri_context_row(1, "MD01-004", "NR", "MANA", "CASSAAAA", "cell-1"),
+            _tcri_context_row(1, "MD01-004", "NR", "MANA", "CASSAAAA", "cell-2"),
+            _tcri_context_row(
+                2,
+                "MD01-004",
+                "NR",
+                "Viral",
+                "CASSAAAT",
+                "cell-3",
+                specificity="Viral (Influenza)",
+            ),
+            _tcri_context_row(
+                2,
+                "MD01-004",
+                "NR",
+                "Viral",
+                "CASSAAAT",
+                "cell-4",
+                specificity="Viral (Influenza)",
+            ),
+            _tcri_context_row(
+                3,
+                "MD01-004",
+                "NR",
+                "Viral",
+                "CASSGGGG",
+                "cell-5",
+                specificity="Viral (CMV, EBV, Influenza A)",
+            ),
+            _tcri_context_row(4, "MD01-005", "R", "MANA", "CASSCCCC", "cell-6"),
+        ]
+    )
+
+
+def _tcri_context_row(
+    figure4_row_id: int,
+    patient_id: str,
+    response: str,
+    specificity_group: str,
+    cdr3_beta: str,
+    cell_id: str,
+    specificity: str = "MANA",
+) -> dict[str, object]:
+    return {
+        "figure4_row_id": figure4_row_id,
+        "patient_id": patient_id,
+        "response": response,
+        "relapse": "N",
+        "cdr3_beta": cdr3_beta,
+        "figure4_specificity": specificity,
+        "figure4_specificity_group": specificity_group,
+        "cell_id": cell_id,
+    }
 
 
 def _write_tarball(archive: Path, members: dict[str, bytes]) -> None:

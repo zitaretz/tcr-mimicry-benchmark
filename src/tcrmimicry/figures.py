@@ -100,6 +100,7 @@ SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT = "soton_dmmr_crc_ls_viral_overlap.png"
 TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT = (
     "tcri_nsclc_antigen_cell_type_context.png"
 )
+TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT = "tcri_nsclc_mana_viral_distances.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2346,6 +2347,143 @@ def plot_tcri_nsclc_antigen_cell_type_context(response_summary: pd.DataFrame) ->
 
     for spine in axis.spines.values():
         spine.set_visible(False)
+
+    return figure
+
+
+def plot_tcri_nsclc_mana_viral_distances(
+    distances: pd.DataFrame,
+    patient_summary: pd.DataFrame,
+) -> Figure:
+    """Plot NSCLC MANA/viral counts and nearest within-patient beta distances."""
+    if patient_summary.empty:
+        raise ValueError("Cannot plot an empty TCRi NSCLC patient-summary table.")
+
+    plot_summary = patient_summary.copy()
+    for column in ("matched_mana_rows", "matched_viral_rows"):
+        plot_summary[column] = pd.to_numeric(
+            plot_summary[column],
+            errors="coerce",
+        ).fillna(0)
+    plot_summary = plot_summary.loc[
+        plot_summary["matched_mana_rows"].gt(0)
+        | plot_summary["matched_viral_rows"].gt(0)
+    ].copy()
+    if plot_summary.empty:
+        raise ValueError("Cannot plot TCRi NSCLC patients without matched antigen rows.")
+
+    response_order = {"R": 0, "NR": 1}
+    plot_summary = plot_summary.assign(
+        _response_order=plot_summary["response"].map(response_order).fillna(99),
+    ).sort_values(["_response_order", "patient_id"])
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(
+        1,
+        2,
+        figsize=(10.2, max(3.6, 0.48 * len(plot_summary) + 2.0)),
+        gridspec_kw={"width_ratios": [1.1, 1.0]},
+        layout="constrained",
+    )
+    count_axis, distance_axis = axes
+
+    positions = list(range(len(plot_summary)))
+    mana = plot_summary["matched_mana_rows"].astype(float)
+    viral = plot_summary["matched_viral_rows"].astype(float)
+    count_axis.barh(
+        positions,
+        mana,
+        height=0.62,
+        color="#e6550d",
+        label="MANA",
+    )
+    count_axis.barh(
+        positions,
+        viral,
+        left=mana,
+        height=0.62,
+        color="#2c7fb8",
+        label="Viral",
+    )
+    count_axis.set_yticks(
+        positions,
+        labels=[
+            f"{row.patient_id} ({row.response or 'NA'})"
+            for row in plot_summary.itertuples()
+        ],
+    )
+    count_axis.invert_yaxis()
+    count_axis.set_xlabel("matched Figure 4 beta chains")
+    count_axis.set_title("matched antigen rows", weight="bold", pad=10)
+    count_axis.grid(axis="x", alpha=0.18, linewidth=0.8)
+    count_axis.set_axisbelow(True)
+    count_axis.legend(loc="lower right", frameon=False, fontsize=8)
+
+    distance_plot = distances.copy()
+    distance_plot["cdr3b_edit_distance"] = pd.to_numeric(
+        distance_plot.get("cdr3b_edit_distance"),
+        errors="coerce",
+    )
+    distance_plot = distance_plot.dropna(subset=["cdr3b_edit_distance"])
+    if distance_plot.empty:
+        distance_axis.text(
+            0.5,
+            0.5,
+            "No patients have both\nMANA and viral rows",
+            ha="center",
+            va="center",
+            transform=distance_axis.transAxes,
+            color="#737373",
+        )
+        distance_axis.set_axis_off()
+    else:
+        xs = [
+            response_order.get(str(response), 2)
+            + ((index % 7) - 3) * 0.035
+            for index, response in enumerate(distance_plot["response"])
+        ]
+        colors = [
+            "#238b45" if str(response) == "R" else "#e6550d"
+            for response in distance_plot["response"]
+        ]
+        distance_axis.scatter(
+            xs,
+            distance_plot["cdr3b_edit_distance"].astype(float),
+            s=84,
+            color=colors,
+            edgecolor="white",
+            linewidth=1.0,
+            zorder=3,
+        )
+        medians = distance_plot.groupby("response")["cdr3b_edit_distance"].median()
+        for response, x_position in response_order.items():
+            if response in medians:
+                median = float(medians[response])
+                distance_axis.hlines(
+                    median,
+                    x_position - 0.18,
+                    x_position + 0.18,
+                    color="#252525",
+                    linewidth=2.0,
+                    zorder=4,
+                )
+        distance_axis.set_xticks([0, 1], labels=["Responder", "Nonresponder"])
+        distance_axis.set_xlim(-0.5, 1.5)
+        distance_axis.set_ylabel("nearest viral CDR3b edit distance")
+        distance_axis.set_title("MANA -> nearest viral", weight="bold", pad=10)
+        distance_axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+        distance_axis.set_axisbelow(True)
+
+    figure.suptitle(
+        "TCRi NSCLC Figure 4 MANA and viral TCR-beta context",
+        weight="bold",
+    )
+    for axis in axes:
+        for spine in ("top", "right"):
+            axis.spines[spine].set_visible(False)
 
     return figure
 
@@ -4803,6 +4941,17 @@ def save_tcri_nsclc_antigen_cell_type_context_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the TCRi NSCLC antigen cell-type context figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_nsclc_mana_viral_distance_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the TCRi NSCLC MANA-to-viral distance figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

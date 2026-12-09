@@ -32,6 +32,7 @@ from tcrmimicry.figures import (
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
     TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
+    TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
     build_literature_case_figures,
@@ -75,6 +76,7 @@ from tcrmimicry.figures import (
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     plot_tcri_nsclc_antigen_cell_type_context,
+    plot_tcri_nsclc_mana_viral_distances,
     save_candidate_figures,
     save_clinical_figures,
     save_clinical_signal_dashboard_figure,
@@ -118,6 +120,7 @@ from tcrmimicry.figures import (
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
     save_tcri_nsclc_antigen_cell_type_context_figure,
+    save_tcri_nsclc_mana_viral_distance_figure,
 )
 
 
@@ -509,6 +512,23 @@ def test_plot_tcri_nsclc_antigen_cell_type_context_writes_png(
     assert out.stat().st_size > 1_000
 
     _close_figures({"tcri_nsclc_antigen_cell_type_context": figure})
+    figure.clf()
+
+
+def test_plot_tcri_nsclc_mana_viral_distances_writes_png(tmp_path: Path) -> None:
+    figure = plot_tcri_nsclc_mana_viral_distances(
+        distances=_tcri_mana_viral_distances(),
+        patient_summary=_tcri_mana_viral_patient_summary(),
+    )
+
+    out = save_tcri_nsclc_mana_viral_distance_figure(
+        figure,
+        tmp_path / TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert len(figure.axes) == 2
+    assert out.stat().st_size > 1_000
     figure.clf()
 
 
@@ -1397,6 +1417,45 @@ def _tcri_nsclc_antigen_cell_type_response_summary() -> pd.DataFrame:
             "clone_count": [4, 3, 5, 2],
             "mean_cell_fraction": [0.41, 0.32, 0.52, 0.22],
             "mean_clone_normalized_fraction": [0.35, 0.28, 0.44, 0.19],
+        }
+    )
+
+
+def _tcri_mana_viral_distances() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["MD01-004", "MD01-004", "MD043-003"],
+            "response": ["NR", "NR", "R"],
+            "relapse": ["N", "N", "N"],
+            "mana_figure4_row_id": [1, 2, 3],
+            "mana_cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSCCCC"],
+            "mana_cell_count": [10, 4, 3],
+            "has_viral_comparator": [True, True, True],
+            "viral_figure4_row_id": [4, 4, 5],
+            "viral_cdr3_beta": ["CASSAAAT", "CASSAAAT", "CASSCCCA"],
+            "viral_specificity": ["Viral (Influenza)"] * 3,
+            "viral_cell_count": [5, 5, 8],
+            "cdr3b_edit_distance": [1, 4, 1],
+            "cdr3b_edit_similarity": [0.875, 0.5, 0.875],
+        }
+    )
+
+
+def _tcri_mana_viral_patient_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["MD043-003", "MD01-004"],
+            "response": ["R", "NR"],
+            "relapse": ["N", "N"],
+            "matched_mana_rows": [1, 2],
+            "matched_viral_rows": [1, 1],
+            "mana_rows_with_viral_comparator": [1, 2],
+            "exact_beta_matches": [0, 0],
+            "near_beta_matches": [1, 1],
+            "min_nearest_cdr3b_edit_distance": [1, 1],
+            "median_nearest_cdr3b_edit_distance": [1, 2.5],
+            "mean_nearest_cdr3b_edit_distance": [1, 2.5],
+            "fraction_mana_nearest_le2": [1, 0.5],
         }
     )
 

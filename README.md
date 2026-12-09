@@ -131,6 +131,7 @@ python scripts/fetch_tcri_zenodo_manifest.py
 python scripts/build_tcri_zenodo_archive_inventory.py
 python scripts/extract_tcri_figure4_clonotypes.py
 python scripts/build_tcri_nsclc_figure4_response_context.py
+python scripts/build_tcri_nsclc_mana_viral_distances.py
 python scripts/build_tcri_nsclc_antigen_state_context.py
 ```
 
@@ -143,7 +144,12 @@ embedded Figure 4 NSCLC MANA/ViraFEST clonotype table to
 `smith_chkpt.h5ad` from the Zenodo tarball, the response-context step joins
 those beta chains to filtered H5AD cells and writes
 `data/processed/tcri_nsclc_figure4_cell_context.tsv` plus
-`results/tables/tcri_nsclc_figure4_patient_summary.tsv`. The antigen-state
+`results/tables/tcri_nsclc_figure4_patient_summary.tsv`. The beta-distance
+step computes each matched MANA beta chain's nearest same-patient viral
+beta-chain distance and writes
+`results/tables/tcri_nsclc_mana_viral_distances.tsv`,
+`results/tables/tcri_nsclc_mana_viral_patient_summary.tsv`, and
+`results/figures/tcri_nsclc_mana_viral_distances.png`. The antigen-state
 step summarizes matched MANA versus viral cells by patient and response using
 clone-normalized cell-type fractions, then writes
 `results/tables/tcri_nsclc_antigen_cell_type_composition.tsv`,
