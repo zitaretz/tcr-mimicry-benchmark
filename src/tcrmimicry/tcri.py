@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from tcrmimicry.scoring import edit_distance, edit_similarity
+
 TCRI_ZENODO_RECORD_ID = "21723747"
 TCRI_ZENODO_DOI = "10.5281/zenodo.21723747"
 TCRI_ZENODO_RECORD_API = f"https://zenodo.org/api/records/{TCRI_ZENODO_RECORD_ID}"
@@ -89,6 +91,37 @@ TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS = (
     "matched_mana_cells",
     "matched_viral_cells",
     "matched_fraction",
+)
+
+TCRI_MANA_VIRAL_DISTANCE_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "mana_figure4_row_id",
+    "mana_cdr3_beta",
+    "mana_cell_count",
+    "has_viral_comparator",
+    "viral_figure4_row_id",
+    "viral_cdr3_beta",
+    "viral_specificity",
+    "viral_cell_count",
+    "cdr3b_edit_distance",
+    "cdr3b_edit_similarity",
+)
+
+TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "matched_mana_rows",
+    "matched_viral_rows",
+    "mana_rows_with_viral_comparator",
+    "exact_beta_matches",
+    "near_beta_matches",
+    "min_nearest_cdr3b_edit_distance",
+    "median_nearest_cdr3b_edit_distance",
+    "mean_nearest_cdr3b_edit_distance",
+    "fraction_mana_nearest_le2",
 )
 
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
@@ -352,6 +385,111 @@ def build_tcri_figure4_patient_summary(
     return pd.DataFrame(rows, columns=TCRI_FIGURE4_PATIENT_SUMMARY_COLUMNS)
 
 
+def build_tcri_mana_viral_distances(cell_context: pd.DataFrame) -> pd.DataFrame:
+    """Find each Figure 4 MANA beta chain's nearest same-patient viral beta chain."""
+    if cell_context.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_COLUMNS)
+
+    clones = _figure4_clones_from_cell_context(cell_context)
+    rows = []
+    for patient_id, patient_clones in clones.groupby("patient_id", sort=True):
+        mana = patient_clones.loc[
+            patient_clones["figure4_specificity_group"].eq("MANA")
+        ].copy()
+        viral = patient_clones.loc[
+            patient_clones["figure4_specificity_group"].eq("Viral")
+        ].copy()
+        for mana_row in mana.itertuples(index=False):
+            row = {
+                "patient_id": patient_id,
+                "response": mana_row.response,
+                "relapse": mana_row.relapse,
+                "mana_figure4_row_id": int(mana_row.figure4_row_id),
+                "mana_cdr3_beta": mana_row.cdr3_beta,
+                "mana_cell_count": int(mana_row.cell_count),
+                "has_viral_comparator": not viral.empty,
+                "viral_figure4_row_id": "",
+                "viral_cdr3_beta": "",
+                "viral_specificity": "",
+                "viral_cell_count": "",
+                "cdr3b_edit_distance": "",
+                "cdr3b_edit_similarity": "",
+            }
+            if not viral.empty:
+                best = _nearest_viral_beta(str(mana_row.cdr3_beta), viral)
+                row.update(best)
+            rows.append(row)
+
+    if not rows:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_COLUMNS)
+
+    return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_DISTANCE_COLUMNS).sort_values(
+        ["patient_id", "mana_figure4_row_id"],
+        ignore_index=True,
+    )
+
+
+def build_tcri_mana_viral_patient_summary(
+    patient_summary: pd.DataFrame,
+    distances: pd.DataFrame,
+    near_distance: int = 2,
+) -> pd.DataFrame:
+    """Summarize within-patient MANA-to-viral beta-chain distances."""
+    if patient_summary.empty:
+        return pd.DataFrame(columns=TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS)
+
+    if near_distance < 0:
+        raise ValueError("near_distance must be nonnegative.")
+
+    distance_values = distances.copy()
+    if not distance_values.empty:
+        distance_values["cdr3b_edit_distance"] = pd.to_numeric(
+            distance_values["cdr3b_edit_distance"],
+            errors="coerce",
+        )
+        distance_values = distance_values.dropna(subset=["cdr3b_edit_distance"])
+
+    rows = []
+    for patient in patient_summary.itertuples(index=False):
+        patient_distances = (
+            distance_values.loc[distance_values["patient_id"].eq(patient.patient_id)]
+            if not distance_values.empty
+            else pd.DataFrame(columns=TCRI_MANA_VIRAL_DISTANCE_COLUMNS)
+        )
+        row = {
+            "patient_id": patient.patient_id,
+            "response": patient.response,
+            "relapse": patient.relapse,
+            "matched_mana_rows": int(patient.matched_mana_rows),
+            "matched_viral_rows": int(patient.matched_viral_rows),
+            "mana_rows_with_viral_comparator": len(patient_distances),
+            "exact_beta_matches": _distance_count(patient_distances, 0),
+            "near_beta_matches": _near_distance_count(
+                patient_distances,
+                near_distance,
+            ),
+            "min_nearest_cdr3b_edit_distance": "",
+            "median_nearest_cdr3b_edit_distance": "",
+            "mean_nearest_cdr3b_edit_distance": "",
+            "fraction_mana_nearest_le2": 0.0,
+        }
+        if not patient_distances.empty:
+            nearest = patient_distances["cdr3b_edit_distance"].astype(float)
+            row.update(
+                {
+                    "min_nearest_cdr3b_edit_distance": int(nearest.min()),
+                    "median_nearest_cdr3b_edit_distance": float(nearest.median()),
+                    "mean_nearest_cdr3b_edit_distance": float(nearest.mean()),
+                    "fraction_mana_nearest_le2": float(
+                        nearest.le(near_distance).mean()
+                    ),
+                }
+            )
+        rows.append(row)
+
+    return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS)
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -434,6 +572,64 @@ def _count_group(data: pd.DataFrame, column: str, value: str) -> int:
     if column not in data:
         return 0
     return int(data[column].eq(value).sum())
+
+
+def _figure4_clones_from_cell_context(cell_context: pd.DataFrame) -> pd.DataFrame:
+    return (
+        cell_context.groupby(
+            [
+                "patient_id",
+                "response",
+                "relapse",
+                "figure4_row_id",
+                "cdr3_beta",
+                "figure4_specificity",
+                "figure4_specificity_group",
+            ],
+            sort=False,
+            as_index=False,
+        )
+        .agg(cell_count=("cell_id", "nunique"))
+        .sort_values(["patient_id", "figure4_row_id"])
+        .reset_index(drop=True)
+    )
+
+
+def _nearest_viral_beta(mana_cdr3_beta: str, viral: pd.DataFrame) -> dict[str, object]:
+    distances = viral.assign(
+        cdr3b_edit_distance=lambda df: [
+            edit_distance(mana_cdr3_beta, str(cdr3_beta))
+            for cdr3_beta in df["cdr3_beta"]
+        ],
+        cdr3b_edit_similarity=lambda df: [
+            edit_similarity(mana_cdr3_beta, str(cdr3_beta))
+            for cdr3_beta in df["cdr3_beta"]
+        ],
+    ).sort_values(
+        ["cdr3b_edit_distance", "cell_count", "figure4_row_id"],
+        ascending=[True, False, True],
+    )
+    nearest = distances.iloc[0]
+    return {
+        "viral_figure4_row_id": int(nearest["figure4_row_id"]),
+        "viral_cdr3_beta": str(nearest["cdr3_beta"]),
+        "viral_specificity": str(nearest["figure4_specificity"]),
+        "viral_cell_count": int(nearest["cell_count"]),
+        "cdr3b_edit_distance": int(nearest["cdr3b_edit_distance"]),
+        "cdr3b_edit_similarity": float(nearest["cdr3b_edit_similarity"]),
+    }
+
+
+def _distance_count(distances: pd.DataFrame, distance: int) -> int:
+    if distances.empty:
+        return 0
+    return int(pd.to_numeric(distances["cdr3b_edit_distance"]).eq(distance).sum())
+
+
+def _near_distance_count(distances: pd.DataFrame, near_distance: int) -> int:
+    if distances.empty:
+        return 0
+    return int(pd.to_numeric(distances["cdr3b_edit_distance"]).le(near_distance).sum())
 
 
 def _int(value: object) -> int:
