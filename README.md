@@ -430,13 +430,15 @@ match them to the recurrent LS viral-neighbour beta groups:
 python scripts/fetch_soton_vdjserver_tcrb.py
 python scripts/normalize_soton_vdjserver_tcrb.py
 python scripts/build_soton_dmmr_crc_recurrent_overlap.py
+python scripts/build_soton_dmmr_crc_overlap_figure.py
 ```
 
 These write `data/references/soton_dmmr_crc_samples.tsv`,
 `data/raw/vdjserver/soton_dmmr_crc/soton_trb_rearrangements.tsv.gz`,
 `data/processed/soton_dmmr_crc_tcr_beta.tsv`,
 `results/tables/soton_dmmr_crc_ls_viral_overlap.tsv`, and
-`results/tables/soton_dmmr_crc_ls_viral_overlap_summary.tsv`.
+`results/tables/soton_dmmr_crc_ls_viral_overlap_summary.tsv`. The final figure
+step renders `results/figures/soton_dmmr_crc_ls_viral_overlap.png`.
 
 ## CRC single-cell VDJ background
 
