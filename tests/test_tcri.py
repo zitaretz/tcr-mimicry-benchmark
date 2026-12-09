@@ -17,6 +17,7 @@ from tcrmimicry.tcri import (
     TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS,
     TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
+    TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_antigen_cell_type_composition,
     build_tcri_antigen_cell_type_response_summary,
@@ -28,6 +29,7 @@ from tcrmimicry.tcri import (
     build_tcri_mana_viral_distances,
     build_tcri_mana_viral_patient_summary,
     build_tcri_nsclc_candidate_files,
+    build_tcri_public_viral_overlay,
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
     extract_tcri_figure4_clonotypes_from_archive,
@@ -578,6 +580,49 @@ def test_build_tcri_mana_viral_distance_null_summary_compares_observed_to_null()
     assert mean["p_null_gte_observed"] == 1.0
 
 
+def test_build_tcri_public_viral_overlay_marks_exact_near_and_absent() -> None:
+    overlay = build_tcri_public_viral_overlay(
+        pd.DataFrame(
+            [
+                _tcri_context_row(1, "MD01-004", "R", "MANA", "CASSAAAA", "cell-1"),
+                _tcri_context_row(1, "MD01-004", "R", "MANA", "CASSAAAA", "cell-2"),
+                _tcri_context_row(
+                    2,
+                    "MD01-004",
+                    "R",
+                    "Viral",
+                    "CASSCCCC",
+                    "cell-3",
+                    specificity="Viral (CMV)",
+                ),
+            ]
+        ),
+        pd.DataFrame(
+            [
+                _viral_tcr("vdjdb:exact-low", "CASSAAAA", vdjdb_score=0),
+                _viral_tcr("vdjdb:exact-high", "CASSAAAA", vdjdb_score=3),
+                _viral_tcr("vdjdb:near", "CASSAAAT", antigen_species="EBV"),
+                _viral_tcr("vdjdb:far", "CASSGGGG"),
+            ]
+        ),
+        max_cdr3b_edit_distance=1,
+    )
+
+    assert list(overlay.columns) == list(TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+
+    mana = overlay.set_index("figure4_row_id").loc[1]
+    assert mana["public_viral_beta_neighbor_count"] == 2
+    assert mana["nearest_cdr3b_edit_distance"] == 0
+    assert mana["best_cdr3b_edit_similarity"] == 1.0
+    assert mana["viral_neighbor_status"] == "exact"
+    assert mana["best_viral_source_record"] == "vdjdb:exact-high"
+
+    viral = overlay.set_index("figure4_row_id").loc[2]
+    assert viral["public_viral_beta_neighbor_count"] == 0
+    assert viral["viral_neighbor_status"] == "none"
+    assert viral["nearest_cdr3b_edit_distance"] == ""
+
+
 def _tcri_cell_context_for_distances() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -651,6 +696,24 @@ def _tcri_context_row(
         "figure4_specificity": specificity,
         "figure4_specificity_group": specificity_group,
         "cell_id": cell_id,
+    }
+
+
+def _viral_tcr(
+    source_record: str,
+    cdr3b: str,
+    antigen_species: str = "CMV",
+    epitope: str = "NLVPMVATV",
+    hla: str = "HLA-A*02:01",
+    vdjdb_score: int = 2,
+) -> dict[str, object]:
+    return {
+        "source_record": source_record,
+        "cdr3b": cdr3b,
+        "epitope": epitope,
+        "antigen_species": antigen_species,
+        "hla": hla,
+        "vdjdb_score": vdjdb_score,
     }
 
 

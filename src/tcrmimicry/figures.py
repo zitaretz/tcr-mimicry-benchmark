@@ -104,6 +104,7 @@ TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT = "tcri_nsclc_mana_viral_distances.
 TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT = (
     "tcri_nsclc_mana_viral_distance_null.png"
 )
+TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT = "tcri_nsclc_public_viral_overlay.png"
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2548,6 +2549,72 @@ def plot_tcri_nsclc_mana_viral_distance_null(
     axis.set_axisbelow(True)
     axis.legend(frameon=False, fontsize=8)
 
+    for spine in ("top", "right"):
+        axis.spines[spine].set_visible(False)
+
+    return figure
+
+
+def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
+    """Plot public viral beta-chain neighbors among TCRi Figure 4 rows."""
+    if overlay.empty:
+        raise ValueError("Cannot plot an empty TCRi public viral overlay.")
+
+    plot_df = overlay.copy()
+    for column in ("response", "figure4_specificity_group", "viral_neighbor_status"):
+        plot_df[column] = plot_df[column].fillna("").astype(str)
+    plot_df["group"] = (
+        plot_df["response"].replace("", "NA")
+        + "/"
+        + plot_df["figure4_specificity_group"].replace("", "NA")
+    )
+
+    status_order = ["exact", "near", "none"]
+    group_order = [
+        group
+        for group in ("R/MANA", "R/Viral", "NR/MANA", "NR/Viral")
+        if group in set(plot_df["group"])
+    ]
+    group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
+    counts = (
+        plot_df.groupby(["group", "viral_neighbor_status"])
+        .size()
+        .unstack(fill_value=0)
+        .reindex(index=group_order, columns=status_order, fill_value=0)
+    )
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(7.0, 4.3), layout="constrained")
+    colors = {"exact": "#238b45", "near": "#2c7fb8", "none": "#d9d9d9"}
+    labels = {"exact": "exact public viral beta", "near": "1-3 edits", "none": ">3 edits"}
+    bottom = [0] * len(counts)
+    positions = list(range(len(counts)))
+    for status in status_order:
+        values = counts[status].astype(int).tolist()
+        axis.bar(
+            positions,
+            values,
+            bottom=bottom,
+            color=colors[status],
+            edgecolor="white",
+            linewidth=0.8,
+            label=labels[status],
+        )
+        bottom = [left + right for left, right in zip(bottom, values)]
+
+    axis.set_xticks(positions, labels=counts.index.tolist(), rotation=30, ha="right")
+    axis.set_ylabel("Figure 4 beta chains")
+    axis.set_title(
+        "TCRi NSCLC MANA/Viral chains near public viral TCRs",
+        weight="bold",
+        pad=12,
+    )
+    axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+    axis.set_axisbelow(True)
+    axis.legend(frameon=False, fontsize=8)
     for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
 
@@ -5029,6 +5096,17 @@ def save_tcri_nsclc_mana_viral_distance_null_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the TCRi NSCLC MANA-to-viral distance-null figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_nsclc_public_viral_overlay_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the TCRi NSCLC public viral overlay figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

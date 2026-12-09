@@ -34,6 +34,7 @@ from tcrmimicry.figures import (
     TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT,
+    TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT,
     build_candidate_figures,
     build_clinical_figures,
     build_literature_case_figures,
@@ -79,6 +80,7 @@ from tcrmimicry.figures import (
     plot_tcri_nsclc_antigen_cell_type_context,
     plot_tcri_nsclc_mana_viral_distance_null,
     plot_tcri_nsclc_mana_viral_distances,
+    plot_tcri_nsclc_public_viral_overlay,
     save_candidate_figures,
     save_clinical_figures,
     save_clinical_signal_dashboard_figure,
@@ -124,6 +126,7 @@ from tcrmimicry.figures import (
     save_tcri_nsclc_antigen_cell_type_context_figure,
     save_tcri_nsclc_mana_viral_distance_figure,
     save_tcri_nsclc_mana_viral_distance_null_figure,
+    save_tcri_nsclc_public_viral_overlay_figure,
 )
 
 
@@ -546,6 +549,19 @@ def test_plot_tcri_nsclc_mana_viral_distance_null_writes_png(
     out = save_tcri_nsclc_mana_viral_distance_null_figure(
         figure,
         tmp_path / TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_tcri_nsclc_public_viral_overlay_writes_png(tmp_path: Path) -> None:
+    figure = plot_tcri_nsclc_public_viral_overlay(_tcri_public_viral_overlay())
+
+    out = save_tcri_nsclc_public_viral_overlay_figure(
+        figure,
+        tmp_path / TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1504,6 +1520,31 @@ def _tcri_mana_viral_distance_null_summary() -> pd.DataFrame:
             "null_p95": [4.16],
             "p_null_lte_observed": [0.0],
             "p_null_gte_observed": [1.0],
+        }
+    )
+
+
+def _tcri_public_viral_overlay() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "patient_id": ["MD01-004", "MD01-005", "MD043-003", "MD01-004"],
+            "response": ["R", "R", "NR", "NR"],
+            "relapse": ["N", "N", "N", "N"],
+            "figure4_row_id": [1, 2, 3, 4],
+            "cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSCCCC", "CASSDDDD"],
+            "figure4_specificity": ["MANA", "Viral (CMV)", "MANA", "Viral (EBV)"],
+            "figure4_specificity_group": ["MANA", "Viral", "MANA", "Viral"],
+            "cell_count": [4, 3, 2, 1],
+            "public_viral_beta_neighbor_count": [1, 1, 1, 0],
+            "nearest_cdr3b_edit_distance": [0, 2, 3, ""],
+            "best_cdr3b_edit_similarity": [1.0, 0.75, 0.625, ""],
+            "viral_neighbor_status": ["exact", "near", "near", "none"],
+            "best_viral_cdr3b": ["CASSAAAA", "CASSBBAA", "CASSCCCA", ""],
+            "best_viral_source_record": ["vdjdb:1", "vdjdb:2", "vdjdb:3", ""],
+            "best_viral_antigen_species": ["CMV", "YFV", "EBV", ""],
+            "best_viral_epitope": ["NLVPMVATV", "LLWNGPMAV", "GLCTLVAML", ""],
+            "best_viral_hla": ["HLA-A*02:01"] * 3 + [""],
+            "best_viral_vdjdb_score": [3, 2, 1, ""],
         }
     )
 

@@ -169,6 +169,27 @@ TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS = (
     "p_null_gte_observed",
 )
 
+TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "figure4_row_id",
+    "cdr3_beta",
+    "figure4_specificity",
+    "figure4_specificity_group",
+    "cell_count",
+    "public_viral_beta_neighbor_count",
+    "nearest_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "viral_neighbor_status",
+    "best_viral_cdr3b",
+    "best_viral_source_record",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+    "best_viral_hla",
+    "best_viral_vdjdb_score",
+)
+
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
     column
     for column in TCRI_FIGURE4_CELL_CONTEXT_COLUMNS
@@ -801,6 +822,77 @@ def build_tcri_mana_viral_distance_null_summary(
     return pd.DataFrame(rows, columns=TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS)
 
 
+def build_tcri_public_viral_overlay(
+    cell_context: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 3,
+) -> pd.DataFrame:
+    """Annotate TCRi MANA/Viral beta chains with nearby public viral references."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if cell_context.empty or viral_tcrs.empty:
+        return pd.DataFrame(columns=TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+
+    clones = _figure4_clones_from_cell_context(cell_context)
+    viral = _prepare_tcri_public_viral_tcrs(viral_tcrs)
+    if clones.empty or viral.empty:
+        return pd.DataFrame(columns=TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+
+    viral_hits = _public_viral_hits_by_cdr3(
+        clones["cdr3_beta"].unique(),
+        viral,
+        max_cdr3b_edit_distance,
+    )
+
+    rows = []
+    for clone in clones.itertuples(index=False):
+        hits = viral_hits.get(str(clone.cdr3_beta), [])
+        row = {
+            "patient_id": clone.patient_id,
+            "response": clone.response,
+            "relapse": clone.relapse,
+            "figure4_row_id": int(clone.figure4_row_id),
+            "cdr3_beta": clone.cdr3_beta,
+            "figure4_specificity": clone.figure4_specificity,
+            "figure4_specificity_group": clone.figure4_specificity_group,
+            "cell_count": int(clone.cell_count),
+            "public_viral_beta_neighbor_count": len(hits),
+            "nearest_cdr3b_edit_distance": "",
+            "best_cdr3b_edit_similarity": "",
+            "viral_neighbor_status": "none",
+            "best_viral_cdr3b": "",
+            "best_viral_source_record": "",
+            "best_viral_antigen_species": "",
+            "best_viral_epitope": "",
+            "best_viral_hla": "",
+            "best_viral_vdjdb_score": "",
+        }
+        if hits:
+            best = hits[0]
+            distance = int(best["nearest_cdr3b_edit_distance"])
+            row.update(
+                {
+                    "nearest_cdr3b_edit_distance": distance,
+                    "best_cdr3b_edit_similarity": float(
+                        best["best_cdr3b_edit_similarity"]
+                    ),
+                    "viral_neighbor_status": "exact" if distance == 0 else "near",
+                    "best_viral_cdr3b": best["viral_cdr3b"],
+                    "best_viral_source_record": best["viral_source_record"],
+                    "best_viral_antigen_species": best["viral_antigen_species"],
+                    "best_viral_epitope": best["viral_epitope"],
+                    "best_viral_hla": best["viral_hla"],
+                    "best_viral_vdjdb_score": int(best["viral_vdjdb_score"]),
+                }
+            )
+        rows.append(row)
+
+    return pd.DataFrame(rows, columns=TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS).sort_values(
+        ["patient_id", "figure4_row_id"],
+        ignore_index=True,
+    )
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -929,6 +1021,151 @@ def _nearest_viral_beta(mana_cdr3_beta: str, viral: pd.DataFrame) -> dict[str, o
         "cdr3b_edit_distance": int(nearest["cdr3b_edit_distance"]),
         "cdr3b_edit_similarity": float(nearest["cdr3b_edit_similarity"]),
     }
+
+
+def _prepare_tcri_public_viral_tcrs(viral_tcrs: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "source_record",
+        "cdr3b",
+        "epitope",
+        "antigen_species",
+        "hla",
+        "vdjdb_score",
+    )
+    viral = viral_tcrs.copy()
+    for column in columns:
+        if column not in viral:
+            viral[column] = ""
+
+    viral = viral.rename(columns={column: f"viral_{column}" for column in columns})
+    viral["viral_cdr3b"] = viral["viral_cdr3b"].map(_text)
+    viral = viral.loc[viral["viral_cdr3b"].ne("")].copy()
+    for column in (
+        "viral_source_record",
+        "viral_epitope",
+        "viral_antigen_species",
+        "viral_hla",
+    ):
+        viral[column] = viral[column].map(_text)
+    viral["viral_vdjdb_score"] = (
+        pd.to_numeric(viral["viral_vdjdb_score"], errors="coerce").fillna(0).astype(int)
+    )
+    return (
+        viral.loc[
+            :,
+            [
+                "viral_cdr3b",
+                "viral_source_record",
+                "viral_antigen_species",
+                "viral_epitope",
+                "viral_hla",
+                "viral_vdjdb_score",
+            ],
+        ]
+        .sort_values(
+            ["viral_cdr3b", "viral_vdjdb_score", "viral_source_record"],
+            ascending=[True, False, True],
+            kind="stable",
+        )
+        .drop_duplicates("viral_cdr3b")
+        .reset_index(drop=True)
+    )
+
+
+def _public_viral_hits_by_cdr3(
+    cdr3_betas: pd.Series,
+    viral: pd.DataFrame,
+    max_cdr3b_edit_distance: int,
+) -> dict[str, list[dict[str, object]]]:
+    cdr3s = {_text(cdr3_beta) for cdr3_beta in cdr3_betas if _text(cdr3_beta)}
+    cdr3s_by_deletion: dict[str, set[str]] = {}
+    for cdr3_beta in cdr3s:
+        for deleted in _deletion_variants(cdr3_beta, max_cdr3b_edit_distance):
+            cdr3s_by_deletion.setdefault(deleted, set()).add(cdr3_beta)
+
+    rows_by_cdr3: dict[str, list[dict[str, object]]] = {
+        cdr3_beta: [] for cdr3_beta in cdr3s
+    }
+    for viral_row in viral.to_dict("records"):
+        viral_cdr3b = str(viral_row["viral_cdr3b"])
+        candidates = set()
+        for deleted in _deletion_variants(viral_cdr3b, max_cdr3b_edit_distance):
+            candidates.update(cdr3s_by_deletion.get(deleted, set()))
+
+        for cdr3_beta in candidates:
+            if abs(len(cdr3_beta) - len(viral_cdr3b)) > max_cdr3b_edit_distance:
+                continue
+
+            distance = _bounded_edit_distance(
+                cdr3_beta,
+                viral_cdr3b,
+                max_cdr3b_edit_distance,
+            )
+            if distance > max_cdr3b_edit_distance:
+                continue
+
+            rows_by_cdr3[cdr3_beta].append(
+                {
+                    **viral_row,
+                    "nearest_cdr3b_edit_distance": distance,
+                    "best_cdr3b_edit_similarity": 1
+                    - distance / max(len(cdr3_beta), len(viral_cdr3b)),
+                }
+            )
+
+    return {
+        cdr3_beta: sorted(
+            rows,
+            key=lambda row: (
+                int(row["nearest_cdr3b_edit_distance"]),
+                -int(row["viral_vdjdb_score"]),
+                row["viral_antigen_species"],
+                row["viral_epitope"],
+                row["viral_source_record"],
+            ),
+        )
+        for cdr3_beta, rows in rows_by_cdr3.items()
+    }
+
+
+def _deletion_variants(sequence: str, max_deletions: int) -> set[str]:
+    variants = {sequence}
+    frontier = {sequence}
+
+    for _ in range(max_deletions):
+        frontier = {
+            candidate[:index] + candidate[index + 1 :]
+            for candidate in frontier
+            for index in range(len(candidate))
+        }
+        variants.update(frontier)
+
+    return variants
+
+
+def _bounded_edit_distance(left: str, right: str, maximum: int) -> int:
+    if abs(len(left) - len(right)) > maximum:
+        return maximum + 1
+    if len(left) < len(right):
+        left, right = right, left
+
+    previous = list(range(len(right) + 1))
+    for left_index, left_value in enumerate(left, start=1):
+        current = [left_index]
+        row_min = left_index
+        for right_index, right_value in enumerate(right, start=1):
+            value = min(
+                previous[right_index] + 1,
+                current[right_index - 1] + 1,
+                previous[right_index - 1] + int(left_value != right_value),
+            )
+            current.append(value)
+            row_min = min(row_min, value)
+        if row_min > maximum:
+            return maximum + 1
+        previous = current
+
+    return previous[-1]
 
 
 def _distance_count(distances: pd.DataFrame, distance: int) -> int:
