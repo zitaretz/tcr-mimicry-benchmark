@@ -486,6 +486,10 @@ def render_deng_boltz_cross_dock_markdown(decision: pd.DataFrame) -> str:
             "- The CMV C2 RNF43-3 pair is the strongest structural footprint match, but it is a public CMV case.",
             "- The SARS-CoV-2 RNF43-3 pair is the clean non-CMV case and remains partial: both cross-docks complete, but CDR3-beta only preserves a central peptide-position footprint.",
             "- Exact CDR3-beta-residue by peptide-position Jaccards are low across all candidates, so these Boltz models support a shifted central-footprint mimicry hypothesis rather than identical TCR geometry.",
+            "",
+            "![Deng native and cross-docked structural overlays](../figures/deng_boltz_cross_dock_structural_overlay.png)",
+            "",
+            "![Deng native and cross-docked CDR3 contacts](../figures/deng_boltz_cross_dock_cdr3b_footprint.png)",
         ]
     )
     return "\n".join(lines) + "\n"

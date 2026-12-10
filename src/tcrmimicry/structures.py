@@ -920,6 +920,62 @@ def plot_native_cross_dock_contact_grid(
     return figure
 
 
+def plot_native_cross_dock_structural_overlays(
+    geometry: pd.DataFrame,
+    cross_dock_summary: pd.DataFrame,
+    model_inputs: pd.DataFrame,
+    max_candidates: int = 3,
+) -> Figure:
+    """Plot pMHC-aligned peptide and CDR3-beta traces for cross-dock cases."""
+    _use_matplotlib_agg()
+
+    if geometry.empty:
+        raise ValueError("Cannot plot an empty native/cross-dock geometry table")
+    if max_candidates <= 0:
+        raise ValueError("max_candidates must be positive")
+
+    plot_candidates = (
+        geometry.sort_values(["selection_rank", "candidate_id"])
+        .drop_duplicates("candidate_id")
+        .head(max_candidates)
+    )
+    model_inputs_by_id = {
+        str(row["model_input_id"]): row
+        for row in model_inputs.to_dict("records")
+    }
+    summary_by_key = {
+        (str(row["candidate_id"]), str(row["structure_context"])): row
+        for row in cross_dock_summary.to_dict("records")
+    }
+
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(
+        1,
+        len(plot_candidates),
+        figsize=(4.3 * len(plot_candidates), 3.7),
+        layout="constrained",
+        squeeze=False,
+    )
+    for axis, candidate in zip(axes.ravel(), plot_candidates.to_dict("records")):
+        candidate_geometry = geometry.loc[
+            geometry["candidate_id"].eq(candidate["candidate_id"])
+        ]
+        _plot_native_cross_dock_structural_overlay(
+            axis,
+            candidate_geometry,
+            model_inputs_by_id,
+            summary_by_key,
+        )
+
+    figure.suptitle(
+        "Deng RNF43 Boltz native and cross-dock structural overlays",
+        fontsize=13,
+        fontweight="bold",
+    )
+    return figure
+
+
 def save_native_cross_dock_contact_grid(
     figure: Figure,
     out: Path,
@@ -937,6 +993,17 @@ def save_boltz_decoy_null_figure(
     dpi: int = 180,
 ) -> Path:
     """Save a Boltz decoy-null score figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight")
+    return out
+
+
+def save_native_cross_dock_structural_overlays(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save a native/cross-dock structural-overlay figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight")
     return out
@@ -2043,3 +2110,141 @@ def _scatter_position_pairs(
         label=label,
         alpha=0.95,
     )
+
+
+def _plot_native_cross_dock_structural_overlay(
+    axis,
+    geometry: pd.DataFrame,
+    model_inputs_by_id: dict[str, dict[str, object]],
+    summary_by_key: dict[tuple[str, str], dict[str, object]],
+) -> None:
+    plot_geometry = (
+        geometry.assign(
+            _context_order=lambda df: df["structure_context"].map(
+                NATIVE_CROSS_DOCK_CONTEXT_ORDER
+            )
+        )
+        .sort_values("_context_order")
+        .drop(columns="_context_order")
+    )
+    native = plot_geometry.loc[plot_geometry["structure_context"].eq("ls")].iloc[0]
+    native_atoms = read_cif_atoms(Path(str(native["predicted_cif"])))
+    traces = [
+        _structural_overlay_trace(row, native_atoms, model_inputs_by_id)
+        for row in plot_geometry.to_dict("records")
+    ]
+    points = np.vstack(
+        [trace["peptide"] for trace in traces if len(trace["peptide"])]
+        + [trace["cdr3b"] for trace in traces if len(trace["cdr3b"])]
+    )
+    _, _, components = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)
+    origin = points.mean(axis=0)
+
+    for trace in traces:
+        context = str(trace["row"]["structure_context"])
+        color = _structural_overlay_color(context)
+        peptide_xy = _project_trace(trace["peptide"], origin, components)
+        cdr3b_xy = _project_trace(trace["cdr3b"], origin, components)
+
+        axis.plot(
+            peptide_xy[:, 0],
+            peptide_xy[:, 1],
+            color=color,
+            linewidth=2.3,
+            alpha=0.95,
+        )
+        axis.plot(
+            cdr3b_xy[:, 0],
+            cdr3b_xy[:, 1],
+            color=color,
+            marker="o",
+            markersize=3,
+            linewidth=1.5,
+            alpha=0.78,
+            label=_structural_overlay_label(
+                trace["row"],
+                summary_by_key.get((str(trace["row"]["candidate_id"]), context)),
+            ),
+        )
+
+    first = plot_geometry.iloc[0]
+    axis.set_title(
+        f"{int(first['selection_rank'])}. "
+        f"{first['ls_epitope']} vs {first['viral_antigen_species']}",
+        fontsize=10,
+        fontweight="bold",
+        loc="left",
+    )
+    axis.set_aspect("equal", adjustable="datalim")
+    axis.axis("off")
+    axis.legend(loc="lower left", frameon=False, fontsize=7)
+
+
+def _structural_overlay_trace(
+    row: dict[str, object],
+    native_atoms: pd.DataFrame,
+    model_inputs_by_id: dict[str, dict[str, object]],
+) -> dict[str, object]:
+    atoms = read_cif_atoms(Path(str(row["predicted_cif"])))
+    if row["structure_context"] != "ls":
+        atoms = _align_atoms_to_fixed(fixed=native_atoms, mobile=atoms)[0]
+
+    model = model_inputs_by_id[str(row["model_input_id"])]
+    cdr3b_range = _cdr3_range(
+        model["tcr_beta_variable_sequence"],
+        model["cdr3b"],
+    )
+    return {
+        "row": row,
+        "peptide": _range_ca(atoms, "C", None),
+        "cdr3b": _range_ca(atoms, "E", cdr3b_range),
+    }
+
+
+def _project_trace(
+    coords: np.ndarray,
+    origin: np.ndarray,
+    components: np.ndarray,
+) -> np.ndarray:
+    return (coords - origin) @ components[:2].T
+
+
+def _structural_overlay_label(
+    row: dict[str, object],
+    cross_dock: dict[str, object] | None,
+) -> str:
+    context = str(row["structure_context"])
+    if context == "ls":
+        return f"native {row['ls_epitope']}"
+    if context == "viral":
+        return "native viral"
+    if cross_dock is None:
+        return str(row["structure_label"])
+
+    return (
+        f"{_cross_dock_short_label(context, row)} "
+        f"ipTM {float(cross_dock['iptm']):.3f}, "
+        "J "
+        f"{float(cross_dock['cdr3b_peptide_position_jaccard_to_native_source']):.3f}"
+    )
+
+
+def _cross_dock_short_label(
+    context: str,
+    row: dict[str, object],
+) -> str:
+    if context == "ls_tcr_on_viral_pmhc":
+        return f"{row['ls_epitope']} TCR on viral"
+    if context == "viral_tcr_on_ls_pmhc":
+        return f"viral TCR on {row['ls_epitope']}"
+
+    return str(row["structure_label"])
+
+
+def _structural_overlay_color(context: str) -> str:
+    return {
+        "ls": "#1f2937",
+        "ls_tcr_on_viral_pmhc": "#dc2626",
+        "viral_tcr_on_ls_pmhc": "#8b5cf6",
+        "viral": "#2563eb",
+    }.get(context, "#525252")

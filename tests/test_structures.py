@@ -20,11 +20,13 @@ from tcrmimicry.structures import (
     build_structure_pair_geometry,
     plot_boltz_decoy_null,
     plot_native_cross_dock_contact_grid,
+    plot_native_cross_dock_structural_overlays,
     plot_structure_contact_footprint,
     plot_structure_pair_overlay,
     read_cif_atoms,
     save_boltz_decoy_null_figure,
     save_native_cross_dock_contact_grid,
+    save_native_cross_dock_structural_overlays,
     save_structure_contact_footprint,
     save_structure_pair_overlay,
 )
@@ -397,6 +399,49 @@ def test_plot_native_cross_dock_contact_grid_writes_png(tmp_path: Path) -> None:
     out = save_native_cross_dock_contact_grid(
         figure,
         tmp_path / "native_cross_dock_contacts.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_native_cross_dock_structural_overlays_writes_png(
+    tmp_path: Path,
+) -> None:
+    native_ls = tmp_path / "native_ls.cif"
+    native_viral = tmp_path / "native_viral.cif"
+    ls_on_viral = tmp_path / "ls_on_viral.cif"
+    viral_on_ls = tmp_path / "viral_on_ls.cif"
+    _write_cif(native_ls)
+    _write_cif(native_viral, shift=10)
+    _write_cif(ls_on_viral, shift=20)
+    _write_cif(viral_on_ls, shift=30)
+    native_runs = _boltz_run_summary(native_ls, native_viral)
+    cross_runs = _cross_dock_run_summary(ls_on_viral, viral_on_ls)
+    contacts = pd.concat(
+        [
+            build_structure_contacts(native_runs, _model_inputs()),
+            build_structure_contacts(cross_runs, _cross_dock_model_inputs()),
+        ],
+        ignore_index=True,
+    )
+    geometry = build_native_cross_dock_geometry(
+        native_runs,
+        cross_runs,
+        _model_inputs(),
+        _cross_dock_model_inputs(),
+        contacts,
+    )
+
+    figure = plot_native_cross_dock_structural_overlays(
+        geometry,
+        build_native_cross_dock_contact_summary(geometry),
+        pd.concat([_model_inputs(), _cross_dock_model_inputs()], ignore_index=True),
+    )
+    out = save_native_cross_dock_structural_overlays(
+        figure,
+        tmp_path / "native_cross_dock_structural_overlays.png",
         dpi=72,
     )
 
