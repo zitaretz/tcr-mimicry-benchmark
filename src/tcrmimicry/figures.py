@@ -2749,6 +2749,106 @@ def plot_tcri_all_cell_public_viral_prepost(summary: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_tcri_all_cell_public_viral_rarefaction(rarefaction: pd.DataFrame) -> Figure:
+    """Plot depth-normalized public viral beta burden and diversity."""
+    if rarefaction.empty:
+        raise ValueError("Cannot plot an empty TCRi all-cell rarefaction.")
+
+    plot_df = rarefaction.loc[rarefaction["treatment"].isin(["pre", "post"])].copy()
+    if plot_df.empty:
+        raise ValueError("TCRi all-cell rarefaction has no pre/post rows to plot.")
+
+    plot_df["response"] = plot_df["response"].fillna("").astype(str)
+    plot_df["treatment"] = plot_df["treatment"].fillna("").astype(str)
+    plot_df["dataset_id"] = plot_df["dataset_id"].fillna("").astype(str)
+    plot_df["group"] = plot_df["response"] + " " + plot_df["treatment"]
+    group_order = [
+        group
+        for group in ("R pre", "R post", "NR pre", "NR post")
+        if group in set(plot_df["group"])
+    ]
+    group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
+    dataset_order = sorted(plot_df["dataset_id"].unique())
+    offsets = {
+        dataset_id: (index - (len(dataset_order) - 1) / 2) * 0.12
+        for index, dataset_id in enumerate(dataset_order)
+    }
+    colors = {"R": "#238b45", "NR": "#e6550d"}
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    figure, axes = plt.subplots(1, 2, figsize=(8.4, 4.2), layout="constrained")
+    panels = [
+        (
+            "public_viral_exact_cell_fraction",
+            "Exact public viral beta cells",
+            "Fraction of 100 sampled T cells",
+            True,
+        ),
+        (
+            "overall_effective_beta_chains",
+            "Rarefied repertoire diversity",
+            "Effective beta chains / 100 cells",
+            False,
+        ),
+    ]
+
+    for axis, (metric, title, ylabel, as_percent) in zip(axes, panels):
+        mean_column = f"{metric}_mean"
+        p05_column = f"{metric}_p05"
+        p95_column = f"{metric}_p95"
+        for position, group in enumerate(group_order):
+            group_rows = plot_df.loc[plot_df["group"].eq(group)]
+            values = pd.to_numeric(group_rows[mean_column], errors="coerce").dropna()
+            if not values.empty:
+                axis.hlines(
+                    float(values.mean()),
+                    position - 0.26,
+                    position + 0.26,
+                    color="#252525",
+                    linewidth=2.0,
+                    zorder=1,
+                )
+            for row in group_rows.itertuples(index=False):
+                value = float(getattr(row, mean_column))
+                p05 = float(getattr(row, p05_column))
+                p95 = float(getattr(row, p95_column))
+                axis.errorbar(
+                    position + offsets[str(row.dataset_id)],
+                    value,
+                    yerr=[[max(value - p05, 0.0)], [max(p95 - value, 0.0)]],
+                    fmt="o",
+                    markersize=6.5,
+                    color=colors.get(str(row.response), "#756bb1"),
+                    markeredgecolor="white",
+                    markeredgewidth=0.7,
+                    elinewidth=1.1,
+                    capsize=0,
+                    alpha=0.92,
+                    zorder=3,
+                )
+        axis.set_title(title, weight="bold", fontsize=10)
+        axis.set_xticks(range(len(group_order)))
+        axis.set_xticklabels(group_order, rotation=30, ha="right")
+        axis.set_ylabel(ylabel)
+        axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        if as_percent:
+            axis.yaxis.set_major_formatter(PercentFormatter(1.0))
+        for spine in ("top", "right"):
+            axis.spines[spine].set_visible(False)
+
+    figure.suptitle(
+        "Depth-normalized pre/post ICB TCRs vs public viral beta chains",
+        fontsize=12,
+        weight="bold",
+    )
+    return figure
+
+
 def plot_clinical_signal_dashboard(
     row_null: pd.DataFrame,
     beta_group_null: pd.DataFrame,

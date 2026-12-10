@@ -9,6 +9,7 @@ import tarfile
 from collections.abc import Mapping
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from tcrmimicry.scoring import edit_distance, edit_similarity
@@ -257,6 +258,35 @@ TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS = (
     "public_viral_exact_shannon_entropy",
     "public_viral_exact_effective_beta_chains",
     "public_viral_exact_top_cell_fraction",
+)
+
+TCRI_ALL_CELL_PUBLIC_VIRAL_RAREFACTION_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "treatment",
+    "rarefaction_depth",
+    "iterations",
+    "total_beta_chains",
+    "total_cells",
+    "public_viral_exact_cell_fraction_mean",
+    "public_viral_exact_cell_fraction_p05",
+    "public_viral_exact_cell_fraction_p95",
+    "public_viral_exact_beta_chain_fraction_mean",
+    "public_viral_exact_beta_chain_fraction_p05",
+    "public_viral_exact_beta_chain_fraction_p95",
+    "overall_effective_beta_chains_mean",
+    "overall_effective_beta_chains_p05",
+    "overall_effective_beta_chains_p95",
+    "overall_top_cell_fraction_mean",
+    "overall_top_cell_fraction_p05",
+    "overall_top_cell_fraction_p95",
+    "public_viral_exact_effective_beta_chains_mean",
+    "public_viral_exact_effective_beta_chains_p05",
+    "public_viral_exact_effective_beta_chains_p95",
+    "public_viral_exact_top_cell_fraction_mean",
+    "public_viral_exact_top_cell_fraction_p05",
+    "public_viral_exact_top_cell_fraction_p95",
 )
 
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
@@ -1195,6 +1225,121 @@ def build_tcri_all_cell_public_viral_summary(
     return pd.DataFrame(rows, columns=TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
 
 
+def build_tcri_all_cell_public_viral_rarefaction(
+    overlay: pd.DataFrame,
+    rarefaction_depth: int = 100,
+    iterations: int = 200,
+    random_seed: int = 1,
+) -> pd.DataFrame:
+    """Resample each patient/timepoint to equal depth before summarizing."""
+    if rarefaction_depth <= 0:
+        raise ValueError("rarefaction_depth must be positive.")
+    if iterations <= 0:
+        raise ValueError("iterations must be positive.")
+    if overlay.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PUBLIC_VIRAL_RAREFACTION_COLUMNS)
+
+    data = overlay.copy()
+    data["cell_count"] = pd.to_numeric(data["cell_count"], errors="coerce").fillna(0)
+    rng = np.random.default_rng(random_seed)
+
+    rows = []
+    key_columns = ["dataset_id", "patient_id", "response", "treatment"]
+    for key, group in data.groupby(key_columns, sort=True, observed=True):
+        group = group.loc[group["cell_count"].gt(0)].copy()
+        counts = group["cell_count"].astype(int).to_numpy()
+        total_cells = int(counts.sum())
+        if total_cells < rarefaction_depth:
+            continue
+
+        cdr3_betas = group["cdr3_beta"].astype(str).to_numpy()
+        exact = group["viral_neighbor_status"].eq("exact").to_numpy()
+        clone_indices = np.repeat(np.arange(len(group)), counts)
+        samples = []
+        for _ in range(iterations):
+            sampled_indices = rng.choice(
+                clone_indices,
+                size=rarefaction_depth,
+                replace=False,
+            )
+            sample_counts = (
+                pd.Series(cdr3_betas[sampled_indices])
+                .value_counts(sort=False)
+                .astype(float)
+            )
+            exact_sampled = exact[sampled_indices]
+            exact_indices = sampled_indices[exact_sampled]
+            exact_counts = (
+                pd.Series(cdr3_betas[exact_indices])
+                .value_counts(sort=False)
+                .astype(float)
+            )
+            samples.append(
+                {
+                    "public_viral_exact_cell_fraction": float(
+                        exact_sampled.sum() / rarefaction_depth
+                    ),
+                    "public_viral_exact_beta_chain_fraction": float(
+                        len(np.unique(exact_indices))
+                        / len(np.unique(sampled_indices))
+                    ),
+                    "overall_effective_beta_chains": math.exp(
+                        _shannon_entropy(sample_counts.tolist())
+                    ),
+                    "overall_top_cell_fraction": float(
+                        sample_counts.max() / rarefaction_depth
+                    ),
+                    "public_viral_exact_effective_beta_chains": math.exp(
+                        _shannon_entropy(exact_counts.tolist())
+                    )
+                    if not exact_counts.empty
+                    else 0.0,
+                    "public_viral_exact_top_cell_fraction": float(
+                        exact_counts.max() / exact_counts.sum()
+                    )
+                    if not exact_counts.empty
+                    else 0.0,
+                }
+            )
+
+        sampled = pd.DataFrame(samples)
+        rows.append(
+            {
+                **dict(zip(key_columns, key)),
+                "rarefaction_depth": rarefaction_depth,
+                "iterations": iterations,
+                "total_beta_chains": int(group.shape[0]),
+                "total_cells": total_cells,
+                **_rarefaction_metric_summary(
+                    sampled,
+                    "public_viral_exact_cell_fraction",
+                ),
+                **_rarefaction_metric_summary(
+                    sampled,
+                    "public_viral_exact_beta_chain_fraction",
+                ),
+                **_rarefaction_metric_summary(
+                    sampled,
+                    "overall_effective_beta_chains",
+                ),
+                **_rarefaction_metric_summary(sampled, "overall_top_cell_fraction"),
+                **_rarefaction_metric_summary(
+                    sampled,
+                    "public_viral_exact_effective_beta_chains",
+                ),
+                **_rarefaction_metric_summary(
+                    sampled,
+                    "public_viral_exact_top_cell_fraction",
+                ),
+            }
+        )
+
+    return pd.DataFrame(
+        rows,
+        columns=TCRI_ALL_CELL_PUBLIC_VIRAL_RAREFACTION_COLUMNS,
+    )
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -1509,6 +1654,25 @@ def _first_present_column(data: pd.DataFrame, candidates: tuple[str, ...]) -> st
         if column in data:
             return column
     raise KeyError(f"Missing any of expected columns: {', '.join(candidates)}")
+
+
+def _rarefaction_metric_summary(
+    sampled: pd.DataFrame,
+    metric: str,
+) -> dict[str, float]:
+    values = pd.to_numeric(sampled[metric], errors="coerce").dropna()
+    if values.empty:
+        return {
+            f"{metric}_mean": 0.0,
+            f"{metric}_p05": 0.0,
+            f"{metric}_p95": 0.0,
+        }
+
+    return {
+        f"{metric}_mean": float(values.mean()),
+        f"{metric}_p05": float(values.quantile(0.05)),
+        f"{metric}_p95": float(values.quantile(0.95)),
+    }
 
 
 def _text(value: object) -> str:

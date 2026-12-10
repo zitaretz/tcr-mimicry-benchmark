@@ -8,6 +8,7 @@ import pandas as pd
 from tcrmimicry.tcri import (
     TCRI_ALL_CELL_CLONE_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS,
+    TCRI_ALL_CELL_PUBLIC_VIRAL_RAREFACTION_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS,
@@ -25,6 +26,7 @@ from tcrmimicry.tcri import (
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_all_cell_clones,
     build_tcri_all_cell_public_viral_overlay,
+    build_tcri_all_cell_public_viral_rarefaction,
     build_tcri_all_cell_public_viral_summary,
     build_tcri_antigen_cell_type_composition,
     build_tcri_antigen_cell_type_response_summary,
@@ -740,6 +742,40 @@ def test_build_tcri_all_cell_public_viral_summary_uses_all_measured_cells() -> N
     assert row["public_viral_neighbor_cells"] == 5
     assert row["public_viral_neighbor_cell_fraction"] == 0.5
     assert round(row["overall_top_cell_fraction"], 3) == 0.5
+
+
+def test_build_tcri_all_cell_public_viral_rarefaction_samples_equal_depth() -> None:
+    rarefaction = build_tcri_all_cell_public_viral_rarefaction(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost", "yost"],
+                "patient_id": ["P1", "P1", "P1", "P2"],
+                "response": ["R", "R", "R", "NR"],
+                "treatment": ["pre", "pre", "pre", "pre"],
+                "cdr3_beta": ["CASSA", "CASSB", "CASSC", "CASSD"],
+                "cell_count": [3, 2, 5, 4],
+                "viral_neighbor_status": ["exact", "none", "exact", "exact"],
+            }
+        ),
+        rarefaction_depth=5,
+        iterations=10,
+        random_seed=7,
+    )
+
+    assert list(rarefaction.columns) == list(
+        TCRI_ALL_CELL_PUBLIC_VIRAL_RAREFACTION_COLUMNS
+    )
+    assert rarefaction.shape[0] == 1
+
+    row = rarefaction.iloc[0]
+    assert row["patient_id"] == "P1"
+    assert row["rarefaction_depth"] == 5
+    assert row["iterations"] == 10
+    assert row["total_beta_chains"] == 3
+    assert row["total_cells"] == 10
+    assert 0 <= row["public_viral_exact_cell_fraction_p05"]
+    assert row["public_viral_exact_cell_fraction_p95"] <= 1
+    assert row["overall_effective_beta_chains_mean"] <= 5
 
 
 def _tcri_cell_context_for_distances() -> pd.DataFrame:

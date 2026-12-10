@@ -78,6 +78,7 @@ from tcrmimicry.figures import (
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     plot_tcri_all_cell_public_viral_prepost,
+    plot_tcri_all_cell_public_viral_rarefaction,
     plot_tcri_nsclc_antigen_cell_type_context,
     plot_tcri_nsclc_mana_viral_distance_null,
     plot_tcri_nsclc_mana_viral_distances,
@@ -587,6 +588,26 @@ def test_plot_tcri_all_cell_public_viral_prepost_writes_png(tmp_path: Path) -> N
     out = save_tcri_all_cell_public_viral_prepost_figure(
         figure,
         tmp_path / "tcri_all_cell_prepost.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_tcri_all_cell_public_viral_rarefaction_writes_png(
+    tmp_path: Path,
+) -> None:
+    figure = plot_tcri_all_cell_public_viral_rarefaction(
+        _tcri_all_cell_public_viral_rarefaction()
+    )
+
+    assert len(figure.axes) == 2
+    assert all(axis.collections for axis in figure.axes)
+
+    out = save_tcri_all_cell_public_viral_prepost_figure(
+        figure,
+        tmp_path / "tcri_all_cell_rarefaction.png",
         dpi=72,
     )
 
@@ -1622,6 +1643,39 @@ def _tcri_all_cell_public_viral_summary() -> pd.DataFrame:
             "public_viral_exact_shannon_entropy": [0.5, 0.9, 0.0, 0.0],
             "public_viral_exact_effective_beta_chains": [1.6, 2.5, 1.0, 1.0],
             "public_viral_exact_top_cell_fraction": [0.8, 0.5, 1.0, 1.0],
+        }
+    )
+
+
+def _tcri_all_cell_public_viral_rarefaction() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "dataset_id": ["yost", "yost", "zhang", "zhang"],
+            "patient_id": ["P1", "P1", "P2", "P2"],
+            "response": ["R", "R", "NR", "NR"],
+            "treatment": ["pre", "post", "pre", "post"],
+            "rarefaction_depth": [100, 100, 100, 100],
+            "iterations": [200, 200, 200, 200],
+            "total_beta_chains": [20, 22, 16, 18],
+            "total_cells": [100, 110, 80, 90],
+            "public_viral_exact_cell_fraction_mean": [0.05, 0.073, 0.025, 0.011],
+            "public_viral_exact_cell_fraction_p05": [0.02, 0.04, 0.0, 0.0],
+            "public_viral_exact_cell_fraction_p95": [0.08, 0.1, 0.05, 0.03],
+            "public_viral_exact_beta_chain_fraction_mean": [0.1, 0.136, 0.0625, 0.056],
+            "public_viral_exact_beta_chain_fraction_p05": [0.04, 0.08, 0.0, 0.0],
+            "public_viral_exact_beta_chain_fraction_p95": [0.16, 0.2, 0.1, 0.1],
+            "overall_effective_beta_chains_mean": [7.4, 11.0, 6.0, 8.2],
+            "overall_effective_beta_chains_p05": [5.4, 9.0, 4.0, 6.2],
+            "overall_effective_beta_chains_p95": [9.4, 13.0, 8.0, 10.2],
+            "overall_top_cell_fraction_mean": [0.2, 0.18, 0.3, 0.24],
+            "overall_top_cell_fraction_p05": [0.16, 0.14, 0.22, 0.2],
+            "overall_top_cell_fraction_p95": [0.28, 0.24, 0.4, 0.3],
+            "public_viral_exact_effective_beta_chains_mean": [1.6, 2.5, 1.0, 1.0],
+            "public_viral_exact_effective_beta_chains_p05": [1.0, 1.4, 0.0, 0.0],
+            "public_viral_exact_effective_beta_chains_p95": [2.4, 3.2, 1.0, 1.0],
+            "public_viral_exact_top_cell_fraction_mean": [0.8, 0.5, 1.0, 1.0],
+            "public_viral_exact_top_cell_fraction_p05": [0.6, 0.3, 1.0, 1.0],
+            "public_viral_exact_top_cell_fraction_p95": [1.0, 0.7, 1.0, 1.0],
         }
     )
 

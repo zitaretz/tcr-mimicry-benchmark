@@ -12,13 +12,14 @@ import anndata as ad
 import pandas as pd
 
 from tcrmimicry.figures import (
-    plot_tcri_all_cell_public_viral_prepost,
+    plot_tcri_all_cell_public_viral_rarefaction,
     save_tcri_all_cell_public_viral_prepost_figure,
 )
 from tcrmimicry.io import read_table
 from tcrmimicry.tcri import (
     build_tcri_all_cell_clones,
     build_tcri_all_cell_public_viral_overlay,
+    build_tcri_all_cell_public_viral_rarefaction,
     build_tcri_all_cell_public_viral_summary,
 )
 
@@ -73,10 +74,34 @@ def main() -> None:
         help="Output TSV path for per-patient viral burden and diversity.",
     )
     parser.add_argument(
+        "--rarefaction-depth",
+        type=int,
+        default=100,
+        help="Number of cells to sample per patient/timepoint rarefaction draw.",
+    )
+    parser.add_argument(
+        "--rarefaction-iterations",
+        type=int,
+        default=200,
+        help="Number of equal-depth resamples per patient/timepoint.",
+    )
+    parser.add_argument(
+        "--rarefaction-seed",
+        type=int,
+        default=1,
+        help="Random seed for deterministic rarefaction draws.",
+    )
+    parser.add_argument(
+        "--rarefaction-out",
+        type=Path,
+        default=Path("results/tables/tcri_all_cell_public_viral_rarefaction.tsv"),
+        help="Output TSV path for rarefied per-patient viral burden and diversity.",
+    )
+    parser.add_argument(
         "--figure-out",
         type=Path,
         default=Path("results/figures/tcri_all_cell_public_viral_prepost.png"),
-        help="Output PNG path for the all-cell pre/post figure.",
+        help="Output PNG path for the rarefied all-cell pre/post figure.",
     )
     args = parser.parse_args()
 
@@ -103,14 +128,22 @@ def main() -> None:
         max_cdr3b_edit_distance=args.max_cdr3b_edit_distance,
     )
     summary = build_tcri_all_cell_public_viral_summary(overlay)
-    figure = plot_tcri_all_cell_public_viral_prepost(summary)
+    rarefaction = build_tcri_all_cell_public_viral_rarefaction(
+        overlay,
+        rarefaction_depth=args.rarefaction_depth,
+        iterations=args.rarefaction_iterations,
+        random_seed=args.rarefaction_seed,
+    )
+    figure = plot_tcri_all_cell_public_viral_rarefaction(rarefaction)
 
     args.clones_out.parent.mkdir(parents=True, exist_ok=True)
     args.overlay_out.parent.mkdir(parents=True, exist_ok=True)
     args.summary_out.parent.mkdir(parents=True, exist_ok=True)
+    args.rarefaction_out.parent.mkdir(parents=True, exist_ok=True)
     clones.to_csv(args.clones_out, sep="\t", index=False)
     overlay.to_csv(args.overlay_out, sep="\t", index=False)
     summary.to_csv(args.summary_out, sep="\t", index=False)
+    rarefaction.to_csv(args.rarefaction_out, sep="\t", index=False)
     save_tcri_all_cell_public_viral_prepost_figure(figure, args.figure_out)
 
 
