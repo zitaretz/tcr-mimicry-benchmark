@@ -9,6 +9,7 @@ from tcrmimicry.vaccine import (
     HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS,
     HNSCC_TG4050_PAIRED_TCR_COLUMNS,
     build_hnscc_tg4050_paired_tcrs,
+    build_hnscc_tg4050_viral_beta_neighbors,
     build_pdac_geo_patient_access,
     build_pdac_geo_sample_access,
     build_pdac_vaccine_paired_tcrs,
@@ -22,6 +23,7 @@ from tcrmimicry.vaccine import (
     build_rcc_vaccine_viral_beta_matched_null,
     build_rcc_vaccine_viral_beta_neighbors,
     summarize_hnscc_tg4050_antigen_tcrs,
+    summarize_hnscc_tg4050_viral_beta_neighbors,
     summarize_pdac_vaccine_paired_tcrs,
 )
 
@@ -429,6 +431,74 @@ def test_build_hnscc_tg4050_paired_tcrs_joins_top_tetramer_tags(
     assert summary["paired_cell_count"].tolist() == [1, 1]
 
 
+def test_build_hnscc_tg4050_viral_beta_neighbors_summarizes_by_top_tag() -> None:
+    paired_tcrs = pd.DataFrame(
+        [
+            _hnscc_tg4050_paired_tcr(
+                "cell1",
+                "01-CL-9",
+                "CL-9",
+                "vaccine_neoantigen",
+                "CASSAAAQYF",
+            ),
+            _hnscc_tg4050_paired_tcr(
+                "cell2",
+                "01-CL-9",
+                "CL-9",
+                "vaccine_neoantigen",
+                "CASSAAAQYF",
+            ),
+            _hnscc_tg4050_paired_tcr(
+                "cell3",
+                "01-CL-9",
+                "CL-9",
+                "vaccine_neoantigen",
+                "CASSAATQYF",
+            ),
+            _hnscc_tg4050_paired_tcr(
+                "cell4",
+                "02-CMV",
+                "CMV",
+                "viral_control",
+                "CASSNOHIT",
+            ),
+        ]
+    )
+    viral_tcrs = pd.DataFrame(
+        [
+            _viral_beta("vdjdb:exact", cdr3b="CASSAAAQYF"),
+            _viral_beta("vdjdb:near", cdr3b="CASSAATQFF"),
+        ]
+    )
+
+    neighbors = build_hnscc_tg4050_viral_beta_neighbors(
+        paired_tcrs=paired_tcrs,
+        viral_tcrs=viral_tcrs,
+        max_cdr3b_edit_distance=1,
+    )
+    summary = summarize_hnscc_tg4050_viral_beta_neighbors(
+        paired_tcrs=paired_tcrs,
+        viral_neighbors=neighbors,
+    )
+
+    assert neighbors["cdr3b_edit_distance"].tolist() == [0, 1, 1]
+    cl9, cmv = summary.to_dict("records")
+    assert cl9["top_feature_name"] == "01-CL-9"
+    assert cl9["feature_class"] == "vaccine_neoantigen"
+    assert cl9["alpha_beta_count"] == 2
+    assert cl9["paired_cell_count"] == 3
+    assert cl9["exact_cdr3b_alpha_beta_count"] == 1
+    assert cl9["one_edit_alpha_beta_count"] == 1
+    assert cl9["viral_neighbor_cell_count"] == 3
+    assert cl9["exact_cdr3b_cell_count"] == 2
+    assert cl9["one_edit_cell_count"] == 1
+    assert cl9["viral_neighbor_alpha_beta_fraction"] == 1.0
+    assert cl9["exact_cdr3b_cell_fraction"] == 2 / 3
+    assert cmv["top_feature_name"] == "02-CMV"
+    assert cmv["viral_neighbor_alpha_beta_count"] == 0
+    assert cmv["viral_species"] == ""
+
+
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
     expanded = build_rcc_vaccine_expanded_tcrs(
         pd.DataFrame(
@@ -682,6 +752,41 @@ def _contig(
         "reads": umis * 10,
         "umis": umis,
         "raw_clonotype_id": raw_clonotype_id,
+    }
+
+
+def _hnscc_tg4050_paired_tcr(
+    cell_id: str,
+    top_feature_name: str,
+    antigen_code: str,
+    feature_class: str,
+    cdr3b: str,
+) -> dict[str, object]:
+    return {
+        "cell_id": f"GSM9651079:{cell_id}",
+        "sample_accession": "GSM9651079",
+        "gex_sample_accession": "GSM9651077",
+        "barcode": cell_id,
+        "top_feature_name": top_feature_name,
+        "top_feature_count": 10,
+        "top_feature_fraction": 0.9,
+        "patient_id": "TG4050-01" if top_feature_name.startswith("01-") else "TG4050-02",
+        "antigen_code": antigen_code,
+        "feature_class": feature_class,
+        "sample_clonotype_id": f"GSM9651079:{cell_id}",
+        "raw_clonotype_id": cell_id,
+        "clonotype_frequency": 1,
+        "clonotype_proportion": 0.1,
+        "trav": "TRAV1",
+        "traj": "TRAJ1",
+        "cdr3a": "CAATEST",
+        "trbv": "TRBV27",
+        "trbj": "TRBJ2-5",
+        "cdr3b": cdr3b,
+        "tra_umis": 3,
+        "trb_umis": 4,
+        "tra_reads": 30,
+        "trb_reads": 40,
     }
 
 
