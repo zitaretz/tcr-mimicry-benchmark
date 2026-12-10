@@ -207,6 +207,58 @@ TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS = (
     "exact_hla_annotated_top_cell_fraction",
 )
 
+TCRI_ALL_CELL_CLONE_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "treatment",
+    "cdr3_beta",
+    "cell_count",
+)
+
+TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "treatment",
+    "cdr3_beta",
+    "cell_count",
+    "public_viral_beta_neighbor_count",
+    "nearest_cdr3b_edit_distance",
+    "best_cdr3b_edit_similarity",
+    "viral_neighbor_status",
+    "best_viral_cdr3b",
+    "best_viral_source_record",
+    "best_viral_antigen_species",
+    "best_viral_epitope",
+    "best_viral_hla",
+    "best_viral_hla_annotated",
+    "best_viral_vdjdb_score",
+)
+
+TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "treatment",
+    "total_beta_chains",
+    "total_cells",
+    "public_viral_exact_beta_chains",
+    "public_viral_exact_cells",
+    "public_viral_exact_beta_chain_fraction",
+    "public_viral_exact_cell_fraction",
+    "public_viral_neighbor_beta_chains",
+    "public_viral_neighbor_cells",
+    "public_viral_neighbor_beta_chain_fraction",
+    "public_viral_neighbor_cell_fraction",
+    "overall_shannon_entropy",
+    "overall_effective_beta_chains",
+    "overall_top_cell_fraction",
+    "public_viral_exact_shannon_entropy",
+    "public_viral_exact_effective_beta_chains",
+    "public_viral_exact_top_cell_fraction",
+)
+
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
     column
     for column in TCRI_FIGURE4_CELL_CONTEXT_COLUMNS
@@ -957,6 +1009,192 @@ def build_tcri_public_viral_diversity(overlay: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS)
 
 
+def build_tcri_all_cell_clones(
+    h5ad_obs: pd.DataFrame,
+    dataset_id: str,
+) -> pd.DataFrame:
+    """Collapse every measured TCRi cell to patient/timepoint CDR3b counts."""
+    if h5ad_obs.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_CLONE_COLUMNS)
+
+    patient_column = _first_present_column(h5ad_obs, ("patient_ID", "patient"))
+    cdr3_beta_column = _first_present_column(h5ad_obs, ("trb", "TRB_aa_1"))
+    data = pd.DataFrame(
+        {
+            "dataset_id": dataset_id,
+            "patient_id": h5ad_obs[patient_column].map(_text),
+            "response": h5ad_obs["response"].map(_text)
+            if "response" in h5ad_obs
+            else "",
+            "treatment": h5ad_obs["treatment"].map(_text)
+            if "treatment" in h5ad_obs
+            else "",
+            "cdr3_beta": h5ad_obs[cdr3_beta_column].map(_text),
+        }
+    )
+    data = data.loc[data["patient_id"].ne("") & data["cdr3_beta"].ne("")].copy()
+    if data.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_CLONE_COLUMNS)
+
+    return (
+        data.groupby(
+            ["dataset_id", "patient_id", "response", "treatment", "cdr3_beta"],
+            sort=True,
+            observed=True,
+            as_index=False,
+        )
+        .size()
+        .rename(columns={"size": "cell_count"})
+        .loc[:, TCRI_ALL_CELL_CLONE_COLUMNS]
+    )
+
+
+def build_tcri_all_cell_public_viral_overlay(
+    all_cell_clones: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 0,
+) -> pd.DataFrame:
+    """Annotate all measured TCRi beta chains with public viral beta references."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if all_cell_clones.empty or viral_tcrs.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+
+    clones = all_cell_clones.copy()
+    clones["cell_count"] = pd.to_numeric(
+        clones["cell_count"],
+        errors="coerce",
+    ).fillna(0)
+    viral = _prepare_tcri_public_viral_tcrs(viral_tcrs)
+    if clones.empty or viral.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+
+    viral_hits = _public_viral_hits_by_cdr3(
+        clones["cdr3_beta"].unique(),
+        viral,
+        max_cdr3b_edit_distance,
+    )
+
+    rows = []
+    for clone in clones.itertuples(index=False):
+        hits = viral_hits.get(str(clone.cdr3_beta), [])
+        row = {
+            "dataset_id": clone.dataset_id,
+            "patient_id": clone.patient_id,
+            "response": clone.response,
+            "treatment": clone.treatment,
+            "cdr3_beta": clone.cdr3_beta,
+            "cell_count": int(clone.cell_count),
+            "public_viral_beta_neighbor_count": len(hits),
+            "nearest_cdr3b_edit_distance": "",
+            "best_cdr3b_edit_similarity": "",
+            "viral_neighbor_status": "none",
+            "best_viral_cdr3b": "",
+            "best_viral_source_record": "",
+            "best_viral_antigen_species": "",
+            "best_viral_epitope": "",
+            "best_viral_hla": "",
+            "best_viral_hla_annotated": False,
+            "best_viral_vdjdb_score": "",
+        }
+        if hits:
+            best = hits[0]
+            distance = int(best["nearest_cdr3b_edit_distance"])
+            row.update(
+                {
+                    "nearest_cdr3b_edit_distance": distance,
+                    "best_cdr3b_edit_similarity": float(
+                        best["best_cdr3b_edit_similarity"]
+                    ),
+                    "viral_neighbor_status": "exact" if distance == 0 else "near",
+                    "best_viral_cdr3b": best["viral_cdr3b"],
+                    "best_viral_source_record": best["viral_source_record"],
+                    "best_viral_antigen_species": best["viral_antigen_species"],
+                    "best_viral_epitope": best["viral_epitope"],
+                    "best_viral_hla": best["viral_hla"],
+                    "best_viral_hla_annotated": bool(_text(best["viral_hla"])),
+                    "best_viral_vdjdb_score": int(best["viral_vdjdb_score"]),
+                }
+            )
+        rows.append(row)
+
+    return pd.DataFrame(
+        rows,
+        columns=TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS,
+    ).sort_values(
+        ["dataset_id", "patient_id", "treatment", "cdr3_beta"],
+        ignore_index=True,
+    )
+
+
+def build_tcri_all_cell_public_viral_summary(
+    overlay: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize public-viral beta burden and diversity per patient/timepoint."""
+    if overlay.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
+
+    data = overlay.copy()
+    data["cell_count"] = pd.to_numeric(data["cell_count"], errors="coerce").fillna(0)
+    data["is_exact"] = data["viral_neighbor_status"].eq("exact")
+    data["is_neighbor"] = data["viral_neighbor_status"].isin(["exact", "near"])
+
+    rows = []
+    key_columns = ["dataset_id", "patient_id", "response", "treatment"]
+    for key, group in data.groupby(key_columns, sort=True, observed=True):
+        total_cells = float(group["cell_count"].sum())
+        total_beta_chains = int(group.shape[0])
+        exact = group.loc[group["is_exact"]]
+        neighbor = group.loc[group["is_neighbor"]]
+        exact_cells = float(exact["cell_count"].sum())
+        neighbor_cells = float(neighbor["cell_count"].sum())
+        overall_entropy = _shannon_entropy(group["cell_count"].astype(float).tolist())
+        exact_entropy = _shannon_entropy(exact["cell_count"].astype(float).tolist())
+        rows.append(
+            {
+                **dict(zip(key_columns, key)),
+                "total_beta_chains": total_beta_chains,
+                "total_cells": int(total_cells),
+                "public_viral_exact_beta_chains": int(exact.shape[0]),
+                "public_viral_exact_cells": int(exact_cells),
+                "public_viral_exact_beta_chain_fraction": (
+                    exact.shape[0] / total_beta_chains if total_beta_chains else 0.0
+                ),
+                "public_viral_exact_cell_fraction": (
+                    exact_cells / total_cells if total_cells else 0.0
+                ),
+                "public_viral_neighbor_beta_chains": int(neighbor.shape[0]),
+                "public_viral_neighbor_cells": int(neighbor_cells),
+                "public_viral_neighbor_beta_chain_fraction": (
+                    neighbor.shape[0] / total_beta_chains if total_beta_chains else 0.0
+                ),
+                "public_viral_neighbor_cell_fraction": (
+                    neighbor_cells / total_cells if total_cells else 0.0
+                ),
+                "overall_shannon_entropy": overall_entropy,
+                "overall_effective_beta_chains": math.exp(overall_entropy)
+                if total_cells
+                else 0.0,
+                "overall_top_cell_fraction": (
+                    float(group["cell_count"].max() / total_cells)
+                    if total_cells
+                    else 0.0
+                ),
+                "public_viral_exact_shannon_entropy": exact_entropy,
+                "public_viral_exact_effective_beta_chains": math.exp(exact_entropy)
+                if exact_cells
+                else 0.0,
+                "public_viral_exact_top_cell_fraction": (
+                    float(exact["cell_count"].max() / exact_cells)
+                    if exact_cells
+                    else 0.0
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -1264,6 +1502,13 @@ def _int(value: object) -> int:
     if not _text(value):
         return 0
     return int(float(value))
+
+
+def _first_present_column(data: pd.DataFrame, candidates: tuple[str, ...]) -> str:
+    for column in candidates:
+        if column in data:
+            return column
+    raise KeyError(f"Missing any of expected columns: {', '.join(candidates)}")
 
 
 def _text(value: object) -> str:
