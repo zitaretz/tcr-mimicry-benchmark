@@ -7,7 +7,9 @@ import pandas as pd
 
 from tcrmimicry.vaccine import (
     HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS,
+    HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS,
     HNSCC_TG4050_PAIRED_TCR_COLUMNS,
+    build_hnscc_tg4050_exact_viral_report,
     build_hnscc_tg4050_paired_tcrs,
     build_hnscc_tg4050_viral_beta_neighbors,
     build_pdac_geo_patient_access,
@@ -497,6 +499,62 @@ def test_build_hnscc_tg4050_viral_beta_neighbors_summarizes_by_top_tag() -> None
     assert cmv["top_feature_name"] == "02-CMV"
     assert cmv["viral_neighbor_alpha_beta_count"] == 0
     assert cmv["viral_species"] == ""
+
+
+def test_build_hnscc_tg4050_exact_viral_report_ranks_exact_vaccine_tags() -> None:
+    report = build_hnscc_tg4050_exact_viral_report(
+        pd.DataFrame(
+            [
+                {
+                    "patient_id": "TG4050-02",
+                    "top_feature_name": "02-YV-9",
+                    "antigen_code": "YV-9",
+                    "feature_class": "vaccine_neoantigen",
+                    "alpha_beta_count": 10,
+                    "paired_cell_count": 40,
+                    "exact_cdr3b_alpha_beta_count": 2,
+                    "exact_cdr3b_cell_count": 8,
+                    "viral_species_count": 1,
+                    "viral_species": "YFV",
+                },
+                {
+                    "patient_id": "TG4050-01",
+                    "top_feature_name": "01-CL-9",
+                    "antigen_code": "CL-9",
+                    "feature_class": "vaccine_neoantigen",
+                    "alpha_beta_count": 10,
+                    "paired_cell_count": 40,
+                    "exact_cdr3b_alpha_beta_count": 0,
+                    "exact_cdr3b_cell_count": 0,
+                    "viral_species_count": 0,
+                    "viral_species": "",
+                },
+                {
+                    "patient_id": "TG4050-02",
+                    "top_feature_name": "02-CMV",
+                    "antigen_code": "CMV",
+                    "feature_class": "viral_control",
+                    "alpha_beta_count": 10,
+                    "paired_cell_count": 40,
+                    "exact_cdr3b_alpha_beta_count": 7,
+                    "exact_cdr3b_cell_count": 30,
+                    "viral_species_count": 1,
+                    "viral_species": "CMV",
+                },
+            ]
+        )
+    )
+
+    assert list(report.columns) == list(HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS)
+    assert report["top_feature_name"].tolist() == ["02-YV-9", "01-CL-9", "02-CMV"]
+    assert report["rank"].tolist() == [1, 2, 3]
+    assert report["exact_cdr3b_alpha_beta_fraction"].tolist() == [0.2, 0.0, 0.7]
+    assert report["exact_cdr3b_cell_fraction"].tolist() == [0.2, 0.0, 0.75]
+    assert report["interpretation"].tolist() == [
+        "vaccine tag with multiple exact public viral beta-chain reuse events",
+        "no exact public viral beta-chain reuse",
+        "viral-control tag with expected exact public viral beta-chain reuse",
+    ]
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:

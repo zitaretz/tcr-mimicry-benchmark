@@ -234,6 +234,23 @@ HNSCC_TG4050_VIRAL_BETA_SUMMARY_COLUMNS = (
     "viral_species",
 )
 
+HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS = (
+    "rank",
+    "patient_id",
+    "top_feature_name",
+    "antigen_code",
+    "feature_class",
+    "alpha_beta_count",
+    "paired_cell_count",
+    "exact_cdr3b_alpha_beta_count",
+    "exact_cdr3b_alpha_beta_fraction",
+    "exact_cdr3b_cell_count",
+    "exact_cdr3b_cell_fraction",
+    "viral_species_count",
+    "viral_species",
+    "interpretation",
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -997,6 +1014,58 @@ def summarize_hnscc_tg4050_viral_beta_neighbors(
         )
 
     return pd.DataFrame(rows, columns=HNSCC_TG4050_VIRAL_BETA_SUMMARY_COLUMNS)
+
+
+def build_hnscc_tg4050_exact_viral_report(summary: pd.DataFrame) -> pd.DataFrame:
+    """Rank TG4050 pMHC tags by exact public viral beta-chain reuse."""
+    if summary.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS)
+
+    report = summary.copy()
+    for column in ("patient_id", "top_feature_name", "antigen_code", "feature_class"):
+        if column not in report:
+            report[column] = ""
+        report[column] = report[column].fillna("").astype(str).str.strip()
+    for column in (
+        "alpha_beta_count",
+        "paired_cell_count",
+        "exact_cdr3b_alpha_beta_count",
+        "exact_cdr3b_cell_count",
+        "viral_species_count",
+    ):
+        if column not in report:
+            report[column] = 0
+        report[column] = pd.to_numeric(report[column], errors="coerce").fillna(
+            0
+        ).astype(int)
+    for column in ("viral_species",):
+        if column not in report:
+            report[column] = ""
+        report[column] = report[column].fillna("").astype(str).str.strip()
+
+    report["exact_cdr3b_alpha_beta_fraction"] = (
+        report["exact_cdr3b_alpha_beta_count"] / report["alpha_beta_count"]
+    ).where(report["alpha_beta_count"].gt(0), 0.0)
+    report["exact_cdr3b_cell_fraction"] = (
+        report["exact_cdr3b_cell_count"] / report["paired_cell_count"]
+    ).where(report["paired_cell_count"].gt(0), 0.0)
+    report["interpretation"] = [
+        _hnscc_tg4050_exact_interpretation(row)
+        for row in report.to_dict("records")
+    ]
+    report = report.sort_values(
+        [
+            "feature_class",
+            "exact_cdr3b_alpha_beta_count",
+            "exact_cdr3b_alpha_beta_fraction",
+            "top_feature_name",
+        ],
+        ascending=[True, False, False, True],
+        key=_hnscc_tg4050_report_sort_key,
+    ).reset_index(drop=True)
+    report["rank"] = report.index + 1
+
+    return report.loc[:, HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS]
 
 
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
@@ -1908,6 +1977,25 @@ def _hnscc_tg4050_neighbor_summary(group: pd.DataFrame) -> pd.Series:
             "viral_species": ";".join(species),
         }
     )
+
+
+def _hnscc_tg4050_report_sort_key(values: pd.Series) -> pd.Series:
+    if values.name == "feature_class":
+        return values.map({"vaccine_neoantigen": 0, "viral_control": 1}).fillna(2)
+
+    return values
+
+
+def _hnscc_tg4050_exact_interpretation(row: dict[str, object]) -> str:
+    exact_count = int(row["exact_cdr3b_alpha_beta_count"])
+    if exact_count == 0:
+        return "no exact public viral beta-chain reuse"
+    if row["feature_class"] == "viral_control":
+        return "viral-control tag with expected exact public viral beta-chain reuse"
+    if exact_count == 1:
+        return "vaccine tag with one exact public viral beta-chain reuse event"
+
+    return "vaccine tag with multiple exact public viral beta-chain reuse events"
 
 
 def _rcc_viral_beta_status(distance: object) -> str:

@@ -25,6 +25,7 @@ from tcrmimicry.figures import (
     DUZAGAC_ANTIGEN_PAN_T_FIGURE_OUTPUT,
     DUZAGAC_STATE_ENRICHMENT_FIGURE_OUTPUT,
     FIGURE_OUTPUTS,
+    HNSCC_TG4050_EXACT_VIRAL_FIGURE_OUTPUT,
     LITERATURE_FIGURE_OUTPUTS,
     MODEL_INPUT_FIGURE_OUTPUTS,
     NEIGHBOR_FIGURE_OUTPUTS,
@@ -62,6 +63,7 @@ from tcrmimicry.figures import (
     plot_duzagac_antigen_beta_group_well_modes,
     plot_duzagac_antigen_pan_t_enrichment,
     plot_duzagac_state_enrichment,
+    plot_hnscc_tg4050_exact_viral_report,
     plot_pdac_vaccine_viral_trajectory,
     plot_rcc_vaccine_viral_beta_summary,
     plot_recurrent_viral_epitope_sensitivity,
@@ -105,6 +107,7 @@ from tcrmimicry.figures import (
     save_duzagac_antigen_beta_group_well_mode_figure,
     save_duzagac_antigen_pan_t_figure,
     save_duzagac_state_enrichment_figure,
+    save_hnscc_tg4050_exact_viral_report_figure,
     save_literature_case_figures,
     save_model_input_figures,
     save_neighbor_figures,
@@ -472,6 +475,19 @@ def test_plot_rcc_vaccine_viral_beta_summary_writes_png(tmp_path: Path) -> None:
     out = save_rcc_vaccine_viral_beta_summary_figure(
         figure,
         tmp_path / RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_hnscc_tg4050_exact_viral_report_writes_png(tmp_path: Path) -> None:
+    figure = plot_hnscc_tg4050_exact_viral_report(_hnscc_tg4050_exact_viral_report())
+
+    out = save_hnscc_tg4050_exact_viral_report_figure(
+        figure,
+        tmp_path / HNSCC_TG4050_EXACT_VIRAL_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1420,6 +1436,35 @@ def _rcc_vaccine_viral_beta_chain_summary() -> pd.DataFrame:
             "best_cdr3b_edit_similarity": [1, 0.9, 0, 0.92, 0, 1],
             "viral_species_count": [2, 1, 0, 2, 0, 1],
             "viral_species": ["CMV;YFV", "EBV", "", "CMV;EBV", "", "YFV"],
+        }
+    )
+
+
+def _hnscc_tg4050_exact_viral_report() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "rank": [1, 2, 3],
+            "patient_id": ["TG4050-02", "TG4050-11", "TG4050-02"],
+            "top_feature_name": ["02-YV-9", "11-AY-9", "02-CMV"],
+            "antigen_code": ["YV-9", "AY-9", "CMV"],
+            "feature_class": [
+                "vaccine_neoantigen",
+                "vaccine_neoantigen",
+                "viral_control",
+            ],
+            "alpha_beta_count": [24, 263, 1283],
+            "paired_cell_count": [171, 873, 11809],
+            "exact_cdr3b_alpha_beta_count": [4, 24, 77],
+            "exact_cdr3b_alpha_beta_fraction": [0.166, 0.091, 0.060],
+            "exact_cdr3b_cell_count": [5, 159, 9067],
+            "exact_cdr3b_cell_fraction": [0.029, 0.182, 0.768],
+            "viral_species_count": [8, 17, 26],
+            "viral_species": ["YFV;CMV", "YFV;CMV", "CMV;EBV"],
+            "interpretation": [
+                "vaccine tag with multiple exact public viral beta-chain reuse events",
+                "vaccine tag with multiple exact public viral beta-chain reuse events",
+                "viral-control tag with expected exact public viral beta-chain reuse",
+            ],
         }
     )
 
