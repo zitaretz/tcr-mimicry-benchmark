@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import gzip
 from pathlib import Path
 
 import pandas as pd
 
 from tcrmimicry.vaccine import (
+    HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS,
+    HNSCC_TG4050_PAIRED_TCR_COLUMNS,
+    build_hnscc_tg4050_paired_tcrs,
     build_pdac_geo_patient_access,
     build_pdac_geo_sample_access,
     build_pdac_vaccine_paired_tcrs,
@@ -17,6 +21,7 @@ from tcrmimicry.vaccine import (
     build_rcc_vaccine_viral_beta_chain_summary,
     build_rcc_vaccine_viral_beta_matched_null,
     build_rcc_vaccine_viral_beta_neighbors,
+    summarize_hnscc_tg4050_antigen_tcrs,
     summarize_pdac_vaccine_paired_tcrs,
 )
 
@@ -355,6 +360,73 @@ def test_build_pdac_vaccine_recall_viral_enrichment_counts_unique_post_clones() 
     assert row["log2_pseudocount_odds_ratio"] == 0.0
     assert sensitivity["min_post_paired_cell_count"].tolist() == [1, 2]
     assert sensitivity["post_alpha_beta_count"].tolist() == [4, 1]
+
+
+def test_build_hnscc_tg4050_paired_tcrs_joins_top_tetramer_tags(
+    tmp_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    pd.DataFrame(
+        [
+            _contig("cell1", "TRA", "TRAV1", "TRAJ1", "CAA", 2, "clonotype1"),
+            _contig("cell1", "TRB", "TRBV1", "TRBJ1", "CBB", 3, "clonotype1"),
+            _contig("cell2", "TRA", "TRAV2", "TRAJ2", "CCC", 4, "clonotype2"),
+            _contig("cell2", "TRB", "TRBV2", "TRBJ2", "CDD", 5, "clonotype2"),
+            _contig("untagged", "TRA", "TRAV3", "TRAJ3", "CEE", 6, "clonotype3"),
+            _contig("untagged", "TRB", "TRBV3", "TRBJ3", "CFF", 7, "clonotype3"),
+        ]
+    ).to_csv(
+        raw_dir / "GSM9651079_SCTCR_filtered_contig_annotations.csv.gz",
+        index=False,
+        compression="gzip",
+    )
+    pd.DataFrame(
+        [
+            ["ENSG1", "GENE1", "Gene Expression"],
+            ["02-YV-9", "02-YV-9", "Antibody Capture"],
+            ["02-MVA", "02-MVA", "Antibody Capture"],
+        ]
+    ).to_csv(
+        raw_dir / "GSM9651077_TG4050_features.tsv.gz",
+        sep="\t",
+        index=False,
+        header=False,
+        compression="gzip",
+    )
+    pd.Series(["cell1", "cell2", "untagged"]).to_csv(
+        raw_dir / "GSM9651077_TG4050_barcodes.tsv.gz",
+        sep="\t",
+        index=False,
+        header=False,
+        compression="gzip",
+    )
+    with gzip.open(raw_dir / "GSM9651077_TG4050_matrix.mtx.gz", "wt") as handle:
+        handle.write(
+            "%%MatrixMarket matrix coordinate integer general\n"
+            "%metadata_json: {}\n"
+            "3 3 4\n"
+            "2 1 9\n"
+            "3 1 1\n"
+            "2 2 2\n"
+            "3 2 6"
+        )
+
+    paired = build_hnscc_tg4050_paired_tcrs(raw_dir)
+    summary = summarize_hnscc_tg4050_antigen_tcrs(paired)
+
+    assert list(paired.columns) == list(HNSCC_TG4050_PAIRED_TCR_COLUMNS)
+    assert paired["barcode"].tolist() == ["cell2", "cell1"]
+    assert paired["top_feature_name"].tolist() == ["02-MVA", "02-YV-9"]
+    assert paired["top_feature_count"].tolist() == [6, 9]
+    assert paired["patient_id"].tolist() == ["TG4050-02", "TG4050-02"]
+    assert paired["antigen_code"].tolist() == ["MVA", "YV-9"]
+    assert paired["feature_class"].tolist() == [
+        "viral_control",
+        "vaccine_neoantigen",
+    ]
+    assert list(summary.columns) == list(HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS)
+    assert summary["paired_cell_count"].tolist() == [1, 1]
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
