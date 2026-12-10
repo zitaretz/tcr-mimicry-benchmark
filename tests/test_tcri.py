@@ -6,6 +6,9 @@ from pathlib import Path
 import pandas as pd
 
 from tcrmimicry.tcri import (
+    TCRI_ALL_CELL_CLONE_COLUMNS,
+    TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS,
+    TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS,
     TCRI_ARCHIVE_FILE_COLUMNS,
@@ -17,8 +20,12 @@ from tcrmimicry.tcri import (
     TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS,
     TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
+    TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS,
     TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
+    build_tcri_all_cell_clones,
+    build_tcri_all_cell_public_viral_overlay,
+    build_tcri_all_cell_public_viral_summary,
     build_tcri_antigen_cell_type_composition,
     build_tcri_antigen_cell_type_response_summary,
     build_tcri_archive_inventory,
@@ -29,6 +36,7 @@ from tcrmimicry.tcri import (
     build_tcri_mana_viral_distances,
     build_tcri_mana_viral_patient_summary,
     build_tcri_nsclc_candidate_files,
+    build_tcri_public_viral_diversity,
     build_tcri_public_viral_overlay,
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
@@ -622,6 +630,116 @@ def test_build_tcri_public_viral_overlay_marks_exact_near_and_absent() -> None:
     assert viral["public_viral_beta_neighbor_count"] == 0
     assert viral["viral_neighbor_status"] == "none"
     assert viral["nearest_cdr3b_edit_distance"] == ""
+
+
+def test_build_tcri_public_viral_diversity_weights_exact_hla_reuse_by_cells() -> None:
+    diversity = build_tcri_public_viral_diversity(
+        pd.DataFrame(
+            {
+                "patient_id": ["MD01-004", "MD01-004", "MD01-004", "MD043-011"],
+                "response": ["NR", "NR", "NR", "R"],
+                "relapse": ["N", "N", "N", "Y"],
+                "figure4_specificity_group": ["MANA", "MANA", "MANA", "MANA"],
+                "cell_count": [4, 1, 5, 7],
+                "viral_neighbor_status": ["exact", "exact", "near", "none"],
+                "best_viral_hla_annotated": [True, "true", False, False],
+            }
+        )
+    )
+
+    assert list(diversity.columns) == list(TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS)
+
+    md01 = diversity.loc[diversity["patient_id"].eq("MD01-004")].iloc[0]
+    assert md01["total_beta_chains"] == 3
+    assert md01["total_cells"] == 10
+    assert md01["exact_hla_annotated_beta_chains"] == 2
+    assert md01["exact_hla_annotated_cells"] == 5
+    assert md01["exact_hla_annotated_cell_fraction"] == 0.5
+    assert round(md01["exact_hla_annotated_effective_beta_chains"], 3) == 1.649
+    assert md01["exact_hla_annotated_top_cell_fraction"] == 0.8
+
+    md043 = diversity.loc[diversity["patient_id"].eq("MD043-011")].iloc[0]
+    assert md043["exact_hla_annotated_cells"] == 0
+    assert md043["exact_hla_annotated_effective_beta_chains"] == 0.0
+
+
+def test_build_tcri_all_cell_clones_counts_every_measured_beta() -> None:
+    clones = build_tcri_all_cell_clones(
+        pd.DataFrame(
+            {
+                "patient": ["P1", "P1", "P1", "P2", "P2", ""],
+                "response": ["R", "R", "R", "NR", "NR", "R"],
+                "treatment": ["pre", "pre", "post", "pre", "post", "pre"],
+                "trb": ["CASSA", "CASSA", "CASSB", "CASSC", "", "CASSD"],
+            }
+        ),
+        dataset_id="yost",
+    )
+
+    assert list(clones.columns) == list(TCRI_ALL_CELL_CLONE_COLUMNS)
+    assert clones.to_dict("records") == [
+        {
+            "dataset_id": "yost",
+            "patient_id": "P1",
+            "response": "R",
+            "treatment": "post",
+            "cdr3_beta": "CASSB",
+            "cell_count": 1,
+        },
+        {
+            "dataset_id": "yost",
+            "patient_id": "P1",
+            "response": "R",
+            "treatment": "pre",
+            "cdr3_beta": "CASSA",
+            "cell_count": 2,
+        },
+        {
+            "dataset_id": "yost",
+            "patient_id": "P2",
+            "response": "NR",
+            "treatment": "pre",
+            "cdr3_beta": "CASSC",
+            "cell_count": 1,
+        },
+    ]
+
+
+def test_build_tcri_all_cell_public_viral_summary_uses_all_measured_cells() -> None:
+    overlay = build_tcri_all_cell_public_viral_overlay(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost"],
+                "patient_id": ["P1", "P1", "P1"],
+                "response": ["R", "R", "R"],
+                "treatment": ["pre", "pre", "pre"],
+                "cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSAAAT"],
+                "cell_count": [4, 5, 1],
+            }
+        ),
+        pd.DataFrame(
+            [
+                _viral_tcr("vdjdb:exact", "CASSAAAA"),
+                _viral_tcr("vdjdb:near", "CASSAAAC"),
+            ]
+        ),
+        max_cdr3b_edit_distance=1,
+    )
+    summary = build_tcri_all_cell_public_viral_summary(overlay)
+
+    assert list(overlay.columns) == list(TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS)
+    assert list(summary.columns) == list(TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
+
+    row = summary.iloc[0]
+    assert row["total_beta_chains"] == 3
+    assert row["total_cells"] == 10
+    assert row["public_viral_exact_beta_chains"] == 1
+    assert row["public_viral_exact_cells"] == 4
+    assert row["public_viral_exact_cell_fraction"] == 0.4
+    assert row["public_viral_neighbor_beta_chains"] == 2
+    assert row["public_viral_neighbor_cells"] == 5
+    assert row["public_viral_neighbor_cell_fraction"] == 0.5
+    assert round(row["overall_top_cell_fraction"], 3) == 0.5
 
 
 def _tcri_cell_context_for_distances() -> pd.DataFrame:

@@ -105,6 +105,9 @@ TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT = (
     "tcri_nsclc_mana_viral_distance_null.png"
 )
 TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT = "tcri_nsclc_public_viral_overlay.png"
+TCRI_ALL_CELL_PUBLIC_VIRAL_PREPOST_FIGURE_OUTPUT = (
+    "tcri_all_cell_public_viral_prepost.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2575,6 +2578,10 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     hla_annotated = plot_df["best_viral_hla_annotated"].map(_truthy)
     plot_df.loc[exact & hla_annotated, "plot_status"] = "exact_hla_annotated"
     plot_df.loc[exact & ~hla_annotated, "plot_status"] = "exact_hla_missing"
+    plot_df["cell_count"] = pd.to_numeric(
+        plot_df.get("cell_count", 0),
+        errors="coerce",
+    ).fillna(0.0)
 
     status_order = ["exact_hla_annotated", "exact_hla_missing", "near", "none"]
     group_order = [
@@ -2585,14 +2592,18 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
     counts = (
         plot_df.groupby(["group", "plot_status"])
-        .size()
+        ["cell_count"]
+        .sum()
         .unstack(fill_value=0)
         .reindex(index=group_order, columns=status_order, fill_value=0)
     )
+    totals = counts.sum(axis=1)
+    fractions = counts.div(totals.replace(0, 1), axis=0)
 
     _use_matplotlib_agg()
 
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
 
     figure, axis = plt.subplots(figsize=(7.0, 4.3), layout="constrained")
     colors = {
@@ -2607,10 +2618,10 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         "near": "1-3 edits",
         "none": ">3 edits",
     }
-    bottom = [0] * len(counts)
-    positions = list(range(len(counts)))
+    bottom = [0.0] * len(fractions)
+    positions = list(range(len(fractions)))
     for status in status_order:
-        values = counts[status].astype(int).tolist()
+        values = fractions[status].astype(float).tolist()
         axis.bar(
             positions,
             values,
@@ -2622,8 +2633,11 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         )
         bottom = [left + right for left, right in zip(bottom, values)]
 
-    axis.set_xticks(positions, labels=counts.index.tolist(), rotation=30, ha="right")
-    axis.set_ylabel("Figure 4 beta chains")
+    group_labels = [f"{group}\nn={int(totals.loc[group])} cells" for group in fractions.index]
+    axis.set_xticks(positions, labels=group_labels, rotation=30, ha="right")
+    axis.set_ylabel("Fraction of Figure 4-mapped cells")
+    axis.set_ylim(0, 1)
+    axis.yaxis.set_major_formatter(PercentFormatter(xmax=1.0))
     axis.set_title(
         "TCRi NSCLC MANA/Viral chains near public viral TCRs",
         weight="bold",
@@ -2631,10 +2645,107 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     )
     axis.grid(axis="y", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
-    axis.legend(frameon=False, fontsize=8)
+    axis.legend(
+        bbox_to_anchor=(1.01, 1.0),
+        frameon=False,
+        loc="upper left",
+        fontsize=8,
+    )
     for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
 
+    return figure
+
+
+def plot_tcri_all_cell_public_viral_prepost(summary: pd.DataFrame) -> Figure:
+    """Plot all-cell public viral beta burden and diversity by ICB timepoint."""
+    if summary.empty:
+        raise ValueError("Cannot plot an empty TCRi all-cell public viral summary.")
+
+    plot_df = summary.loc[summary["treatment"].isin(["pre", "post"])].copy()
+    if plot_df.empty:
+        raise ValueError("TCRi all-cell summary has no pre/post rows to plot.")
+
+    plot_df["response"] = plot_df["response"].fillna("").astype(str)
+    plot_df["treatment"] = plot_df["treatment"].fillna("").astype(str)
+    plot_df["dataset_id"] = plot_df["dataset_id"].fillna("").astype(str)
+    plot_df["group"] = plot_df["response"] + " " + plot_df["treatment"]
+    group_order = [
+        group
+        for group in ("R pre", "R post", "NR pre", "NR post")
+        if group in set(plot_df["group"])
+    ]
+    group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
+    dataset_order = sorted(plot_df["dataset_id"].unique())
+    offsets = {
+        dataset_id: (index - (len(dataset_order) - 1) / 2) * 0.12
+        for index, dataset_id in enumerate(dataset_order)
+    }
+    colors = {"R": "#238b45", "NR": "#e6550d"}
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    figure, axes = plt.subplots(1, 2, figsize=(8.4, 4.2), layout="constrained")
+    panels = [
+        (
+            "public_viral_exact_cell_fraction",
+            "Exact public viral beta cells",
+            "Fraction of measured T cells",
+            False,
+        ),
+        (
+            "overall_effective_beta_chains",
+            "Overall repertoire diversity",
+            "Effective beta chains",
+            True,
+        ),
+    ]
+
+    for axis, (metric, title, ylabel, use_log) in zip(axes, panels):
+        for position, group in enumerate(group_order):
+            group_rows = plot_df.loc[plot_df["group"].eq(group)]
+            values = pd.to_numeric(group_rows[metric], errors="coerce").dropna()
+            if not values.empty:
+                axis.hlines(
+                    float(values.mean()),
+                    position - 0.26,
+                    position + 0.26,
+                    color="#252525",
+                    linewidth=2.0,
+                    zorder=1,
+                )
+            for row in group_rows.itertuples(index=False):
+                axis.scatter(
+                    position + offsets[str(row.dataset_id)],
+                    float(getattr(row, metric)),
+                    s=42,
+                    color=colors.get(str(row.response), "#756bb1"),
+                    edgecolor="white",
+                    linewidth=0.7,
+                    alpha=0.92,
+                    zorder=3,
+                )
+        axis.set_title(title, weight="bold", fontsize=10)
+        axis.set_xticks(range(len(group_order)))
+        axis.set_xticklabels(group_order, rotation=30, ha="right")
+        axis.set_ylabel(ylabel)
+        axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        for spine in ("top", "right"):
+            axis.spines[spine].set_visible(False)
+        if use_log:
+            axis.set_yscale("log")
+        else:
+            axis.yaxis.set_major_formatter(PercentFormatter(1.0))
+
+    figure.suptitle(
+        "All measured pre/post ICB TCRs vs public viral beta chains",
+        fontsize=12,
+        weight="bold",
+    )
     return figure
 
 
@@ -5124,6 +5235,17 @@ def save_tcri_nsclc_public_viral_overlay_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the TCRi NSCLC public viral overlay figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_all_cell_public_viral_prepost_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the all-cell TCRi public viral pre/post figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

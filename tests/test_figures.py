@@ -77,6 +77,7 @@ from tcrmimicry.figures import (
     plot_soton_dmmr_crc_overlap,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
+    plot_tcri_all_cell_public_viral_prepost,
     plot_tcri_nsclc_antigen_cell_type_context,
     plot_tcri_nsclc_mana_viral_distance_null,
     plot_tcri_nsclc_mana_viral_distances,
@@ -123,6 +124,7 @@ from tcrmimicry.figures import (
     save_soton_dmmr_crc_overlap_figure,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
+    save_tcri_all_cell_public_viral_prepost_figure,
     save_tcri_nsclc_antigen_cell_type_context_figure,
     save_tcri_nsclc_mana_viral_distance_figure,
     save_tcri_nsclc_mana_viral_distance_null_figure,
@@ -559,9 +561,32 @@ def test_plot_tcri_nsclc_mana_viral_distance_null_writes_png(
 def test_plot_tcri_nsclc_public_viral_overlay_writes_png(tmp_path: Path) -> None:
     figure = plot_tcri_nsclc_public_viral_overlay(_tcri_public_viral_overlay())
 
+    axis = figure.axes[0]
+    assert axis.containers[0].patches[0].get_height() == 4 / 7
+    assert axis.get_ylabel() == "Fraction of Figure 4-mapped cells"
+    assert axis.get_xticklabels()[0].get_text() == "R/MANA\nn=7 cells"
+
     out = save_tcri_nsclc_public_viral_overlay_figure(
         figure,
         tmp_path / TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT,
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_tcri_all_cell_public_viral_prepost_writes_png(tmp_path: Path) -> None:
+    figure = plot_tcri_all_cell_public_viral_prepost(
+        _tcri_all_cell_public_viral_summary()
+    )
+
+    assert len(figure.axes) == 2
+    assert all(axis.collections for axis in figure.axes)
+
+    out = save_tcri_all_cell_public_viral_prepost_figure(
+        figure,
+        tmp_path / "tcri_all_cell_prepost.png",
         dpi=72,
     )
 
@@ -1527,25 +1552,76 @@ def _tcri_mana_viral_distance_null_summary() -> pd.DataFrame:
 def _tcri_public_viral_overlay() -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "patient_id": ["MD01-004", "MD01-005", "MD043-003", "MD01-004"],
+            "patient_id": [
+                "MD01-004",
+                "MD01-004",
+                "MD01-005",
+                "MD043-003",
+                "MD043-011",
+            ],
+            "response": ["R", "R", "R", "NR", "NR"],
+            "relapse": ["N", "N", "N", "N", "Y"],
+            "figure4_row_id": [1, 2, 3, 4, 5],
+            "cdr3_beta": [
+                "CASSAAAA",
+                "CASSBBBB",
+                "CASSCCCC",
+                "CASSDDDD",
+                "CASSEEEE",
+            ],
+            "figure4_specificity": [
+                "MANA",
+                "MANA",
+                "Viral (CMV)",
+                "MANA",
+                "Viral (EBV)",
+            ],
+            "figure4_specificity_group": [
+                "MANA",
+                "MANA",
+                "Viral",
+                "MANA",
+                "Viral",
+            ],
+            "cell_count": [4, 3, 3, 2, 1],
+            "public_viral_beta_neighbor_count": [1, 0, 1, 1, 0],
+            "nearest_cdr3b_edit_distance": [0, "", 2, 3, ""],
+            "best_cdr3b_edit_similarity": [1.0, "", 0.75, 0.625, ""],
+            "viral_neighbor_status": ["exact", "none", "near", "near", "none"],
+            "best_viral_cdr3b": ["CASSAAAA", "", "CASSCCAA", "CASSDDDA", ""],
+            "best_viral_source_record": ["vdjdb:1", "", "vdjdb:2", "vdjdb:3", ""],
+            "best_viral_antigen_species": ["CMV", "", "YFV", "EBV", ""],
+            "best_viral_epitope": ["NLVPMVATV", "", "LLWNGPMAV", "GLCTLVAML", ""],
+            "best_viral_hla": ["HLA-A*02:01", "", "HLA-A*02:01", "", ""],
+            "best_viral_hla_annotated": [True, False, True, False, False],
+            "best_viral_vdjdb_score": [3, "", 2, 1, ""],
+        }
+    )
+
+
+def _tcri_all_cell_public_viral_summary() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "dataset_id": ["yost", "yost", "zhang", "zhang"],
+            "patient_id": ["P1", "P1", "P2", "P2"],
             "response": ["R", "R", "NR", "NR"],
-            "relapse": ["N", "N", "N", "N"],
-            "figure4_row_id": [1, 2, 3, 4],
-            "cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSCCCC", "CASSDDDD"],
-            "figure4_specificity": ["MANA", "Viral (CMV)", "MANA", "Viral (EBV)"],
-            "figure4_specificity_group": ["MANA", "Viral", "MANA", "Viral"],
-            "cell_count": [4, 3, 2, 1],
-            "public_viral_beta_neighbor_count": [1, 1, 1, 0],
-            "nearest_cdr3b_edit_distance": [0, 2, 3, ""],
-            "best_cdr3b_edit_similarity": [1.0, 0.75, 0.625, ""],
-            "viral_neighbor_status": ["exact", "near", "near", "none"],
-            "best_viral_cdr3b": ["CASSAAAA", "CASSBBAA", "CASSCCCA", ""],
-            "best_viral_source_record": ["vdjdb:1", "vdjdb:2", "vdjdb:3", ""],
-            "best_viral_antigen_species": ["CMV", "YFV", "EBV", ""],
-            "best_viral_epitope": ["NLVPMVATV", "LLWNGPMAV", "GLCTLVAML", ""],
-            "best_viral_hla": ["HLA-A*02:01", "HLA-A*02:01", "", ""],
-            "best_viral_hla_annotated": [True, True, False, False],
-            "best_viral_vdjdb_score": [3, 2, 1, ""],
+            "treatment": ["pre", "post", "pre", "post"],
+            "total_beta_chains": [20, 22, 16, 18],
+            "total_cells": [100, 110, 80, 90],
+            "public_viral_exact_beta_chains": [2, 3, 1, 1],
+            "public_viral_exact_cells": [5, 8, 2, 1],
+            "public_viral_exact_beta_chain_fraction": [0.1, 0.136, 0.0625, 0.056],
+            "public_viral_exact_cell_fraction": [0.05, 0.073, 0.025, 0.011],
+            "public_viral_neighbor_beta_chains": [2, 3, 1, 1],
+            "public_viral_neighbor_cells": [5, 8, 2, 1],
+            "public_viral_neighbor_beta_chain_fraction": [0.1, 0.136, 0.0625, 0.056],
+            "public_viral_neighbor_cell_fraction": [0.05, 0.073, 0.025, 0.011],
+            "overall_shannon_entropy": [2.0, 2.4, 1.8, 2.1],
+            "overall_effective_beta_chains": [7.4, 11.0, 6.0, 8.2],
+            "overall_top_cell_fraction": [0.2, 0.18, 0.3, 0.24],
+            "public_viral_exact_shannon_entropy": [0.5, 0.9, 0.0, 0.0],
+            "public_viral_exact_effective_beta_chains": [1.6, 2.5, 1.0, 1.0],
+            "public_viral_exact_top_cell_fraction": [0.8, 0.5, 1.0, 1.0],
         }
     )
 
