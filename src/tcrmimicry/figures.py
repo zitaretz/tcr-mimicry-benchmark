@@ -2568,8 +2568,15 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         + "/"
         + plot_df["figure4_specificity_group"].replace("", "NA")
     )
+    if "best_viral_hla_annotated" not in plot_df:
+        plot_df["best_viral_hla_annotated"] = False
+    plot_df["plot_status"] = plot_df["viral_neighbor_status"]
+    exact = plot_df["viral_neighbor_status"].eq("exact")
+    hla_annotated = plot_df["best_viral_hla_annotated"].map(_truthy)
+    plot_df.loc[exact & hla_annotated, "plot_status"] = "exact_hla_annotated"
+    plot_df.loc[exact & ~hla_annotated, "plot_status"] = "exact_hla_missing"
 
-    status_order = ["exact", "near", "none"]
+    status_order = ["exact_hla_annotated", "exact_hla_missing", "near", "none"]
     group_order = [
         group
         for group in ("R/MANA", "R/Viral", "NR/MANA", "NR/Viral")
@@ -2577,7 +2584,7 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     ]
     group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
     counts = (
-        plot_df.groupby(["group", "viral_neighbor_status"])
+        plot_df.groupby(["group", "plot_status"])
         .size()
         .unstack(fill_value=0)
         .reindex(index=group_order, columns=status_order, fill_value=0)
@@ -2588,8 +2595,18 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     import matplotlib.pyplot as plt
 
     figure, axis = plt.subplots(figsize=(7.0, 4.3), layout="constrained")
-    colors = {"exact": "#238b45", "near": "#2c7fb8", "none": "#d9d9d9"}
-    labels = {"exact": "exact public viral beta", "near": "1-3 edits", "none": ">3 edits"}
+    colors = {
+        "exact_hla_annotated": "#238b45",
+        "exact_hla_missing": "#9e9ac8",
+        "near": "#2c7fb8",
+        "none": "#d9d9d9",
+    }
+    labels = {
+        "exact_hla_annotated": "exact beta + viral HLA",
+        "exact_hla_missing": "exact beta, viral HLA missing",
+        "near": "1-3 edits",
+        "none": ">3 edits",
+    }
     bottom = [0] * len(counts)
     positions = list(range(len(counts)))
     for status in status_order:

@@ -1543,7 +1543,8 @@ def _tcri_public_viral_overlay() -> pd.DataFrame:
             "best_viral_source_record": ["vdjdb:1", "vdjdb:2", "vdjdb:3", ""],
             "best_viral_antigen_species": ["CMV", "YFV", "EBV", ""],
             "best_viral_epitope": ["NLVPMVATV", "LLWNGPMAV", "GLCTLVAML", ""],
-            "best_viral_hla": ["HLA-A*02:01"] * 3 + [""],
+            "best_viral_hla": ["HLA-A*02:01", "HLA-A*02:01", "", ""],
+            "best_viral_hla_annotated": [True, True, False, False],
             "best_viral_vdjdb_score": [3, 2, 1, ""],
         }
     )
