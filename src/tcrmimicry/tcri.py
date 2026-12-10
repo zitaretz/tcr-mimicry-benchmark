@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import tarfile
 from collections.abc import Mapping
@@ -189,6 +190,21 @@ TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS = (
     "best_viral_hla",
     "best_viral_hla_annotated",
     "best_viral_vdjdb_score",
+)
+
+TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS = (
+    "patient_id",
+    "response",
+    "relapse",
+    "figure4_specificity_group",
+    "total_beta_chains",
+    "total_cells",
+    "exact_hla_annotated_beta_chains",
+    "exact_hla_annotated_cells",
+    "exact_hla_annotated_cell_fraction",
+    "exact_hla_annotated_shannon_entropy",
+    "exact_hla_annotated_effective_beta_chains",
+    "exact_hla_annotated_top_cell_fraction",
 )
 
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
@@ -896,6 +912,51 @@ def build_tcri_public_viral_overlay(
     )
 
 
+def build_tcri_public_viral_diversity(overlay: pd.DataFrame) -> pd.DataFrame:
+    """Summarize cell burden and diversity of strict exact-HLA viral beta reuse."""
+    if overlay.empty:
+        return pd.DataFrame(columns=TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS)
+
+    data = overlay.copy()
+    data["cell_count"] = pd.to_numeric(data["cell_count"], errors="coerce").fillna(0)
+    if "best_viral_hla_annotated" not in data:
+        data["best_viral_hla_annotated"] = False
+    data["best_viral_hla_annotated"] = data["best_viral_hla_annotated"].map(_truthy)
+
+    rows = []
+    key_columns = ["patient_id", "response", "relapse", "figure4_specificity_group"]
+    for key, group in data.groupby(key_columns, sort=True):
+        strict = group.loc[
+            group["viral_neighbor_status"].eq("exact")
+            & group["best_viral_hla_annotated"]
+        ].copy()
+        total_cells = int(group["cell_count"].sum())
+        strict_cells = pd.to_numeric(strict["cell_count"], errors="coerce").fillna(0)
+        exact_cells = int(strict_cells.sum())
+        entropy = _shannon_entropy(strict_cells.tolist())
+        rows.append(
+            {
+                **dict(zip(key_columns, key)),
+                "total_beta_chains": int(group.shape[0]),
+                "total_cells": total_cells,
+                "exact_hla_annotated_beta_chains": int(strict.shape[0]),
+                "exact_hla_annotated_cells": exact_cells,
+                "exact_hla_annotated_cell_fraction": (
+                    exact_cells / total_cells if total_cells else 0.0
+                ),
+                "exact_hla_annotated_shannon_entropy": entropy,
+                "exact_hla_annotated_effective_beta_chains": (
+                    math.exp(entropy) if exact_cells else 0.0
+                ),
+                "exact_hla_annotated_top_cell_fraction": (
+                    float(strict_cells.max() / exact_cells) if exact_cells else 0.0
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS)
+
+
 def _path_feature_hits(path: str) -> dict[str, bool]:
     text = path.lower()
     compact_text = text.replace("_", "").replace("-", "").replace(" ", "")
@@ -978,6 +1039,22 @@ def _count_group(data: pd.DataFrame, column: str, value: str) -> int:
     if column not in data:
         return 0
     return int(data[column].eq(value).sum())
+
+
+def _truthy(value: object) -> bool:
+    return str(value).strip().lower() in {"1", "true", "t", "yes", "y"}
+
+
+def _shannon_entropy(counts: list[float]) -> float:
+    total = sum(count for count in counts if count > 0)
+    if total <= 0:
+        return 0.0
+
+    return -sum(
+        (count / total) * math.log(count / total)
+        for count in counts
+        if count > 0
+    )
 
 
 def _figure4_clones_from_cell_context(cell_context: pd.DataFrame) -> pd.DataFrame:

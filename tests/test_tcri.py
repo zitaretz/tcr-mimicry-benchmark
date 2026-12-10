@@ -17,6 +17,7 @@ from tcrmimicry.tcri import (
     TCRI_MANA_VIRAL_DISTANCE_NULL_SUMMARY_COLUMNS,
     TCRI_MANA_VIRAL_PATIENT_SUMMARY_COLUMNS,
     TCRI_NSCLC_CANDIDATE_FILE_COLUMNS,
+    TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS,
     TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_antigen_cell_type_composition,
@@ -29,6 +30,7 @@ from tcrmimicry.tcri import (
     build_tcri_mana_viral_distances,
     build_tcri_mana_viral_patient_summary,
     build_tcri_nsclc_candidate_files,
+    build_tcri_public_viral_diversity,
     build_tcri_public_viral_overlay,
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
@@ -622,6 +624,37 @@ def test_build_tcri_public_viral_overlay_marks_exact_near_and_absent() -> None:
     assert viral["public_viral_beta_neighbor_count"] == 0
     assert viral["viral_neighbor_status"] == "none"
     assert viral["nearest_cdr3b_edit_distance"] == ""
+
+
+def test_build_tcri_public_viral_diversity_weights_exact_hla_reuse_by_cells() -> None:
+    diversity = build_tcri_public_viral_diversity(
+        pd.DataFrame(
+            {
+                "patient_id": ["MD01-004", "MD01-004", "MD01-004", "MD043-011"],
+                "response": ["NR", "NR", "NR", "R"],
+                "relapse": ["N", "N", "N", "Y"],
+                "figure4_specificity_group": ["MANA", "MANA", "MANA", "MANA"],
+                "cell_count": [4, 1, 5, 7],
+                "viral_neighbor_status": ["exact", "exact", "near", "none"],
+                "best_viral_hla_annotated": [True, "true", False, False],
+            }
+        )
+    )
+
+    assert list(diversity.columns) == list(TCRI_PUBLIC_VIRAL_DIVERSITY_COLUMNS)
+
+    md01 = diversity.loc[diversity["patient_id"].eq("MD01-004")].iloc[0]
+    assert md01["total_beta_chains"] == 3
+    assert md01["total_cells"] == 10
+    assert md01["exact_hla_annotated_beta_chains"] == 2
+    assert md01["exact_hla_annotated_cells"] == 5
+    assert md01["exact_hla_annotated_cell_fraction"] == 0.5
+    assert round(md01["exact_hla_annotated_effective_beta_chains"], 3) == 1.649
+    assert md01["exact_hla_annotated_top_cell_fraction"] == 0.8
+
+    md043 = diversity.loc[diversity["patient_id"].eq("MD043-011")].iloc[0]
+    assert md043["exact_hla_annotated_cells"] == 0
+    assert md043["exact_hla_annotated_effective_beta_chains"] == 0.0
 
 
 def _tcri_cell_context_for_distances() -> pd.DataFrame:

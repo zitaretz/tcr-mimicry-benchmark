@@ -2575,6 +2575,10 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     hla_annotated = plot_df["best_viral_hla_annotated"].map(_truthy)
     plot_df.loc[exact & hla_annotated, "plot_status"] = "exact_hla_annotated"
     plot_df.loc[exact & ~hla_annotated, "plot_status"] = "exact_hla_missing"
+    plot_df["cell_count"] = pd.to_numeric(
+        plot_df.get("cell_count", 0),
+        errors="coerce",
+    ).fillna(0.0)
 
     status_order = ["exact_hla_annotated", "exact_hla_missing", "near", "none"]
     group_order = [
@@ -2585,7 +2589,8 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     group_order.extend(sorted(set(plot_df["group"]) - set(group_order)))
     counts = (
         plot_df.groupby(["group", "plot_status"])
-        .size()
+        ["cell_count"]
+        .sum()
         .unstack(fill_value=0)
         .reindex(index=group_order, columns=status_order, fill_value=0)
     )
@@ -2625,11 +2630,9 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         )
         bottom = [left + right for left, right in zip(bottom, values)]
 
-    group_labels = [
-        f"{group}\nn={int(totals.loc[group])}" for group in fractions.index
-    ]
+    group_labels = [f"{group}\nn={int(totals.loc[group])} cells" for group in fractions.index]
     axis.set_xticks(positions, labels=group_labels, rotation=30, ha="right")
-    axis.set_ylabel("Fraction of Figure 4 beta chains")
+    axis.set_ylabel("Fraction of Figure 4-mapped cells")
     axis.set_ylim(0, 1)
     axis.yaxis.set_major_formatter(PercentFormatter(xmax=1.0))
     axis.set_title(
@@ -2639,7 +2642,12 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
     )
     axis.grid(axis="y", alpha=0.18, linewidth=0.8)
     axis.set_axisbelow(True)
-    axis.legend(frameon=False, fontsize=8)
+    axis.legend(
+        bbox_to_anchor=(1.01, 1.0),
+        frameon=False,
+        loc="upper left",
+        fontsize=8,
+    )
     for spine in ("top", "right"):
         axis.spines[spine].set_visible(False)
 

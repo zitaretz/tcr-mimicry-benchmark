@@ -560,9 +560,9 @@ def test_plot_tcri_nsclc_public_viral_overlay_writes_png(tmp_path: Path) -> None
     figure = plot_tcri_nsclc_public_viral_overlay(_tcri_public_viral_overlay())
 
     axis = figure.axes[0]
-    assert axis.containers[0].patches[0].get_height() == 0.5
-    assert axis.get_ylabel() == "Fraction of Figure 4 beta chains"
-    assert axis.get_xticklabels()[0].get_text() == "R/MANA\nn=2"
+    assert axis.containers[0].patches[0].get_height() == 4 / 7
+    assert axis.get_ylabel() == "Fraction of Figure 4-mapped cells"
+    assert axis.get_xticklabels()[0].get_text() == "R/MANA\nn=7 cells"
 
     out = save_tcri_nsclc_public_viral_overlay_figure(
         figure,

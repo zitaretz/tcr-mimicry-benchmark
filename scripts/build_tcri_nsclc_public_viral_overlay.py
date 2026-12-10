@@ -10,7 +10,10 @@ from tcrmimicry.figures import (
     save_tcri_nsclc_public_viral_overlay_figure,
 )
 from tcrmimicry.io import read_table
-from tcrmimicry.tcri import build_tcri_public_viral_overlay
+from tcrmimicry.tcri import (
+    build_tcri_public_viral_diversity,
+    build_tcri_public_viral_overlay,
+)
 
 
 def main() -> None:
@@ -40,6 +43,12 @@ def main() -> None:
         help="Output TSV path for the Figure 4 public viral overlay.",
     )
     parser.add_argument(
+        "--diversity-out",
+        type=Path,
+        default=Path("results/tables/tcri_nsclc_public_viral_diversity.tsv"),
+        help="Output TSV path for strict exact-HLA public viral diversity.",
+    )
+    parser.add_argument(
         "--figure-out",
         type=Path,
         default=Path("results/figures/tcri_nsclc_public_viral_overlay.png"),
@@ -53,9 +62,12 @@ def main() -> None:
         max_cdr3b_edit_distance=args.max_cdr3b_edit_distance,
     )
     figure = plot_tcri_nsclc_public_viral_overlay(overlay)
+    diversity = build_tcri_public_viral_diversity(overlay)
 
     args.overlay_out.parent.mkdir(parents=True, exist_ok=True)
+    args.diversity_out.parent.mkdir(parents=True, exist_ok=True)
     overlay.to_csv(args.overlay_out, sep="\t", index=False)
+    diversity.to_csv(args.diversity_out, sep="\t", index=False)
     save_tcri_nsclc_public_viral_overlay_figure(figure, args.figure_out)
 
 
