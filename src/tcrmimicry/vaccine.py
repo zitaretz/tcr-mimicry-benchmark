@@ -173,6 +173,67 @@ HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS = (
     "median_top_feature_fraction",
 )
 
+HNSCC_TG4050_VIRAL_BETA_NEIGHBOR_COLUMNS = (
+    "neighbor_id",
+    "neighbor_rank",
+    "patient_id",
+    "top_feature_name",
+    "antigen_code",
+    "feature_class",
+    "tg4050_cdr3a",
+    "tg4050_trav",
+    "tg4050_traj",
+    "tg4050_cdr3b",
+    "tg4050_trbv",
+    "tg4050_trbj",
+    "paired_cell_count",
+    "viral_source_db",
+    "viral_source_record",
+    "viral_complex_id",
+    "viral_epitope",
+    "viral_antigen_species",
+    "viral_hla",
+    "viral_mhc_a",
+    "viral_mhc_b",
+    "viral_cdr3a",
+    "viral_trav",
+    "viral_traj",
+    "viral_cdr3b",
+    "viral_trbv",
+    "viral_trbj",
+    "viral_vdjdb_score",
+    "viral_reference",
+    "cdr3b_match",
+    "trbv_match",
+    "trbj_match",
+    "cdr3b_length_delta",
+    "cdr3b_edit_distance",
+    "cdr3b_edit_similarity",
+)
+
+HNSCC_TG4050_VIRAL_BETA_SUMMARY_COLUMNS = (
+    "patient_id",
+    "top_feature_name",
+    "antigen_code",
+    "feature_class",
+    "alpha_beta_count",
+    "paired_cell_count",
+    "viral_neighbor_alpha_beta_count",
+    "exact_cdr3b_alpha_beta_count",
+    "one_edit_alpha_beta_count",
+    "viral_neighbor_cell_count",
+    "exact_cdr3b_cell_count",
+    "one_edit_cell_count",
+    "viral_neighbor_alpha_beta_fraction",
+    "exact_cdr3b_alpha_beta_fraction",
+    "one_edit_alpha_beta_fraction",
+    "viral_neighbor_cell_fraction",
+    "exact_cdr3b_cell_fraction",
+    "one_edit_cell_fraction",
+    "viral_species_count",
+    "viral_species",
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -764,6 +825,180 @@ def summarize_hnscc_tg4050_antigen_tcrs(
     return pd.DataFrame(rows, columns=HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS)
 
 
+def build_hnscc_tg4050_viral_beta_neighbors(
+    paired_tcrs: pd.DataFrame,
+    viral_tcrs: pd.DataFrame,
+    max_cdr3b_edit_distance: int = 1,
+    neighbors_per_tcr: int = 25,
+) -> pd.DataFrame:
+    """Find exact and one-edit public viral beta-chain neighbors for TG4050 TCRs."""
+    if max_cdr3b_edit_distance < 0:
+        raise ValueError("max_cdr3b_edit_distance must be nonnegative.")
+    if neighbors_per_tcr <= 0:
+        raise ValueError("neighbors_per_tcr must be positive.")
+
+    hnscc = _prepare_hnscc_tg4050_tcrs(paired_tcrs)
+    viral = _prepare_viral_tcrs_for_beta_screen(viral_tcrs)
+    if hnscc.empty or viral.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+    lookup = _build_cdr3b_delete_lookup(viral, max_cdr3b_edit_distance)
+
+    rows = []
+    for tcr_row in hnscc.to_dict("records"):
+        neighbors = _nearest_viral_cdr3b_neighbors(
+            tcr_row["tg4050_cdr3b"],
+            lookup,
+            max_cdr3b_edit_distance,
+        )
+        neighbor_rows = sorted(
+            (
+                _hnscc_tg4050_viral_neighbor_row(
+                    tcr_row,
+                    viral_row,
+                    neighbor_rank=0,
+                )
+                for viral_row in neighbors
+            ),
+            key=_rcc_vaccine_viral_neighbor_sort_key,
+        )[:neighbors_per_tcr]
+        for neighbor_rank, row in enumerate(neighbor_rows, start=1):
+            rows.append(
+                {
+                    **row,
+                    "neighbor_rank": neighbor_rank,
+                }
+            )
+
+    if not rows:
+        return pd.DataFrame(columns=HNSCC_TG4050_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+    return pd.DataFrame(rows, columns=HNSCC_TG4050_VIRAL_BETA_NEIGHBOR_COLUMNS)
+
+
+def summarize_hnscc_tg4050_viral_beta_neighbors(
+    paired_tcrs: pd.DataFrame,
+    viral_neighbors: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize public viral beta-chain neighbors by TG4050 top tetramer tag."""
+    tcrs = _prepare_hnscc_tg4050_tcrs(paired_tcrs)
+    if tcrs.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_VIRAL_BETA_SUMMARY_COLUMNS)
+
+    score_columns = (
+        "min_cdr3b_edit_distance",
+        "best_cdr3b_edit_similarity",
+        "viral_species_count",
+        "viral_species",
+    )
+    scored = tcrs.copy()
+    scored["min_cdr3b_edit_distance"] = pd.NA
+    scored["best_cdr3b_edit_similarity"] = 0.0
+    scored["viral_species_count"] = 0
+    scored["viral_species"] = ""
+
+    clone_keys = [
+        "patient_id",
+        "top_feature_name",
+        "antigen_code",
+        "feature_class",
+        "tg4050_cdr3a",
+        "tg4050_trav",
+        "tg4050_traj",
+        "tg4050_cdr3b",
+        "tg4050_trbv",
+        "tg4050_trbj",
+    ]
+    if not viral_neighbors.empty:
+        neighbors = viral_neighbors.copy()
+        for column in (*clone_keys, "viral_antigen_species"):
+            if column not in neighbors:
+                neighbors[column] = ""
+            neighbors[column] = neighbors[column].fillna("").astype(str).str.strip()
+        for column in ("cdr3b_edit_distance", "cdr3b_edit_similarity"):
+            if column not in neighbors:
+                neighbors[column] = pd.NA
+            neighbors[column] = pd.to_numeric(neighbors[column], errors="coerce")
+
+        stats = (
+            neighbors.groupby(clone_keys, sort=False)
+            .apply(_hnscc_tg4050_neighbor_summary, include_groups=False)
+            .reset_index()
+        )
+        scored = scored.merge(
+            stats,
+            on=clone_keys,
+            how="left",
+            suffixes=("", "_observed"),
+        )
+        for column in score_columns:
+            scored[column] = scored[f"{column}_observed"].fillna(scored[column])
+            scored = scored.drop(columns=f"{column}_observed")
+
+    scored["viral_beta_status"] = scored["min_cdr3b_edit_distance"].map(
+        _rcc_viral_beta_status
+    )
+
+    rows = []
+    for keys, group in scored.groupby(
+        ["patient_id", "top_feature_name", "antigen_code", "feature_class"],
+        sort=True,
+    ):
+        patient_id, top_feature_name, antigen_code, feature_class = keys
+        exact = group["viral_beta_status"].eq("exact")
+        one_edit = group["viral_beta_status"].eq("one_edit")
+        neighbor = exact | one_edit
+        total_cell_count = int(group["paired_cell_count"].sum())
+        exact_cell_count = int(group.loc[exact, "paired_cell_count"].sum())
+        one_edit_cell_count = int(group.loc[one_edit, "paired_cell_count"].sum())
+        species = sorted(
+            {
+                species
+                for value in group["viral_species"].fillna("").astype(str)
+                for species in value.split(";")
+                if species
+            }
+        )
+        rows.append(
+            {
+                "patient_id": patient_id,
+                "top_feature_name": top_feature_name,
+                "antigen_code": antigen_code,
+                "feature_class": feature_class,
+                "alpha_beta_count": int(group.shape[0]),
+                "paired_cell_count": total_cell_count,
+                "viral_neighbor_alpha_beta_count": int(neighbor.sum()),
+                "exact_cdr3b_alpha_beta_count": int(exact.sum()),
+                "one_edit_alpha_beta_count": int(one_edit.sum()),
+                "viral_neighbor_cell_count": exact_cell_count + one_edit_cell_count,
+                "exact_cdr3b_cell_count": exact_cell_count,
+                "one_edit_cell_count": one_edit_cell_count,
+                "viral_neighbor_alpha_beta_fraction": float(neighbor.mean()),
+                "exact_cdr3b_alpha_beta_fraction": float(exact.mean()),
+                "one_edit_alpha_beta_fraction": float(one_edit.mean()),
+                "viral_neighbor_cell_fraction": (
+                    (exact_cell_count + one_edit_cell_count) / total_cell_count
+                    if total_cell_count
+                    else float("nan")
+                ),
+                "exact_cdr3b_cell_fraction": (
+                    exact_cell_count / total_cell_count
+                    if total_cell_count
+                    else float("nan")
+                ),
+                "one_edit_cell_fraction": (
+                    one_edit_cell_count / total_cell_count
+                    if total_cell_count
+                    else float("nan")
+                ),
+                "viral_species_count": len(species),
+                "viral_species": ";".join(species),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=HNSCC_TG4050_VIRAL_BETA_SUMMARY_COLUMNS)
+
+
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
     """Normalize Braun RCC vaccine-expanded DTH TRB clonotypes."""
     if clonotypes.empty:
@@ -1172,6 +1407,73 @@ def _pdac_vaccine_alpha_beta_clones(paired_tcrs: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _prepare_hnscc_tg4050_tcrs(paired_tcrs: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "patient_id",
+        "top_feature_name",
+        "antigen_code",
+        "feature_class",
+        "cdr3a",
+        "trav",
+        "traj",
+        "cdr3b",
+        "trbv",
+        "trbj",
+    )
+    output_columns = (
+        "patient_id",
+        "top_feature_name",
+        "antigen_code",
+        "feature_class",
+        "tg4050_cdr3a",
+        "tg4050_trav",
+        "tg4050_traj",
+        "tg4050_cdr3b",
+        "tg4050_trbv",
+        "tg4050_trbj",
+        "paired_cell_count",
+    )
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=output_columns)
+
+    tcrs = paired_tcrs.copy()
+    for column in ("cdr3a", "cdr3b"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].map(_clean_cdr3)
+    for column in ("trav", "traj", "trbv", "trbj"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].map(_clean_tcr_gene)
+    for column in ("patient_id", "top_feature_name", "antigen_code", "feature_class"):
+        if column not in tcrs:
+            tcrs[column] = ""
+        tcrs[column] = tcrs[column].fillna("").astype(str).str.strip()
+
+    complete = tcrs.loc[tcrs[list(columns)].ne("").all(axis=1), list(columns)]
+    if complete.empty:
+        return pd.DataFrame(columns=output_columns)
+
+    return (
+        complete.groupby(list(columns), sort=False)
+        .size()
+        .rename("paired_cell_count")
+        .reset_index()
+        .rename(
+            columns={
+                "cdr3a": "tg4050_cdr3a",
+                "trav": "tg4050_trav",
+                "traj": "tg4050_traj",
+                "cdr3b": "tg4050_cdr3b",
+                "trbv": "tg4050_trbv",
+                "trbj": "tg4050_trbj",
+            }
+        )
+        .loc[:, output_columns]
+        .reset_index(drop=True)
+    )
+
+
 def _read_hnscc_tg4050_top_features(
     raw_dir: Path,
     gex_sample_accession: str,
@@ -1412,6 +1714,34 @@ def _rcc_vaccine_viral_neighbor_row(
     }
 
 
+def _hnscc_tg4050_viral_neighbor_row(
+    tcr_row: dict[str, object],
+    viral_row: dict[str, object],
+    neighbor_rank: int,
+) -> dict[str, object]:
+    trbv_match = _shared_match(tcr_row["tg4050_trbv"], viral_row["viral_trbv"])
+    trbj_match = _shared_match(tcr_row["tg4050_trbj"], viral_row["viral_trbj"])
+    return {
+        "neighbor_id": _hnscc_tg4050_neighbor_id(
+            tcr_row["patient_id"],
+            tcr_row["top_feature_name"],
+            tcr_row["tg4050_cdr3a"],
+            tcr_row["tg4050_trav"],
+            tcr_row["tg4050_traj"],
+            tcr_row["tg4050_cdr3b"],
+            tcr_row["tg4050_trbv"],
+            tcr_row["tg4050_trbj"],
+            viral_row["viral_source_record"],
+        ),
+        "neighbor_rank": neighbor_rank,
+        **tcr_row,
+        **viral_row,
+        "cdr3b_match": int(viral_row["cdr3b_edit_distance"]) == 0,
+        "trbv_match": trbv_match,
+        "trbj_match": trbj_match,
+    }
+
+
 def _build_cdr3b_delete_lookup(
     viral: pd.DataFrame,
     max_cdr3b_edit_distance: int,
@@ -1558,6 +1888,20 @@ def _rcc_neighbor_summary(group: pd.DataFrame) -> pd.Series:
             "viral_neighbor_count": len(group),
             "exact_cdr3b_neighbor_count": int(distances.eq(0).sum()),
             "one_edit_neighbor_count": int(distances.eq(1).sum()),
+            "min_cdr3b_edit_distance": int(distances.min()),
+            "best_cdr3b_edit_similarity": float(similarities.max()),
+            "viral_species_count": len(species),
+            "viral_species": ";".join(species),
+        }
+    )
+
+
+def _hnscc_tg4050_neighbor_summary(group: pd.DataFrame) -> pd.Series:
+    species = sorted(set(group["viral_antigen_species"]) - {""})
+    distances = pd.to_numeric(group["cdr3b_edit_distance"], errors="coerce")
+    similarities = pd.to_numeric(group["cdr3b_edit_similarity"], errors="coerce")
+    return pd.Series(
+        {
             "min_cdr3b_edit_distance": int(distances.min()),
             "best_cdr3b_edit_similarity": float(similarities.max()),
             "viral_species_count": len(species),
@@ -1771,3 +2115,33 @@ def _rcc_neighbor_id(
         f"{patient_id}|{cdr3b}|{viral_source_record}".encode()
     ).hexdigest()[:12]
     return f"rcc_viral_beta:{digest}"
+
+
+def _hnscc_tg4050_neighbor_id(
+    patient_id: object,
+    top_feature_name: object,
+    cdr3a: object,
+    trav: object,
+    traj: object,
+    cdr3b: object,
+    trbv: object,
+    trbj: object,
+    viral_source_record: object,
+) -> str:
+    digest = hashlib.sha1(
+        "|".join(
+            str(value)
+            for value in (
+                patient_id,
+                top_feature_name,
+                cdr3a,
+                trav,
+                traj,
+                cdr3b,
+                trbv,
+                trbj,
+                viral_source_record,
+            )
+        ).encode()
+    ).hexdigest()[:12]
+    return f"hnscc_tg4050_viral_beta:{digest}"
