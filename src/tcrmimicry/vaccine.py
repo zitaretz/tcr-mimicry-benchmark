@@ -132,6 +132,47 @@ PDAC_VACCINE_RECALL_VIRAL_EXPANSION_SENSITIVITY_COLUMNS = (
     *PDAC_VACCINE_RECALL_VIRAL_ENRICHMENT_COLUMNS,
 )
 
+HNSCC_TG4050_PAIRED_TCR_COLUMNS = (
+    "cell_id",
+    "sample_accession",
+    "gex_sample_accession",
+    "barcode",
+    "top_feature_name",
+    "top_feature_count",
+    "top_feature_fraction",
+    "patient_id",
+    "antigen_code",
+    "feature_class",
+    "sample_clonotype_id",
+    "raw_clonotype_id",
+    "clonotype_frequency",
+    "clonotype_proportion",
+    "trav",
+    "traj",
+    "cdr3a",
+    "trbv",
+    "trbj",
+    "cdr3b",
+    "tra_umis",
+    "trb_umis",
+    "tra_reads",
+    "trb_reads",
+)
+
+HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS = (
+    "patient_id",
+    "top_feature_name",
+    "antigen_code",
+    "feature_class",
+    "paired_cell_count",
+    "paired_clonotype_count",
+    "paired_alpha_beta_count",
+    "paired_beta_count",
+    "top_clonotype_cell_count",
+    "top_clonotype_cell_fraction",
+    "median_top_feature_fraction",
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -212,6 +253,11 @@ _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "pcv": 2,
     "mFOL": 3,
     "followup": 4,
+}
+_HNSCC_TG4050_VIRAL_FEATURES = {
+    "CMV",
+    "FLU",
+    "MVA",
 }
 
 
@@ -632,6 +678,92 @@ def build_pdac_vaccine_recall_viral_expansion_sensitivity(
     )
 
 
+def build_hnscc_tg4050_paired_tcrs(
+    raw_dir: Path,
+    sample_accession: str = "GSM9651079",
+    gex_sample_accession: str = "GSM9651077",
+) -> pd.DataFrame:
+    """Normalize public TG4050 scTCR cells with their top tetramer tag."""
+    contigs = pd.read_csv(
+        _required_raw_path(
+            raw_dir,
+            f"{sample_accession}_SCTCR_filtered_contig_annotations.csv.gz",
+        )
+    )
+    paired = normalize_10x_vdj_contigs(
+        contigs=contigs,
+        clonotypes=_pdac_clonotype_table_from_contigs(contigs),
+        sample={
+            "sample_accession": sample_accession,
+            "gex_sample_accession": gex_sample_accession,
+            "patient_id": "",
+            "ls_status": "",
+            "sort_type": "",
+            "epitope_id": "",
+        },
+    )
+    if paired.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_PAIRED_TCR_COLUMNS)
+
+    top_features = _read_hnscc_tg4050_top_features(raw_dir, gex_sample_accession)
+    paired = (
+        paired.drop(columns=["patient_id", "ls_status", "sort_type", "epitope_id"])
+        .merge(top_features, on="barcode", how="inner")
+        .sort_values(
+            ["top_feature_name", "raw_clonotype_id", "barcode"],
+            ignore_index=True,
+        )
+    )
+    return paired.loc[:, HNSCC_TG4050_PAIRED_TCR_COLUMNS]
+
+
+def summarize_hnscc_tg4050_antigen_tcrs(
+    paired_tcrs: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize paired TG4050 TCR yield by top tetramer tag."""
+    if paired_tcrs.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS)
+
+    tcrs = paired_tcrs.reindex(columns=HNSCC_TG4050_PAIRED_TCR_COLUMNS).fillna("")
+    rows = []
+    for keys, group in tcrs.groupby(
+        ["patient_id", "top_feature_name", "antigen_code", "feature_class"],
+        sort=True,
+    ):
+        patient_id, top_feature_name, antigen_code, feature_class = keys
+        paired_cell_count = len(group)
+        top_clonotype_count = int(group["raw_clonotype_id"].value_counts().max())
+        rows.append(
+            {
+                "patient_id": patient_id,
+                "top_feature_name": top_feature_name,
+                "antigen_code": antigen_code,
+                "feature_class": feature_class,
+                "paired_cell_count": paired_cell_count,
+                "paired_clonotype_count": group["raw_clonotype_id"].nunique(),
+                "paired_alpha_beta_count": group[
+                    ["cdr3a", "trav", "traj", "cdr3b", "trbv", "trbj"]
+                ]
+                .drop_duplicates()
+                .shape[0],
+                "paired_beta_count": group[["cdr3b", "trbv", "trbj"]]
+                .drop_duplicates()
+                .shape[0],
+                "top_clonotype_cell_count": top_clonotype_count,
+                "top_clonotype_cell_fraction": top_clonotype_count
+                / paired_cell_count,
+                "median_top_feature_fraction": float(
+                    pd.to_numeric(
+                        group["top_feature_fraction"],
+                        errors="coerce",
+                    ).median()
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS)
+
+
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
     """Normalize Braun RCC vaccine-expanded DTH TRB clonotypes."""
     if clonotypes.empty:
@@ -1038,6 +1170,132 @@ def _pdac_vaccine_alpha_beta_clones(paired_tcrs: pd.DataFrame) -> pd.DataFrame:
         .rename("paired_cell_count")
         .reset_index()
     )
+
+
+def _read_hnscc_tg4050_top_features(
+    raw_dir: Path,
+    gex_sample_accession: str,
+) -> pd.DataFrame:
+    features = pd.read_csv(
+        _required_raw_path(raw_dir, f"{gex_sample_accession}_TG4050_features.tsv.gz"),
+        sep="\t",
+        header=None,
+        names=["feature_id", "feature_name", "feature_type"],
+    )
+    features["feature_index"] = range(1, len(features) + 1)
+    features = features.loc[
+        features["feature_type"].eq("Antibody Capture"),
+        ["feature_index", "feature_name"],
+    ].copy()
+
+    barcodes = pd.read_csv(
+        _required_raw_path(raw_dir, f"{gex_sample_accession}_TG4050_barcodes.tsv.gz"),
+        sep="\t",
+        header=None,
+        names=["barcode"],
+    )
+    barcodes["barcode_index"] = range(1, len(barcodes) + 1)
+
+    counts = _read_hnscc_tg4050_feature_matrix(
+        _required_raw_path(raw_dir, f"{gex_sample_accession}_TG4050_matrix.mtx.gz"),
+        antibody_feature_indices=set(features["feature_index"]),
+    )
+    if counts.empty:
+        return pd.DataFrame(
+            columns=(
+                "barcode",
+                "top_feature_name",
+                "top_feature_count",
+                "top_feature_fraction",
+                "patient_id",
+                "antigen_code",
+                "feature_class",
+            )
+        )
+
+    counts = counts.merge(features, on="feature_index", how="inner").merge(
+        barcodes,
+        on="barcode_index",
+        how="inner",
+    )
+    totals = (
+        counts.groupby("barcode", sort=False)["feature_count"]
+        .sum()
+        .rename("feature_total")
+    )
+    top = (
+        counts.sort_values(
+            ["barcode", "feature_count", "feature_name"],
+            ascending=[True, False, True],
+        )
+        .drop_duplicates("barcode", keep="first")
+        .merge(totals, on="barcode", how="left")
+    )
+    parsed = top["feature_name"].map(_parse_hnscc_tg4050_feature)
+    top["patient_id"] = [value[0] for value in parsed]
+    top["antigen_code"] = [value[1] for value in parsed]
+    top["feature_class"] = [
+        "viral_control"
+        if antigen_code in _HNSCC_TG4050_VIRAL_FEATURES
+        else "vaccine_neoantigen"
+        for antigen_code in top["antigen_code"]
+    ]
+    top["top_feature_fraction"] = (
+        top["feature_count"] / top["feature_total"]
+    ).fillna(0.0)
+    top = top.rename(
+        columns={
+            "feature_name": "top_feature_name",
+            "feature_count": "top_feature_count",
+        }
+    )
+    return top.loc[
+        :,
+        [
+            "barcode",
+            "top_feature_name",
+            "top_feature_count",
+            "top_feature_fraction",
+            "patient_id",
+            "antigen_code",
+            "feature_class",
+        ],
+    ]
+
+
+def _read_hnscc_tg4050_feature_matrix(
+    matrix_path: Path,
+    antibody_feature_indices: set[int],
+) -> pd.DataFrame:
+    chunks = []
+    reader = pd.read_csv(
+        matrix_path,
+        sep=" ",
+        header=None,
+        names=["feature_index", "barcode_index", "feature_count"],
+        skiprows=3,
+        compression="gzip",
+        chunksize=1_000_000,
+    )
+    for chunk in reader:
+        chunk = chunk.loc[chunk["feature_index"].isin(antibody_feature_indices)]
+        if not chunk.empty:
+            chunks.append(chunk)
+
+    if not chunks:
+        return pd.DataFrame(
+            columns=["feature_index", "barcode_index", "feature_count"]
+        )
+
+    return pd.concat(chunks, ignore_index=True)
+
+
+def _parse_hnscc_tg4050_feature(feature_name: object) -> tuple[str, str]:
+    parts = str(feature_name).strip().split("-")
+    if len(parts) < 2:
+        return "", ""
+
+    return f"TG4050-{parts[0]}", "-".join(parts[1:])
 
 
 def _prepare_rcc_vaccine_tcrs(expanded_tcrs: pd.DataFrame) -> pd.DataFrame:
