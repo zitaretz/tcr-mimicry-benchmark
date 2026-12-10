@@ -2589,10 +2589,13 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         .unstack(fill_value=0)
         .reindex(index=group_order, columns=status_order, fill_value=0)
     )
+    totals = counts.sum(axis=1)
+    fractions = counts.div(totals.replace(0, 1), axis=0)
 
     _use_matplotlib_agg()
 
     import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
 
     figure, axis = plt.subplots(figsize=(7.0, 4.3), layout="constrained")
     colors = {
@@ -2607,10 +2610,10 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         "near": "1-3 edits",
         "none": ">3 edits",
     }
-    bottom = [0] * len(counts)
-    positions = list(range(len(counts)))
+    bottom = [0.0] * len(fractions)
+    positions = list(range(len(fractions)))
     for status in status_order:
-        values = counts[status].astype(int).tolist()
+        values = fractions[status].astype(float).tolist()
         axis.bar(
             positions,
             values,
@@ -2622,8 +2625,13 @@ def plot_tcri_nsclc_public_viral_overlay(overlay: pd.DataFrame) -> Figure:
         )
         bottom = [left + right for left, right in zip(bottom, values)]
 
-    axis.set_xticks(positions, labels=counts.index.tolist(), rotation=30, ha="right")
-    axis.set_ylabel("Figure 4 beta chains")
+    group_labels = [
+        f"{group}\nn={int(totals.loc[group])}" for group in fractions.index
+    ]
+    axis.set_xticks(positions, labels=group_labels, rotation=30, ha="right")
+    axis.set_ylabel("Fraction of Figure 4 beta chains")
+    axis.set_ylim(0, 1)
+    axis.yaxis.set_major_formatter(PercentFormatter(xmax=1.0))
     axis.set_title(
         "TCRi NSCLC MANA/Viral chains near public viral TCRs",
         weight="bold",

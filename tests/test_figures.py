@@ -559,6 +559,11 @@ def test_plot_tcri_nsclc_mana_viral_distance_null_writes_png(
 def test_plot_tcri_nsclc_public_viral_overlay_writes_png(tmp_path: Path) -> None:
     figure = plot_tcri_nsclc_public_viral_overlay(_tcri_public_viral_overlay())
 
+    axis = figure.axes[0]
+    assert axis.containers[0].patches[0].get_height() == 0.5
+    assert axis.get_ylabel() == "Fraction of Figure 4 beta chains"
+    assert axis.get_xticklabels()[0].get_text() == "R/MANA\nn=2"
+
     out = save_tcri_nsclc_public_viral_overlay_figure(
         figure,
         tmp_path / TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT,
@@ -1527,25 +1532,49 @@ def _tcri_mana_viral_distance_null_summary() -> pd.DataFrame:
 def _tcri_public_viral_overlay() -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "patient_id": ["MD01-004", "MD01-005", "MD043-003", "MD01-004"],
-            "response": ["R", "R", "NR", "NR"],
-            "relapse": ["N", "N", "N", "N"],
-            "figure4_row_id": [1, 2, 3, 4],
-            "cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSCCCC", "CASSDDDD"],
-            "figure4_specificity": ["MANA", "Viral (CMV)", "MANA", "Viral (EBV)"],
-            "figure4_specificity_group": ["MANA", "Viral", "MANA", "Viral"],
-            "cell_count": [4, 3, 2, 1],
-            "public_viral_beta_neighbor_count": [1, 1, 1, 0],
-            "nearest_cdr3b_edit_distance": [0, 2, 3, ""],
-            "best_cdr3b_edit_similarity": [1.0, 0.75, 0.625, ""],
-            "viral_neighbor_status": ["exact", "near", "near", "none"],
-            "best_viral_cdr3b": ["CASSAAAA", "CASSBBAA", "CASSCCCA", ""],
-            "best_viral_source_record": ["vdjdb:1", "vdjdb:2", "vdjdb:3", ""],
-            "best_viral_antigen_species": ["CMV", "YFV", "EBV", ""],
-            "best_viral_epitope": ["NLVPMVATV", "LLWNGPMAV", "GLCTLVAML", ""],
-            "best_viral_hla": ["HLA-A*02:01", "HLA-A*02:01", "", ""],
-            "best_viral_hla_annotated": [True, True, False, False],
-            "best_viral_vdjdb_score": [3, 2, 1, ""],
+            "patient_id": [
+                "MD01-004",
+                "MD01-004",
+                "MD01-005",
+                "MD043-003",
+                "MD043-011",
+            ],
+            "response": ["R", "R", "R", "NR", "NR"],
+            "relapse": ["N", "N", "N", "N", "Y"],
+            "figure4_row_id": [1, 2, 3, 4, 5],
+            "cdr3_beta": [
+                "CASSAAAA",
+                "CASSBBBB",
+                "CASSCCCC",
+                "CASSDDDD",
+                "CASSEEEE",
+            ],
+            "figure4_specificity": [
+                "MANA",
+                "MANA",
+                "Viral (CMV)",
+                "MANA",
+                "Viral (EBV)",
+            ],
+            "figure4_specificity_group": [
+                "MANA",
+                "MANA",
+                "Viral",
+                "MANA",
+                "Viral",
+            ],
+            "cell_count": [4, 3, 3, 2, 1],
+            "public_viral_beta_neighbor_count": [1, 0, 1, 1, 0],
+            "nearest_cdr3b_edit_distance": [0, "", 2, 3, ""],
+            "best_cdr3b_edit_similarity": [1.0, "", 0.75, 0.625, ""],
+            "viral_neighbor_status": ["exact", "none", "near", "near", "none"],
+            "best_viral_cdr3b": ["CASSAAAA", "", "CASSCCAA", "CASSDDDA", ""],
+            "best_viral_source_record": ["vdjdb:1", "", "vdjdb:2", "vdjdb:3", ""],
+            "best_viral_antigen_species": ["CMV", "", "YFV", "EBV", ""],
+            "best_viral_epitope": ["NLVPMVATV", "", "LLWNGPMAV", "GLCTLVAML", ""],
+            "best_viral_hla": ["HLA-A*02:01", "", "HLA-A*02:01", "", ""],
+            "best_viral_hla_annotated": [True, False, True, False, False],
+            "best_viral_vdjdb_score": [3, "", 2, 1, ""],
         }
     )
 
