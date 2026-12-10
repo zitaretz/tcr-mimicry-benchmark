@@ -4,8 +4,10 @@ import pandas as pd
 
 from tcrmimicry.datasets import (
     FOLLOWUP_DATASET_TRIAGE_COLUMNS,
+    RESPONSE_DATASET_TRIAGE_COLUMNS,
     VACCINE_TCR_DATASET_TRIAGE_COLUMNS,
     build_followup_dataset_triage,
+    build_response_dataset_triage,
     build_vaccine_tcr_dataset_triage,
 )
 
@@ -168,3 +170,115 @@ def test_build_vaccine_tcr_dataset_triage_prioritizes_pre_post_clone_maps() -> N
     assert triage["priority_rank"].tolist() == [1, 2, 3]
     assert triage.loc[0, "priority_score"] > triage.loc[1, "priority_score"]
     assert triage.loc[2, "priority_score"] < 0
+
+
+def test_build_response_dataset_triage_prioritizes_prepost_antigen_outcomes() -> None:
+    triage = build_response_dataset_triage(
+        icb_datasets=pd.DataFrame(
+            [
+                {
+                    "study_id": "tumor_sc",
+                    "short_name": "Tumor scTCR",
+                    "cancer_type": "NSCLC",
+                    "therapy": "anti-PD-1",
+                    "patient_count": 9,
+                    "cd8_cell_count": 100_000,
+                    "paired_alpha_beta": True,
+                    "has_tumor_response": True,
+                    "has_mana_specificity": True,
+                    "has_viral_specificity": True,
+                    "access_status": "public",
+                    "priority_grade": "A",
+                }
+            ]
+        ),
+        vaccine_datasets=pd.DataFrame(
+            [
+                {
+                    "study_id": "on_request_vaccine",
+                    "short_name": "On-request vaccine",
+                    "cancer_type": "melanoma",
+                    "vaccine_platform": "peptide vaccine",
+                    "patient_count": 6,
+                    "tcr_assay": "pre/post scTCR",
+                    "has_pre_vaccine_tcr": True,
+                    "has_post_vaccine_tcr": True,
+                    "has_paired_alpha_beta": False,
+                    "has_peptide_clone_map": True,
+                    "hla_available": True,
+                    "clone_timecourse": False,
+                    "clinical_endpoint": "recurrence",
+                    "access_status": "on_request",
+                    "priority_grade": "C",
+                },
+                {
+                    "study_id": "mapped_vaccine",
+                    "short_name": "Mapped vaccine",
+                    "cancer_type": "PDAC",
+                    "vaccine_platform": "RNA neoantigen vaccine",
+                    "patient_count": 8,
+                    "tcr_assay": "longitudinal bulk TCR-beta plus scTCR",
+                    "has_pre_vaccine_tcr": True,
+                    "has_post_vaccine_tcr": True,
+                    "has_paired_alpha_beta": True,
+                    "has_peptide_clone_map": True,
+                    "hla_available": True,
+                    "clone_timecourse": True,
+                    "clinical_endpoint": "vaccine responder status",
+                    "access_status": "public_check",
+                    "priority_grade": "A",
+                }
+            ]
+        ),
+        followup_datasets=pd.DataFrame(
+            [
+                {
+                    "dataset_id": "ls_background",
+                    "short_name": "LS background",
+                    "disease_context": "Lynch syndrome",
+                    "assay": "bulk TCRseq",
+                    "sample_context": "blood",
+                    "sample_count": 277,
+                    "donor_count": 277,
+                    "paired_alpha_beta": False,
+                    "hla_available": True,
+                    "antigen_specific": False,
+                    "access_status": "done",
+                    "priority_grade": "B",
+                }
+            ]
+        ),
+    )
+
+    assert list(triage.columns) == list(RESPONSE_DATASET_TRIAGE_COLUMNS)
+    assert triage["dataset_id"].tolist() == [
+        "mapped_vaccine",
+        "on_request_vaccine",
+        "tumor_sc",
+        "ls_background",
+    ]
+    assert triage["priority_rank"].tolist() == [1, 2, 3, 4]
+    assert triage.loc[0, "verdict"] == "best_prepost_antigen_test"
+    assert (
+        triage.loc[triage["dataset_id"].eq("tumor_sc"), "verdict"].item()
+        == "antigen_labelled_response_context"
+    )
+    assert triage.loc[triage["dataset_id"].eq("ls_background"), "has_deep_denominator"].item()
+    assert (
+        triage.loc[
+            triage["dataset_id"].eq("on_request_vaccine"),
+            "verdict",
+        ].item()
+        == "controlled_prepost_antigen_test"
+    )
+
+
+def test_build_response_dataset_triage_handles_empty_inputs() -> None:
+    triage = build_response_dataset_triage(
+        pd.DataFrame(),
+        pd.DataFrame(),
+        pd.DataFrame(),
+    )
+
+    assert list(triage.columns) == list(RESPONSE_DATASET_TRIAGE_COLUMNS)
+    assert triage.empty
