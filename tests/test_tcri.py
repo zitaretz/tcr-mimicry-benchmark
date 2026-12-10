@@ -616,6 +616,7 @@ def test_build_tcri_public_viral_overlay_marks_exact_near_and_absent() -> None:
     assert mana["best_cdr3b_edit_similarity"] == 1.0
     assert mana["viral_neighbor_status"] == "exact"
     assert mana["best_viral_source_record"] == "vdjdb:exact-high"
+    assert mana["best_viral_hla_annotated"]
 
     viral = overlay.set_index("figure4_row_id").loc[2]
     assert viral["public_viral_beta_neighbor_count"] == 0

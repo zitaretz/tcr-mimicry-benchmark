@@ -187,6 +187,7 @@ TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS = (
     "best_viral_antigen_species",
     "best_viral_epitope",
     "best_viral_hla",
+    "best_viral_hla_annotated",
     "best_viral_vdjdb_score",
 )
 
@@ -865,6 +866,7 @@ def build_tcri_public_viral_overlay(
             "best_viral_antigen_species": "",
             "best_viral_epitope": "",
             "best_viral_hla": "",
+            "best_viral_hla_annotated": False,
             "best_viral_vdjdb_score": "",
         }
         if hits:
@@ -882,6 +884,7 @@ def build_tcri_public_viral_overlay(
                     "best_viral_antigen_species": best["viral_antigen_species"],
                     "best_viral_epitope": best["viral_epitope"],
                     "best_viral_hla": best["viral_hla"],
+                    "best_viral_hla_annotated": bool(_text(best["viral_hla"])),
                     "best_viral_vdjdb_score": int(best["viral_vdjdb_score"]),
                 }
             )
