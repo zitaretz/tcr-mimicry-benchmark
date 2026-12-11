@@ -49,6 +49,20 @@ already seen before vaccination: 188/610 pre-existing post-vaccine clones
 versus 7,674/24,068 clones not seen pre-vaccine had exact or one-edit VDJdb
 viral beta-chain neighbours (`Fisher p = 0.598`).
 
+## Readable summaries
+
+- [`docs/current_results.md`](docs/current_results.md) explains what the LS,
+  Deng/Vilar, MMRd CRC, vaccine and ICB analyses do and do not show.
+- [`docs/project_brief.md`](docs/project_brief.md) is a one-page scientific
+  narrative for PI/application readers.
+- [`docs/ls_structure_result.md`](docs/ls_structure_result.md) summarizes the
+  RNF43-3/YFV, RNF43-3/CMV and TGFBR2-4/EBV Boltz wrong-pMHC structure triage.
+- [`docs/modeling_strategy.md`](docs/modeling_strategy.md) separates the
+  current sequence/null/Boltz evidence stack from a future supervised mimicry
+  model.
+- [`docs/README.md`](docs/README.md) links the short human-readable documents
+  that are kept in git.
+
 ## Reproduce the local outputs
 
 ```bash
