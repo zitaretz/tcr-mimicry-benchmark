@@ -223,6 +223,45 @@ STRUCTURE_DECOY_CLONE_DECISION_COLUMNS = (
     "has_exact_cdr3b_reuse",
 )
 
+STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS = (
+    "evidence_rank",
+    "support_call",
+    "candidate_rank",
+    "structure_selection_rank",
+    "candidate_id",
+    "boltz_batches",
+    "candidate_tier",
+    "triage_score",
+    "ls_clone_id",
+    "ls_epitope",
+    "viral_antigen_species",
+    "viral_epitope",
+    "exact_cdr3b_reuse",
+    "observed_direction_count",
+    "supported_direction_count",
+    "contested_direction_count",
+    "completed_decoy_count",
+    "ls_tcr_on_viral_iptm",
+    "ls_tcr_on_viral_decoy_iptm_median",
+    "ls_tcr_on_viral_iptm_margin",
+    "ls_tcr_on_viral_cdr3b_jaccard",
+    "viral_tcr_on_ls_iptm",
+    "viral_tcr_on_ls_decoy_iptm_median",
+    "viral_tcr_on_ls_iptm_margin",
+    "viral_tcr_on_ls_cdr3b_jaccard",
+    "best_observed_iptm_margin",
+    "worst_observed_iptm_margin",
+    "survivor_previvor_blood_count",
+    "tumor_ta_count",
+    "mmrd_crc_associated",
+    "is_public",
+)
+
+DECOY_EVIDENCE_DIRECTIONS = (
+    ("ls_tcr_on_decoy_viral_pmhc", "ls_tcr_on_viral"),
+    ("viral_tcr_on_decoy_ls_pmhc", "viral_tcr_on_ls"),
+)
+
 DECOY_CLONE_SUPPORT_CALLS = {
     "all_observed_beat_decoys": "observed_beats_decoys",
     "some_observed_decoy_ge": "observed_contested",
@@ -843,6 +882,114 @@ def build_structure_decoy_clone_decisions(
         .loc[:, STRUCTURE_DECOY_CLONE_DECISION_COLUMNS]
         .reset_index(drop=True)
     )
+
+
+def build_structure_decoy_evidence_atlas(
+    structure_decoy_clinical_context: pd.DataFrame,
+    boltz_decoy_null: pd.DataFrame,
+) -> pd.DataFrame:
+    """Rank LS/viral Boltz candidates with direction-level decoy evidence."""
+    if structure_decoy_clinical_context.empty or boltz_decoy_null.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS)
+
+    decoys = boltz_decoy_null.copy()
+    decoys["observed_cross_dock_completed"] = decoys[
+        "observed_cross_dock_completed"
+    ].map(_bool)
+    for column in (
+        "observed_iptm",
+        "decoy_iptm_median",
+        "observed_iptm_minus_decoy_median",
+        "observed_cdr3b_peptide_position_jaccard_to_native_source",
+        "iptm_decoys_ge_observed",
+        "completed_decoy_count",
+    ):
+        decoys[column] = pd.to_numeric(decoys[column], errors="coerce")
+
+    rows = []
+    for candidate in structure_decoy_clinical_context.to_dict("records"):
+        candidate_id = _text(candidate["candidate_id"])
+        candidate_decoys = decoys.loc[decoys["candidate_id"].eq(candidate_id)]
+        if candidate_decoys.empty:
+            continue
+
+        observed_decoys = candidate_decoys.loc[
+            candidate_decoys["observed_cross_dock_completed"]
+        ]
+        observed_margins = observed_decoys[
+            "observed_iptm_minus_decoy_median"
+        ].dropna()
+        observed_count = int(candidate["observed_decoy_group_count"])
+        supported_count = int(candidate["observed_beat_all_decoy_count"])
+
+        row = {
+            "support_call": DECOY_CLONE_SUPPORT_CALLS.get(
+                _text(candidate["boltz_decoy_signal"]),
+                "not_tested",
+            ),
+            "candidate_rank": int(candidate["candidate_rank"]),
+            "structure_selection_rank": _decoy_evidence_structure_rank(
+                candidate,
+                candidate_decoys,
+            ),
+            "candidate_id": candidate_id,
+            "boltz_batches": _atlas_boltz_batches(candidate_decoys),
+            "candidate_tier": candidate["candidate_tier"],
+            "triage_score": int(candidate["triage_score"]),
+            "ls_clone_id": candidate["ls_clone_id"],
+            "ls_epitope": candidate["ls_epitope"],
+            "viral_antigen_species": candidate["viral_antigen_species"],
+            "viral_epitope": candidate["viral_epitope"],
+            "exact_cdr3b_reuse": _bool(candidate["exact_cdr3b_reuse"]),
+            "observed_direction_count": observed_count,
+            "supported_direction_count": supported_count,
+            "contested_direction_count": observed_count - supported_count,
+            "completed_decoy_count": int(candidate["completed_decoy_count"]),
+            "best_observed_iptm_margin": (
+                float(observed_margins.max()) if len(observed_margins) else np.nan
+            ),
+            "worst_observed_iptm_margin": (
+                float(observed_margins.min()) if len(observed_margins) else np.nan
+            ),
+            "survivor_previvor_blood_count": int(
+                candidate["survivor_blood_count"]
+            )
+            + int(candidate["previvor_blood_count"]),
+            "tumor_ta_count": int(candidate["tumor_adca_count"])
+            + int(candidate["premalignant_ta_count"]),
+            "mmrd_crc_associated": _bool(candidate["mmrd_crc_associated"]),
+            "is_public": _bool(candidate["is_public"]),
+        }
+        for decoy_kind, prefix in DECOY_EVIDENCE_DIRECTIONS:
+            row.update(
+                _decoy_evidence_direction_fields(
+                    prefix,
+                    candidate_decoys.loc[candidate_decoys["decoy_kind"].eq(decoy_kind)],
+                )
+            )
+        rows.append(row)
+
+    if not rows:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS)
+
+    atlas = pd.DataFrame(rows)
+    atlas["support_rank"] = (
+        atlas["support_call"].map(DECOY_CLONE_SUPPORT_ORDER).fillna(99).astype(int)
+    )
+    atlas = (
+        atlas.sort_values(
+            [
+                "support_rank",
+                "candidate_rank",
+                "structure_selection_rank",
+                "candidate_id",
+            ]
+        )
+        .drop(columns="support_rank")
+        .reset_index(drop=True)
+    )
+    atlas["evidence_rank"] = np.arange(1, len(atlas) + 1)
+    return atlas.loc[:, STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS]
 
 
 def build_clinical_source_enrichment(
@@ -2204,6 +2351,68 @@ def _summarize_boltz_decoy_null(boltz_decoy_null: pd.DataFrame) -> pd.DataFrame:
         for row in grouped.to_dict("records")
     ]
     return grouped
+
+
+def _atlas_boltz_batches(decoys: pd.DataFrame) -> str:
+    if "boltz_batch_label" in decoys:
+        return _joined_unique_text(decoys["boltz_batch_label"])
+
+    return ""
+
+
+def _decoy_evidence_direction_fields(
+    prefix: str,
+    direction_decoys: pd.DataFrame,
+) -> dict[str, float]:
+    fields = {
+        f"{prefix}_iptm": np.nan,
+        f"{prefix}_decoy_iptm_median": np.nan,
+        f"{prefix}_iptm_margin": np.nan,
+        f"{prefix}_cdr3b_jaccard": np.nan,
+    }
+    if direction_decoys.empty:
+        return fields
+
+    observed = direction_decoys.loc[
+        direction_decoys["observed_cross_dock_completed"]
+    ]
+    if observed.empty:
+        return fields
+
+    row = observed.iloc[0]
+    fields.update(
+        {
+            f"{prefix}_iptm": row["observed_iptm"],
+            f"{prefix}_decoy_iptm_median": row["decoy_iptm_median"],
+            f"{prefix}_iptm_margin": row["observed_iptm_minus_decoy_median"],
+            f"{prefix}_cdr3b_jaccard": row[
+                "observed_cdr3b_peptide_position_jaccard_to_native_source"
+            ],
+        }
+    )
+    return fields
+
+
+def _decoy_evidence_structure_rank(
+    candidate: dict[str, object],
+    candidate_decoys: pd.DataFrame,
+) -> int:
+    rank = pd.to_numeric(
+        pd.Series([candidate.get("structure_selection_rank")]),
+        errors="coerce",
+    ).dropna()
+    if len(rank):
+        return int(rank.iloc[0])
+
+    if "selection_rank" in candidate_decoys:
+        decoy_rank = pd.to_numeric(
+            candidate_decoys["selection_rank"],
+            errors="coerce",
+        ).dropna()
+        if len(decoy_rank):
+            return int(decoy_rank.min())
+
+    return int(candidate["candidate_rank"])
 
 
 def _structure_decoy_context_from_candidate_overlap(

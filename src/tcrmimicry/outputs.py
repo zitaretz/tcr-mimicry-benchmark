@@ -535,6 +535,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_boltz_evidence_atlas",
+        Path("results/tables/ls_viral_boltz_evidence_atlas.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_unified_boltz_decoy_clinical_context_figure",
         Path("results/figures/ls_viral_unified_boltz_decoy_clinical_context.png"),
         "png",
@@ -567,6 +572,12 @@ EXPECTED_REBUILT_OUTPUTS = (
     RebuiltOutput(
         "ls_viral_unified_boltz_decoy_clone_clinical_context_report",
         Path("results/reports/ls_viral_unified_boltz_decoy_clone_clinical_context.md"),
+        "text",
+        min_bytes=500,
+    ),
+    RebuiltOutput(
+        "ls_viral_boltz_evidence_atlas_report",
+        Path("results/reports/ls_viral_boltz_evidence_atlas.md"),
         "text",
         min_bytes=500,
     ),
