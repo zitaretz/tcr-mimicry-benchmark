@@ -11,6 +11,9 @@ from tcrmimicry.tcri import (
     TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS,
+    TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS,
+    TCRI_ALL_CELL_RAREFIED_PREPOST_RESPONSE_COLUMNS,
+    TCRI_ALL_CELL_RAREFIED_SUMMARY_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_RESPONSE_SUMMARY_COLUMNS,
     TCRI_ARCHIVE_FILE_COLUMNS,
@@ -29,6 +32,8 @@ from tcrmimicry.tcri import (
     build_tcri_all_cell_prepost_deltas,
     build_tcri_all_cell_public_viral_overlay,
     build_tcri_all_cell_public_viral_summary,
+    build_tcri_all_cell_rarefied_prepost_deltas,
+    build_tcri_all_cell_rarefied_summary,
     build_tcri_antigen_cell_type_composition,
     build_tcri_antigen_cell_type_response_summary,
     build_tcri_archive_inventory,
@@ -45,6 +50,7 @@ from tcrmimicry.tcri import (
     extract_tcri_figure4_clonotypes,
     extract_tcri_figure4_clonotypes_from_archive,
     summarize_tcri_all_cell_prepost_response,
+    summarize_tcri_all_cell_rarefied_prepost_response,
 )
 
 
@@ -744,6 +750,132 @@ def test_build_tcri_all_cell_public_viral_summary_uses_all_measured_cells() -> N
     assert row["public_viral_neighbor_cells"] == 5
     assert row["public_viral_neighbor_cell_fraction"] == 0.5
     assert round(row["overall_top_cell_fraction"], 3) == 0.5
+
+
+def test_build_tcri_all_cell_rarefied_summary_counts_expected_richness() -> None:
+    rarefied = build_tcri_all_cell_rarefied_summary(
+        build_tcri_all_cell_public_viral_overlay(
+            pd.DataFrame(
+                {
+                    "dataset_id": ["yost", "yost", "yost", "yost"],
+                    "patient_id": ["P1", "P1", "P1", "P2"],
+                    "response": ["R", "R", "R", "NR"],
+                    "treatment": ["pre", "pre", "pre", "pre"],
+                    "cdr3_beta": ["CASSAAAA", "CASSBBBB", "CASSAAAT", "CASSCCCC"],
+                    "cell_count": [4, 5, 1, 4],
+                }
+            ),
+            pd.DataFrame(
+                [
+                    _viral_tcr("vdjdb:exact", "CASSAAAA"),
+                    _viral_tcr("vdjdb:near", "CASSAAAC"),
+                ]
+            ),
+            max_cdr3b_edit_distance=1,
+        ),
+        rarefaction_depth=5,
+    )
+
+    assert list(rarefied.columns) == list(TCRI_ALL_CELL_RAREFIED_SUMMARY_COLUMNS)
+    assert len(rarefied) == 1
+    row = rarefied.iloc[0]
+    assert row["total_cells"] == 10
+    assert row["total_beta_chains"] == 3
+    assert round(row["rarefied_beta_chains"], 3) == 2.472
+    assert round(row["rarefied_public_viral_exact_beta_chains"], 3) == 0.976
+    assert round(row["rarefied_public_viral_neighbor_beta_chains"], 3) == 1.476
+
+
+def test_build_tcri_all_cell_rarefied_prepost_deltas_pairs_depth_ready_patients() -> None:
+    deltas = build_tcri_all_cell_rarefied_prepost_deltas(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost"],
+                "patient_id": ["P1", "P1", "P2"],
+                "response": ["R", "R", "NR"],
+                "treatment": ["pre", "post", "pre"],
+                "rarefaction_depth": [100, 100, 100],
+                "total_cells": [110, 130, 120],
+                "total_beta_chains": [20, 24, 30],
+                "rarefied_beta_chains": [12.0, 15.0, 18.0],
+                "rarefied_public_viral_exact_beta_chains": [1.0, 3.0, 5.0],
+                "rarefied_public_viral_exact_beta_chain_fraction": [0.1, 0.2, 0.3],
+                "rarefied_public_viral_neighbor_beta_chains": [2.0, 4.0, 6.0],
+                "rarefied_public_viral_neighbor_beta_chain_fraction": [0.2, 0.4, 0.6],
+            }
+        )
+    )
+
+    assert list(deltas.columns) == list(TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS)
+    assert len(deltas) == 1
+    row = deltas.iloc[0]
+    assert row["patient_id"] == "P1"
+    assert row["delta_rarefied_beta_chains"] == 3.0
+    assert row["delta_rarefied_public_viral_exact_beta_chains"] == 2.0
+    assert round(row["delta_rarefied_public_viral_exact_beta_chain_fraction"], 3) == 0.1
+
+
+def test_summarize_tcri_all_cell_rarefied_prepost_response_uses_medians() -> None:
+    summary = summarize_tcri_all_cell_rarefied_prepost_response(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost"],
+                "patient_id": ["P1", "P2", "P3"],
+                "response": ["R", "R", "NR"],
+                "rarefaction_depth": [100, 100, 100],
+                "pre_total_cells": [110, 200, 300],
+                "post_total_cells": [120, 210, 330],
+                "pre_rarefied_beta_chains": [10.0, 12.0, 20.0],
+                "post_rarefied_beta_chains": [13.0, 17.0, 18.0],
+                "delta_rarefied_beta_chains": [3.0, 5.0, -2.0],
+                "pre_rarefied_public_viral_exact_beta_chains": [1.0, 2.0, 3.0],
+                "post_rarefied_public_viral_exact_beta_chains": [2.0, 5.0, 4.0],
+                "delta_rarefied_public_viral_exact_beta_chains": [1.0, 3.0, 1.0],
+                "pre_rarefied_public_viral_exact_beta_chain_fraction": [
+                    0.1,
+                    0.2,
+                    0.3,
+                ],
+                "post_rarefied_public_viral_exact_beta_chain_fraction": [
+                    0.2,
+                    0.4,
+                    0.35,
+                ],
+                "delta_rarefied_public_viral_exact_beta_chain_fraction": [
+                    0.1,
+                    0.2,
+                    0.05,
+                ],
+                "pre_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                    0.2,
+                    0.4,
+                    0.6,
+                ],
+                "post_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                    0.3,
+                    0.8,
+                    0.5,
+                ],
+                "delta_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                    0.1,
+                    0.4,
+                    -0.1,
+                ],
+            }
+        )
+    )
+
+    assert list(summary.columns) == list(
+        TCRI_ALL_CELL_RAREFIED_PREPOST_RESPONSE_COLUMNS
+    )
+    responders = summary.loc[summary["response"].eq("R")].iloc[0]
+    assert responders["patient_count"] == 2
+    assert responders["median_delta_rarefied_beta_chains"] == 4.0
+    assert responders["median_delta_rarefied_public_viral_exact_beta_chains"] == 2.0
+    assert round(
+        responders["median_delta_rarefied_public_viral_neighbor_beta_chain_fraction"],
+        3,
+    ) == 0.25
 
 
 def test_build_tcri_all_cell_prepost_deltas_pairs_patients() -> None:

@@ -169,7 +169,9 @@ normalized plot to `results/tables/tcri_nsclc_public_viral_overlay.tsv`,
 viral-beta overlay to all measured pre/post T cells from the Yost and Zhang
 TCRi H5ADs, and `scripts/build_tcri_prepost_diversity_summary.py` turns the
 per-timepoint output into paired post-minus-pre patient deltas summarized by
-response.
+response. It also writes 100-cell rarefied expected-richness tables, pairing
+only patient timepoints with at least that many cells so every pre/post delta is
+read on the same cell-depth scale.
 
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for

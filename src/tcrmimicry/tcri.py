@@ -259,6 +259,57 @@ TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS = (
     "public_viral_exact_top_cell_fraction",
 )
 
+TCRI_ALL_CELL_RAREFIED_SUMMARY_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "treatment",
+    "rarefaction_depth",
+    "total_cells",
+    "total_beta_chains",
+    "rarefied_beta_chains",
+    "rarefied_public_viral_exact_beta_chains",
+    "rarefied_public_viral_exact_beta_chain_fraction",
+    "rarefied_public_viral_neighbor_beta_chains",
+    "rarefied_public_viral_neighbor_beta_chain_fraction",
+)
+
+TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "rarefaction_depth",
+    "pre_total_cells",
+    "post_total_cells",
+    "pre_rarefied_beta_chains",
+    "post_rarefied_beta_chains",
+    "delta_rarefied_beta_chains",
+    "pre_rarefied_public_viral_exact_beta_chains",
+    "post_rarefied_public_viral_exact_beta_chains",
+    "delta_rarefied_public_viral_exact_beta_chains",
+    "pre_rarefied_public_viral_exact_beta_chain_fraction",
+    "post_rarefied_public_viral_exact_beta_chain_fraction",
+    "delta_rarefied_public_viral_exact_beta_chain_fraction",
+    "pre_rarefied_public_viral_neighbor_beta_chain_fraction",
+    "post_rarefied_public_viral_neighbor_beta_chain_fraction",
+    "delta_rarefied_public_viral_neighbor_beta_chain_fraction",
+)
+
+TCRI_ALL_CELL_RAREFIED_PREPOST_RESPONSE_COLUMNS = (
+    "dataset_id",
+    "response",
+    "rarefaction_depth",
+    "patient_count",
+    "median_delta_rarefied_beta_chains",
+    "median_delta_rarefied_public_viral_exact_beta_chains",
+    "median_pre_rarefied_public_viral_exact_beta_chain_fraction",
+    "median_post_rarefied_public_viral_exact_beta_chain_fraction",
+    "median_delta_rarefied_public_viral_exact_beta_chain_fraction",
+    "median_pre_rarefied_public_viral_neighbor_beta_chain_fraction",
+    "median_post_rarefied_public_viral_neighbor_beta_chain_fraction",
+    "median_delta_rarefied_public_viral_neighbor_beta_chain_fraction",
+)
+
 TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS = (
     "dataset_id",
     "patient_id",
@@ -1239,6 +1290,171 @@ def build_tcri_all_cell_public_viral_summary(
     return pd.DataFrame(rows, columns=TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
 
 
+def build_tcri_all_cell_rarefied_summary(
+    overlay: pd.DataFrame,
+    rarefaction_depth: int = 100,
+) -> pd.DataFrame:
+    """Summarize expected beta-chain richness in a fixed-size cell draw."""
+    if rarefaction_depth <= 0:
+        raise ValueError("rarefaction_depth must be positive.")
+    if overlay.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_RAREFIED_SUMMARY_COLUMNS)
+
+    data = overlay.copy()
+    data["cell_count"] = pd.to_numeric(data["cell_count"], errors="coerce").fillna(0)
+    data["is_exact"] = data["viral_neighbor_status"].eq("exact")
+    data["is_neighbor"] = data["viral_neighbor_status"].isin(["exact", "near"])
+
+    rows = []
+    key_columns = ["dataset_id", "patient_id", "response", "treatment"]
+    for key, group in data.groupby(key_columns, sort=True, observed=True):
+        total_cells = int(group["cell_count"].sum())
+        if total_cells < rarefaction_depth:
+            continue
+
+        rarefied_beta_chains = _rarefied_expected_clone_count(
+            group["cell_count"],
+            total_cells,
+            rarefaction_depth,
+        )
+        rarefied_exact = _rarefied_expected_clone_count(
+            group.loc[group["is_exact"], "cell_count"],
+            total_cells,
+            rarefaction_depth,
+        )
+        rarefied_neighbor = _rarefied_expected_clone_count(
+            group.loc[group["is_neighbor"], "cell_count"],
+            total_cells,
+            rarefaction_depth,
+        )
+        rows.append(
+            {
+                **dict(zip(key_columns, key)),
+                "rarefaction_depth": int(rarefaction_depth),
+                "total_cells": total_cells,
+                "total_beta_chains": int(group.shape[0]),
+                "rarefied_beta_chains": rarefied_beta_chains,
+                "rarefied_public_viral_exact_beta_chains": rarefied_exact,
+                "rarefied_public_viral_exact_beta_chain_fraction": (
+                    rarefied_exact / rarefied_beta_chains
+                    if rarefied_beta_chains
+                    else 0.0
+                ),
+                "rarefied_public_viral_neighbor_beta_chains": rarefied_neighbor,
+                "rarefied_public_viral_neighbor_beta_chain_fraction": (
+                    rarefied_neighbor / rarefied_beta_chains
+                    if rarefied_beta_chains
+                    else 0.0
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=TCRI_ALL_CELL_RAREFIED_SUMMARY_COLUMNS)
+
+
+def build_tcri_all_cell_rarefied_prepost_deltas(
+    summary: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compute rarefied post-minus-pre deltas for each ICB patient."""
+    if summary.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS)
+
+    metrics = (
+        "total_cells",
+        "rarefied_beta_chains",
+        "rarefied_public_viral_exact_beta_chains",
+        "rarefied_public_viral_exact_beta_chain_fraction",
+        "rarefied_public_viral_neighbor_beta_chain_fraction",
+    )
+    key_columns = ["dataset_id", "patient_id", "response", "rarefaction_depth"]
+    data = summary.copy()
+    for column in (*key_columns[:-1], "treatment"):
+        data[column] = data[column].fillna("").astype(str).str.strip()
+    for column in ("rarefaction_depth", *metrics):
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    pre = _tcri_prepost_metric_slice(data, "pre", metrics, key_columns)
+    post = _tcri_prepost_metric_slice(data, "post", metrics, key_columns)
+    paired = pre.merge(post, on=key_columns, how="inner")
+    if paired.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS)
+
+    for metric in metrics:
+        paired[f"delta_{metric}"] = paired[f"post_{metric}"] - paired[f"pre_{metric}"]
+    paired["rarefaction_depth"] = paired["rarefaction_depth"].astype(int)
+
+    return (
+        paired.sort_values(["dataset_id", "patient_id"], ignore_index=True)
+        .loc[:, TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def summarize_tcri_all_cell_rarefied_prepost_response(
+    deltas: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize rarefied paired ICB deltas by dataset and response."""
+    if deltas.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_RAREFIED_PREPOST_RESPONSE_COLUMNS)
+
+    data = deltas.copy()
+    for column in ("dataset_id", "response"):
+        data[column] = data[column].fillna("").astype(str).str.strip()
+    for column in TCRI_ALL_CELL_RAREFIED_PREPOST_DELTA_COLUMNS:
+        if column not in ("dataset_id", "patient_id", "response"):
+            data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    rows = []
+    for key, group in data.groupby(
+        ["dataset_id", "response", "rarefaction_depth"],
+        sort=True,
+    ):
+        rows.append(
+            {
+                "dataset_id": key[0],
+                "response": key[1],
+                "rarefaction_depth": int(key[2]),
+                "patient_count": int(group["patient_id"].nunique()),
+                "median_delta_rarefied_beta_chains": float(
+                    group["delta_rarefied_beta_chains"].median()
+                ),
+                "median_delta_rarefied_public_viral_exact_beta_chains": float(
+                    group["delta_rarefied_public_viral_exact_beta_chains"].median()
+                ),
+                "median_pre_rarefied_public_viral_exact_beta_chain_fraction": float(
+                    group["pre_rarefied_public_viral_exact_beta_chain_fraction"].median()
+                ),
+                "median_post_rarefied_public_viral_exact_beta_chain_fraction": float(
+                    group[
+                        "post_rarefied_public_viral_exact_beta_chain_fraction"
+                    ].median()
+                ),
+                "median_delta_rarefied_public_viral_exact_beta_chain_fraction": float(
+                    group[
+                        "delta_rarefied_public_viral_exact_beta_chain_fraction"
+                    ].median()
+                ),
+                "median_pre_rarefied_public_viral_neighbor_beta_chain_fraction": float(
+                    group[
+                        "pre_rarefied_public_viral_neighbor_beta_chain_fraction"
+                    ].median()
+                ),
+                "median_post_rarefied_public_viral_neighbor_beta_chain_fraction": float(
+                    group[
+                        "post_rarefied_public_viral_neighbor_beta_chain_fraction"
+                    ].median()
+                ),
+                "median_delta_rarefied_public_viral_neighbor_beta_chain_fraction": float(
+                    group[
+                        "delta_rarefied_public_viral_neighbor_beta_chain_fraction"
+                    ].median()
+                ),
+            }
+        )
+
+    return pd.DataFrame(rows, columns=TCRI_ALL_CELL_RAREFIED_PREPOST_RESPONSE_COLUMNS)
+
+
 def build_tcri_all_cell_prepost_deltas(summary: pd.DataFrame) -> pd.DataFrame:
     """Compute post-minus-pre diversity deltas for each ICB patient."""
     if summary.empty:
@@ -1315,12 +1531,14 @@ def _tcri_prepost_metric_slice(
     summary: pd.DataFrame,
     treatment: str,
     metrics: tuple[str, ...],
+    key_columns: list[str] | None = None,
 ) -> pd.DataFrame:
+    key_columns = key_columns or ["dataset_id", "patient_id", "response"]
     return (
         summary.loc[summary["treatment"].eq(treatment)]
-        .loc[:, ["dataset_id", "patient_id", "response", *metrics]]
+        .loc[:, [*key_columns, *metrics]]
         .rename(columns={metric: f"{treatment}_{metric}" for metric in metrics})
-        .drop_duplicates(["dataset_id", "patient_id", "response"], keep="first")
+        .drop_duplicates(key_columns, keep="first")
     )
 
 
@@ -1422,6 +1640,37 @@ def _shannon_entropy(counts: list[float]) -> float:
         for count in counts
         if count > 0
     )
+
+
+def _rarefied_expected_clone_count(
+    counts: pd.Series,
+    total_cells: int,
+    rarefaction_depth: int,
+) -> float:
+    return sum(
+        _rarefied_presence_probability(total_cells, cell_count, rarefaction_depth)
+        for cell_count in counts
+    )
+
+
+def _rarefied_presence_probability(
+    population_size: int,
+    clone_size: object,
+    rarefaction_depth: int,
+) -> float:
+    clone_cells = _int(clone_size)
+    if clone_cells <= 0 or rarefaction_depth <= 0:
+        return 0.0
+    if clone_cells > population_size - rarefaction_depth:
+        return 1.0
+
+    log_absent = (
+        math.lgamma(population_size - clone_cells + 1)
+        - math.lgamma(population_size - clone_cells - rarefaction_depth + 1)
+        - math.lgamma(population_size + 1)
+        + math.lgamma(population_size - rarefaction_depth + 1)
+    )
+    return 1.0 - math.exp(min(log_absent, 0.0))
 
 
 def _figure4_clones_from_cell_context(cell_context: pd.DataFrame) -> pd.DataFrame:
