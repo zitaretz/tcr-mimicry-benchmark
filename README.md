@@ -36,7 +36,8 @@ candidates. Completed Boltz runs currently cover nine candidates with matched
 wrong-pMHC decoys; seven have observed LS/viral cross-docks. At the clone
 level, four of 10 LS clones have at least one observed LS/viral cross-dock that
 beats every matched wrong-pMHC decoy by ipTM, one clone is contested by a
-decoy, two clones only have decoy runs so far, and three remain untested.
+decoy, two clones only have decoy runs so far, and three remain untested. The
+short interpretation is in [`docs/ls_structure_result.md`](docs/ls_structure_result.md).
 
 ![Clone-level Boltz decoy specificity with LS clinical context](docs/figures/ls_viral_structure_support.png)
 
