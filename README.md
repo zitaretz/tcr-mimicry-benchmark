@@ -180,6 +180,20 @@ python scripts/fetch_geo_metadata.py \
 
 This writes generic `results/tables/hnscc_tg4050_geo_*` inventory tables.
 
+Once the GEO supplementary CITE-seq files and Nature source workbooks are
+cached, extract paired TG4050 antigen-tagged TCRs and audit whether those public
+tags expose exact structure-modeling inputs:
+
+```bash
+python scripts/build_hnscc_tg4050_tcrs.py
+python scripts/build_hnscc_tg4050_epitope_hla_audit.py
+```
+
+These write `data/processed/hnscc_tg4050_paired_tcrs.tsv`,
+`results/tables/hnscc_tg4050_antigen_tcr_summary.tsv`,
+`results/tables/hnscc_tg4050_nature_tetramer_map.tsv`, and
+`results/tables/hnscc_tg4050_epitope_hla_audit.tsv`.
+
 Fetch the public autogene-cevumeran GEO metadata and summarize the sample-level
 and patient-level GSE222011 scTCR/GEX access:
 
