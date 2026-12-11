@@ -32,6 +32,7 @@ from tcrmimicry.figures import (
     PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
+    STRUCTURE_DECOY_CLONE_DECISION_FIGURE_OUTPUT,
     TCRI_ALL_CELL_RAREFIED_PREPOST_FIGURE_OUTPUT,
     TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
@@ -80,6 +81,7 @@ from tcrmimicry.figures import (
     plot_soton_dmmr_crc_overlap,
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
+    plot_structure_decoy_clone_decisions,
     plot_tcri_all_cell_public_viral_prepost,
     plot_tcri_all_cell_rarefied_prepost,
     plot_tcri_nsclc_antigen_cell_type_context,
@@ -129,6 +131,7 @@ from tcrmimicry.figures import (
     save_soton_dmmr_crc_overlap_figure,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
+    save_structure_decoy_clone_decision_figure,
     save_tcri_all_cell_public_viral_prepost_figure,
     save_tcri_all_cell_rarefied_prepost_figure,
     save_tcri_nsclc_antigen_cell_type_context_figure,
@@ -309,6 +312,23 @@ def test_plot_structure_decoy_clone_clinical_context_writes_png(
     out = save_structure_decoy_clone_clinical_figure(
         figure,
         tmp_path / "decoy_clone_clinical.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_structure_decoy_clone_decisions_writes_png(tmp_path: Path) -> None:
+    figure = plot_structure_decoy_clone_decisions(_structure_decoy_clone_decisions())
+
+    axis = figure.axes[0]
+    assert axis.patches[0].get_width() == 1
+    assert axis.get_xlabel() == "LS clones"
+
+    out = save_structure_decoy_clone_decision_figure(
+        figure,
+        tmp_path / STRUCTURE_DECOY_CLONE_DECISION_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1034,6 +1054,26 @@ def _structure_decoy_clone_context() -> pd.DataFrame:
             "has_exact_cdr3b_reuse": [True, False, False],
             "mmrd_crc_associated": [True, False, False],
             "is_public": [False, True, True],
+        }
+    )
+
+
+def _structure_decoy_clone_decisions() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "support_rank": [0, 1, 2, 3],
+            "support_call": [
+                "observed_beats_decoys",
+                "observed_contested",
+                "decoys_only",
+                "not_tested",
+            ],
+            "ls_clone_id": [
+                "duzagac_2026:RNF43-3_C5",
+                "duzagac_2026:RNF43-3_C1",
+                "duzagac_2026:RNF43-3_C6",
+                "duzagac_2026:MSH3_C1",
+            ],
         }
     )
 

@@ -201,6 +201,42 @@ STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS = (
     "completed_decoy_count",
 )
 
+STRUCTURE_DECOY_CLONE_DECISION_COLUMNS = (
+    "support_rank",
+    "support_call",
+    "ls_clone_id",
+    "ls_epitope",
+    "ls_hla",
+    "best_tested_candidate_rank",
+    "best_tested_viral_antigen_species",
+    "best_tested_viral_epitope",
+    "tested_candidate_count",
+    "observed_candidate_count",
+    "supported_candidate_count",
+    "total_candidate_count",
+    "completed_decoy_count",
+    "survivor_previvor_blood_count",
+    "tumor_ta_count",
+    "mmrd_crc_associated",
+    "is_public",
+    "is_dual_reactive",
+    "has_exact_cdr3b_reuse",
+)
+
+DECOY_CLONE_SUPPORT_CALLS = {
+    "all_observed_beat_decoys": "observed_beats_decoys",
+    "some_observed_decoy_ge": "observed_contested",
+    "decoys_only": "decoys_only",
+    "not_tested": "not_tested",
+}
+
+DECOY_CLONE_SUPPORT_ORDER = {
+    "observed_beats_decoys": 0,
+    "observed_contested": 1,
+    "decoys_only": 2,
+    "not_tested": 3,
+}
+
 DECOY_CLONE_COUNT_COLUMNS = (
     "decoy_candidate_count",
     "observed_decoy_candidate_count",
@@ -734,6 +770,77 @@ def build_structure_decoy_clone_clinical_context(
             ]
         )
         .loc[:, STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def build_structure_decoy_clone_decisions(
+    structure_decoy_clone_context: pd.DataFrame,
+) -> pd.DataFrame:
+    """Distill clone-level Boltz decoy evidence to one support call per LS clone."""
+    if structure_decoy_clone_context.empty:
+        return pd.DataFrame(columns=STRUCTURE_DECOY_CLONE_DECISION_COLUMNS)
+
+    decisions = structure_decoy_clone_context.copy()
+    for column in (
+        "best_decoy_candidate_rank",
+        "decoy_candidate_count",
+        "observed_decoy_candidate_count",
+        "beat_all_decoy_candidate_count",
+        "candidate_count",
+        "completed_decoy_count",
+        "survivor_blood_count",
+        "previvor_blood_count",
+        "tumor_adca_count",
+        "premalignant_ta_count",
+    ):
+        decisions[column] = pd.to_numeric(decisions[column], errors="coerce").fillna(0)
+    decisions["best_decoy_candidate_rank"] = decisions[
+        "best_decoy_candidate_rank"
+    ].astype(int)
+
+    decisions["support_call"] = (
+        decisions["boltz_decoy_signal"]
+        .map(DECOY_CLONE_SUPPORT_CALLS)
+        .fillna("not_tested")
+    )
+    decisions["support_rank"] = (
+        decisions["support_call"].map(DECOY_CLONE_SUPPORT_ORDER).fillna(99).astype(int)
+    )
+    decisions["best_tested_candidate_rank"] = decisions[
+        "best_decoy_candidate_rank"
+    ].where(decisions["best_decoy_candidate_rank"].gt(0), "")
+    decisions["best_tested_viral_antigen_species"] = decisions[
+        "best_decoy_viral_antigen_species"
+    ].where(decisions["best_tested_candidate_rank"].ne(""), "")
+    decisions["best_tested_viral_epitope"] = decisions[
+        "best_decoy_viral_epitope"
+    ].where(decisions["best_tested_candidate_rank"].ne(""), "")
+    decisions["survivor_previvor_blood_count"] = (
+        decisions["survivor_blood_count"] + decisions["previvor_blood_count"]
+    ).astype(int)
+    decisions["tumor_ta_count"] = (
+        decisions["tumor_adca_count"] + decisions["premalignant_ta_count"]
+    ).astype(int)
+    decisions = decisions.rename(
+        columns={
+            "decoy_candidate_count": "tested_candidate_count",
+            "observed_decoy_candidate_count": "observed_candidate_count",
+            "beat_all_decoy_candidate_count": "supported_candidate_count",
+            "candidate_count": "total_candidate_count",
+        }
+    )
+
+    return (
+        decisions.sort_values(
+            [
+                "support_rank",
+                "best_tested_candidate_rank",
+                "best_candidate_rank",
+                "ls_clone_id",
+            ]
+        )
+        .loc[:, STRUCTURE_DECOY_CLONE_DECISION_COLUMNS]
         .reset_index(drop=True)
     )
 

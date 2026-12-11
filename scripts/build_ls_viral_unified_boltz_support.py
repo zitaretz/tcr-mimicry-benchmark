@@ -7,13 +7,16 @@ from pathlib import Path
 
 from tcrmimicry.clinical import (
     build_structure_decoy_clone_clinical_context,
+    build_structure_decoy_clone_decisions,
     build_unified_structure_decoy_clinical_context,
 )
 from tcrmimicry.figures import (
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
+    plot_structure_decoy_clone_decisions,
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
+    save_structure_decoy_clone_decision_figure,
 )
 from tcrmimicry.io import read_table
 from tcrmimicry.report import (
@@ -81,6 +84,18 @@ def main() -> None:
         help="Output unified clone-level Boltz support PNG.",
     )
     parser.add_argument(
+        "--out-clone-decisions",
+        type=Path,
+        default=Path("results/tables/ls_viral_unified_boltz_clone_decisions.tsv"),
+        help="Output compact clone-level Boltz support decision TSV.",
+    )
+    parser.add_argument(
+        "--out-clone-decision-figure",
+        type=Path,
+        default=Path("results/figures/ls_viral_unified_boltz_clone_decisions.png"),
+        help="Output compact clone-level Boltz support decision PNG.",
+    )
+    parser.add_argument(
         "--out-candidate-report",
         type=Path,
         default=Path(
@@ -107,12 +122,16 @@ def main() -> None:
         clinical_clone_summary=read_table(args.clinical_clone_summary),
         structure_decoy_clinical_context=candidate_context,
     )
+    clone_decisions = build_structure_decoy_clone_decisions(clone_context)
 
     args.out_candidates.parent.mkdir(parents=True, exist_ok=True)
     candidate_context.to_csv(args.out_candidates, sep="\t", index=False)
 
     args.out_clones.parent.mkdir(parents=True, exist_ok=True)
     clone_context.to_csv(args.out_clones, sep="\t", index=False)
+
+    args.out_clone_decisions.parent.mkdir(parents=True, exist_ok=True)
+    clone_decisions.to_csv(args.out_clone_decisions, sep="\t", index=False)
 
     if not candidate_context.empty:
         candidate_figure = plot_structure_decoy_clinical_context(candidate_context)
@@ -126,6 +145,13 @@ def main() -> None:
         save_structure_decoy_clone_clinical_figure(
             clone_figure,
             args.out_clone_figure,
+        )
+
+    if not clone_decisions.empty:
+        decision_figure = plot_structure_decoy_clone_decisions(clone_decisions)
+        save_structure_decoy_clone_decision_figure(
+            decision_figure,
+            args.out_clone_decision_figure,
         )
 
     args.out_candidate_report.parent.mkdir(parents=True, exist_ok=True)

@@ -1138,7 +1138,10 @@ python scripts/build_ls_viral_unified_boltz_support.py
 ```
 
 This writes unified candidate- and clone-level LS structure support tables,
-figures, and Markdown reports under `results/`.
+figures, and Markdown reports under `results/`. It also writes a compact clone
+decision table and count plot to
+`results/tables/ls_viral_unified_boltz_clone_decisions.tsv` and
+`results/figures/ls_viral_unified_boltz_clone_decisions.png`.
 
 Compare those clone subsets with the full recurrent LS TCR blood/tissue source
 skew:
