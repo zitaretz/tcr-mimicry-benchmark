@@ -251,6 +251,35 @@ HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS = (
     "interpretation",
 )
 
+HNSCC_TG4050_NATURE_TETRAMER_COLUMNS = (
+    "nature_patient_id",
+    "nature_tetramer",
+    "feature_class",
+    "hla",
+    "fig4g_cell_count",
+    "fig4g_clonotype_count",
+    "supplement_cell_count",
+    "supplement_clonotype_count",
+    "exact_peptide_public",
+)
+
+HNSCC_TG4050_EPITOPE_HLA_AUDIT_COLUMNS = (
+    "patient_id",
+    "top_feature_name",
+    "antigen_code",
+    "feature_class",
+    "peptide_length",
+    "paired_cell_count",
+    "paired_alpha_beta_count",
+    "geo_citeseq_feature_public",
+    "geo_series_barcode_public",
+    "exact_peptide_public",
+    "exact_hla_public",
+    "model_ready",
+    "mapping_status",
+    "evidence",
+)
+
 RCC_VACCINE_TCR_COLUMNS = (
     "study_id",
     "patient_id",
@@ -325,6 +354,13 @@ RCC_VACCINE_VIRAL_BETA_MATCHED_NULL_COLUMNS = (
 )
 
 _PDAC_TITLE = re.compile(r"^CTMS(?P<patient>\d+)_(?P<timepoint>.+?)[-_](?P<assay>TCR|GEX)$")
+_HNSCC_TG4050_FIG4G_TETRAMER = re.compile(
+    r"^(?P<patient>HN\d+)_(?P<tetramer>Neo[A-Z]+|MVA|CMV|FLU)_(?P<hla>[AB]\d{4})$"
+)
+_HNSCC_TG4050_SUPP_TETRAMER = re.compile(
+    r"^Pt\s+(?P<patient>HN\d+)\s+(?P<tetramer>Neo[A-Z]+|MVA|CMV|Flu)-Tet$"
+)
+_HNSCC_TG4050_ANTIGEN_CODE_LENGTH = re.compile(r"-(?P<length>\d+)$")
 _PDAC_TIMEPOINT_PREFIX_ORDER = {
     "presurgery": 0,
     "atezo": 1,
@@ -1068,6 +1104,77 @@ def build_hnscc_tg4050_exact_viral_report(summary: pd.DataFrame) -> pd.DataFrame
     return report.loc[:, HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS]
 
 
+def build_hnscc_tg4050_nature_tetramer_map(
+    fig4g: pd.DataFrame,
+    clonotypes: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize Nature-source tetramer labels with public HLA suffixes."""
+    fig_rows = _parse_hnscc_tg4050_fig4g_tetramers(fig4g)
+    supp_rows = _parse_hnscc_tg4050_supplement_tetramers(clonotypes)
+    if fig_rows.empty and supp_rows.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_NATURE_TETRAMER_COLUMNS)
+
+    keys = ["nature_patient_id", "nature_tetramer", "feature_class"]
+    rows = []
+    fig_by_key = {
+        tuple(row[key] for key in keys): row
+        for row in fig_rows.to_dict("records")
+    }
+    supp_by_key = {
+        tuple(row[key] for key in keys): row
+        for row in supp_rows.to_dict("records")
+    }
+    for key in sorted(set(fig_by_key) | set(supp_by_key)):
+        fig_row = fig_by_key.get(key, {})
+        supp_row = supp_by_key.get(key, {})
+        patient_id, tetramer, feature_class = key
+        rows.append(
+            {
+                "nature_patient_id": patient_id,
+                "nature_tetramer": tetramer,
+                "feature_class": feature_class,
+                "hla": fig_row.get("hla", ""),
+                "fig4g_cell_count": int(fig_row.get("fig4g_cell_count", 0)),
+                "fig4g_clonotype_count": int(
+                    fig_row.get("fig4g_clonotype_count", 0)
+                ),
+                "supplement_cell_count": int(
+                    supp_row.get("supplement_cell_count", 0)
+                ),
+                "supplement_clonotype_count": int(
+                    supp_row.get("supplement_clonotype_count", 0)
+                ),
+                "exact_peptide_public": False,
+            }
+        )
+
+    return pd.DataFrame(rows, columns=HNSCC_TG4050_NATURE_TETRAMER_COLUMNS)
+
+
+def build_hnscc_tg4050_epitope_hla_audit(
+    antigen_summary: pd.DataFrame,
+    feature_reference: pd.DataFrame,
+) -> pd.DataFrame:
+    """Audit whether public TG4050 CITE-seq tags contain exact pMHC inputs."""
+    if antigen_summary.empty:
+        return pd.DataFrame(columns=HNSCC_TG4050_EPITOPE_HLA_AUDIT_COLUMNS)
+
+    compact_reference = set(
+        feature_reference.get("feature_reference_name", pd.Series(dtype=str))
+        .dropna()
+        .astype(str)
+    )
+    summary = antigen_summary.sort_values(
+        ["feature_class", "patient_id", "top_feature_name"],
+    )
+
+    rows = [
+        _hnscc_tg4050_epitope_hla_audit_row(row, compact_reference)
+        for row in summary.to_dict("records")
+    ]
+    return pd.DataFrame(rows, columns=HNSCC_TG4050_EPITOPE_HLA_AUDIT_COLUMNS)
+
+
 def build_rcc_vaccine_expanded_tcrs(clonotypes: pd.DataFrame) -> pd.DataFrame:
     """Normalize Braun RCC vaccine-expanded DTH TRB clonotypes."""
     if clonotypes.empty:
@@ -1667,6 +1774,189 @@ def _parse_hnscc_tg4050_feature(feature_name: object) -> tuple[str, str]:
         return "", ""
 
     return f"TG4050-{parts[0]}", "-".join(parts[1:])
+
+
+def _parse_hnscc_tg4050_fig4g_tetramers(fig4g: pd.DataFrame) -> pd.DataFrame:
+    columns = (
+        "nature_patient_id",
+        "nature_tetramer",
+        "feature_class",
+        "hla",
+        "fig4g_cell_count",
+        "fig4g_clonotype_count",
+    )
+    if fig4g.empty or "Neoantigen" not in fig4g:
+        return pd.DataFrame(columns=columns)
+
+    rows = []
+    for row in fig4g.to_dict("records"):
+        match = _HNSCC_TG4050_FIG4G_TETRAMER.match(
+            str(row.get("Neoantigen", "")).strip()
+        )
+        if match is None:
+            continue
+
+        tetramer = match.group("tetramer")
+        rows.append(
+            {
+                "nature_patient_id": match.group("patient"),
+                "nature_tetramer": tetramer,
+                "feature_class": _hnscc_tg4050_feature_class(tetramer),
+                "hla": _hnscc_tg4050_hla_from_compact(match.group("hla")),
+                "n_cells": _hnscc_tg4050_int(row.get("n_cells", 0)),
+                "clonotype": str(row.get("clonotype", "")).strip(),
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=columns)
+
+    parsed = pd.DataFrame(rows)
+    grouped = (
+        parsed.groupby(
+            ["nature_patient_id", "nature_tetramer", "feature_class"],
+            sort=False,
+            as_index=False,
+        )
+        .agg(
+            hla=("hla", "first"),
+            fig4g_cell_count=("n_cells", "sum"),
+            fig4g_clonotype_count=("clonotype", "nunique"),
+        )
+        .astype(
+            {
+                "fig4g_cell_count": int,
+                "fig4g_clonotype_count": int,
+            }
+        )
+    )
+    return grouped.loc[:, columns]
+
+
+def _parse_hnscc_tg4050_supplement_tetramers(
+    clonotypes: pd.DataFrame,
+) -> pd.DataFrame:
+    columns = (
+        "nature_patient_id",
+        "nature_tetramer",
+        "feature_class",
+        "supplement_cell_count",
+        "supplement_clonotype_count",
+    )
+    if clonotypes.empty or "Tetramer" not in clonotypes:
+        return pd.DataFrame(columns=columns)
+
+    rows = []
+    for row in clonotypes.to_dict("records"):
+        match = _HNSCC_TG4050_SUPP_TETRAMER.match(
+            str(row.get("Tetramer", "")).strip()
+        )
+        if match is None:
+            continue
+
+        tetramer = match.group("tetramer")
+        if tetramer == "Flu":
+            tetramer = "FLU"
+        rows.append(
+            {
+                "nature_patient_id": match.group("patient"),
+                "nature_tetramer": tetramer,
+                "feature_class": _hnscc_tg4050_feature_class(tetramer),
+                "n_cells": _hnscc_tg4050_int(row.get("n_cells", 0)),
+            }
+        )
+
+    if not rows:
+        return pd.DataFrame(columns=columns)
+
+    parsed = pd.DataFrame(rows)
+    grouped = (
+        parsed.groupby(
+            ["nature_patient_id", "nature_tetramer", "feature_class"],
+            sort=False,
+            as_index=False,
+        )
+        .agg(
+            supplement_cell_count=("n_cells", "sum"),
+            supplement_clonotype_count=("n_cells", "size"),
+        )
+        .astype(
+            {
+                "supplement_cell_count": int,
+                "supplement_clonotype_count": int,
+            }
+        )
+    )
+    return grouped.loc[:, columns]
+
+
+def _hnscc_tg4050_epitope_hla_audit_row(
+    row: dict[str, object],
+    compact_reference: set[str],
+) -> dict[str, object]:
+    antigen_code = str(row.get("antigen_code", "")).strip()
+    feature_class = str(row.get("feature_class", "")).strip()
+    top_feature_name = str(row.get("top_feature_name", "")).strip()
+
+    length_match = _HNSCC_TG4050_ANTIGEN_CODE_LENGTH.search(antigen_code)
+    is_viral = feature_class == "viral_control"
+    return {
+        "patient_id": str(row.get("patient_id", "")).strip(),
+        "top_feature_name": top_feature_name,
+        "antigen_code": antigen_code,
+        "feature_class": feature_class,
+        "peptide_length": int(length_match.group("length")) if length_match else 0,
+        "paired_cell_count": _hnscc_tg4050_int(row.get("paired_cell_count", 0)),
+        "paired_alpha_beta_count": _hnscc_tg4050_int(
+            row.get("paired_alpha_beta_count", 0)
+        ),
+        "geo_citeseq_feature_public": bool(top_feature_name),
+        "geo_series_barcode_public": (
+            _compact_hnscc_tg4050_feature_name(top_feature_name) in compact_reference
+        ),
+        "exact_peptide_public": False,
+        "exact_hla_public": False,
+        "model_ready": False,
+        "mapping_status": (
+            "viral_control_context_only" if is_viral else "missing_exact_peptide_hla"
+        ),
+        "evidence": (
+            "Viral-control tag; retained for specificity controls rather than "
+            "patient-specific neoantigen modeling."
+            if is_viral
+            else "GEO exposes this deidentified tetramer tag, but the public "
+            "Nature files expose only a separate HN/Neo/HLA tetramer namespace "
+            "and no exact minimal peptide crosswalk."
+        ),
+    }
+
+
+def _hnscc_tg4050_feature_class(tetramer: object) -> str:
+    return (
+        "vaccine_neoantigen"
+        if str(tetramer).strip().startswith("Neo")
+        else "viral_control"
+    )
+
+
+def _hnscc_tg4050_hla_from_compact(value: object) -> str:
+    value = str(value).strip()
+    if not re.fullmatch(r"[AB]\d{4}", value):
+        return ""
+
+    return f"HLA-{value[0]}*{value[1:3]}:{value[3:5]}"
+
+
+def _compact_hnscc_tg4050_feature_name(value: object) -> str:
+    return str(value).strip().replace("-", "")
+
+
+def _hnscc_tg4050_int(value: object) -> int:
+    number = pd.to_numeric(value, errors="coerce")
+    if pd.isna(number):
+        return 0
+
+    return int(number)
 
 
 def _prepare_rcc_vaccine_tcrs(expanded_tcrs: pd.DataFrame) -> pd.DataFrame:

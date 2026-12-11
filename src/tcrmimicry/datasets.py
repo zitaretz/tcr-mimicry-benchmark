@@ -108,8 +108,9 @@ _VACCINE_ACCESS_ORDER = {
     "public": 0,
     "supplement_public": 1,
     "public_check": 2,
-    "controlled": 3,
-    "on_request": 4,
+    "public_partial": 3,
+    "controlled": 4,
+    "on_request": 5,
 }
 
 

@@ -7,9 +7,13 @@ import pandas as pd
 
 from tcrmimicry.vaccine import (
     HNSCC_TG4050_ANTIGEN_TCR_SUMMARY_COLUMNS,
+    HNSCC_TG4050_EPITOPE_HLA_AUDIT_COLUMNS,
     HNSCC_TG4050_EXACT_VIRAL_REPORT_COLUMNS,
+    HNSCC_TG4050_NATURE_TETRAMER_COLUMNS,
     HNSCC_TG4050_PAIRED_TCR_COLUMNS,
+    build_hnscc_tg4050_epitope_hla_audit,
     build_hnscc_tg4050_exact_viral_report,
+    build_hnscc_tg4050_nature_tetramer_map,
     build_hnscc_tg4050_paired_tcrs,
     build_hnscc_tg4050_viral_beta_neighbors,
     build_pdac_geo_patient_access,
@@ -555,6 +559,105 @@ def test_build_hnscc_tg4050_exact_viral_report_ranks_exact_vaccine_tags() -> Non
         "no exact public viral beta-chain reuse",
         "viral-control tag with expected exact public viral beta-chain reuse",
     ]
+
+
+def test_build_hnscc_tg4050_nature_tetramer_map_summarizes_public_labels() -> None:
+    nature_map = build_hnscc_tg4050_nature_tetramer_map(
+        fig4g=pd.DataFrame(
+            [
+                {
+                    "Neoantigen": "HN13_NeoCP_B1801",
+                    "clonotype": "clonotype19",
+                    "n_cells": 87,
+                },
+                {
+                    "Neoantigen": "HN13_NeoCP_B1801",
+                    "clonotype": "clonotype17",
+                    "n_cells": 67,
+                },
+                {
+                    "Neoantigen": "HN02_FLU_A0201",
+                    "clonotype": "clonotype1",
+                    "n_cells": 4,
+                },
+            ]
+        ),
+        clonotypes=pd.DataFrame(
+            [
+                {"Tetramer": "Pt HN13 NeoCP-Tet", "n_cells": 11},
+                {"Tetramer": "Pt HN13 NeoCP-Tet", "n_cells": 13},
+                {"Tetramer": "Pt HN02 Flu-Tet", "n_cells": 3},
+            ]
+        ),
+    )
+
+    assert list(nature_map.columns) == list(HNSCC_TG4050_NATURE_TETRAMER_COLUMNS)
+    neo = nature_map.set_index(["nature_patient_id", "nature_tetramer"]).loc[
+        ("HN13", "NeoCP")
+    ]
+    flu = nature_map.set_index(["nature_patient_id", "nature_tetramer"]).loc[
+        ("HN02", "FLU")
+    ]
+    assert neo["feature_class"] == "vaccine_neoantigen"
+    assert neo["hla"] == "HLA-B*18:01"
+    assert neo["fig4g_cell_count"] == 154
+    assert neo["fig4g_clonotype_count"] == 2
+    assert neo["supplement_cell_count"] == 24
+    assert neo["supplement_clonotype_count"] == 2
+    assert not neo["exact_peptide_public"]
+    assert flu["feature_class"] == "viral_control"
+    assert flu["hla"] == "HLA-A*02:01"
+
+
+def test_build_hnscc_tg4050_epitope_hla_audit_marks_missing_exact_inputs() -> None:
+    audit = build_hnscc_tg4050_epitope_hla_audit(
+        antigen_summary=pd.DataFrame(
+            [
+                {
+                    "patient_id": "TG4050-02",
+                    "top_feature_name": "02-YV-9",
+                    "antigen_code": "YV-9",
+                    "feature_class": "vaccine_neoantigen",
+                    "paired_cell_count": 8,
+                    "paired_alpha_beta_count": 7,
+                },
+                {
+                    "patient_id": "TG4050-21",
+                    "top_feature_name": "21-WV-9",
+                    "antigen_code": "WV-9",
+                    "feature_class": "vaccine_neoantigen",
+                    "paired_cell_count": 4,
+                    "paired_alpha_beta_count": 3,
+                },
+                {
+                    "patient_id": "TG4050-02",
+                    "top_feature_name": "02-CMV",
+                    "antigen_code": "CMV",
+                    "feature_class": "viral_control",
+                    "paired_cell_count": 20,
+                    "paired_alpha_beta_count": 12,
+                },
+            ]
+        ),
+        feature_reference=pd.DataFrame(
+            {"feature_reference_name": ["02YV9", "02CMV", "21WW9"]}
+        ),
+    )
+
+    assert list(audit.columns) == list(HNSCC_TG4050_EPITOPE_HLA_AUDIT_COLUMNS)
+    yv = audit.set_index("top_feature_name").loc["02-YV-9"]
+    wv = audit.set_index("top_feature_name").loc["21-WV-9"]
+    cmv = audit.set_index("top_feature_name").loc["02-CMV"]
+    assert yv["peptide_length"] == 9
+    assert yv["geo_citeseq_feature_public"]
+    assert yv["geo_series_barcode_public"]
+    assert not yv["exact_peptide_public"]
+    assert not yv["exact_hla_public"]
+    assert not yv["model_ready"]
+    assert yv["mapping_status"] == "missing_exact_peptide_hla"
+    assert not wv["geo_series_barcode_public"]
+    assert cmv["peptide_length"] == 0
+    assert cmv["mapping_status"] == "viral_control_context_only"
 
 
 def test_build_rcc_vaccine_expanded_tcrs_splits_beta_clonotypes() -> None:
