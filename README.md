@@ -53,6 +53,8 @@ viral beta-chain neighbours (`Fisher p = 0.598`).
 
 - [`docs/current_results.md`](docs/current_results.md) explains what the LS,
   Deng/Vilar, MMRd CRC, vaccine and ICB analyses do and do not show.
+- [`docs/project_brief.md`](docs/project_brief.md) is a one-page scientific
+  narrative for PI/application readers.
 - [`docs/ls_structure_result.md`](docs/ls_structure_result.md) summarizes the
   RNF43-3/YFV, RNF43-3/CMV and TGFBR2-4/EBV Boltz wrong-pMHC structure triage.
 - [`docs/modeling_strategy.md`](docs/modeling_strategy.md) separates the

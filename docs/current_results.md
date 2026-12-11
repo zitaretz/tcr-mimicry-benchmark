@@ -47,6 +47,8 @@ the blood/PBMC annotations stayed above the matched null median:
 That is a source-annotation result. It is still not donor-matched cancer
 incidence, relapse-free survival or viral-exposure history.
 
+![Matched recurrent LS viral-neighbour blood signal](figures/ls_recurrent_viral_robustness_dashboard.png)
+
 ### Antigen-sorted single-cell support
 
 Within the Duzagac LS single-cell data, recurrent viral-neighbour beta groups
@@ -69,6 +71,8 @@ structure-supported candidates are:
 
 See [`ls_structure_result.md`](ls_structure_result.md) for the full structural
 triage and caveats.
+
+![Unified Boltz observed cross-docks versus wrong-pMHC decoys](figures/ls_viral_unified_boltz_decoy_null.png)
 
 ## What looks negative or unresolved
 
