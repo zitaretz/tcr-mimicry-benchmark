@@ -796,6 +796,70 @@ def render_structure_decoy_clone_clinical_markdown(
     return "\n".join(lines).rstrip() + "\n"
 
 
+def render_structure_decoy_evidence_atlas_markdown(atlas: pd.DataFrame) -> str:
+    """Render a ranked LS/viral Boltz evidence atlas."""
+    lines = [
+        "# LS-vs-viral Boltz evidence atlas",
+        "",
+    ]
+    if atlas.empty:
+        lines.append("No LS-vs-viral Boltz evidence rows are available yet.")
+        return "\n".join(lines) + "\n"
+
+    observed = atlas.loc[
+        pd.to_numeric(atlas["observed_direction_count"], errors="coerce").gt(0)
+    ]
+    supported = atlas.loc[atlas["support_call"].eq("observed_beats_decoys")]
+    contested = atlas.loc[atlas["support_call"].eq("observed_contested")]
+
+    lines.extend(
+        [
+            "## At a glance",
+            "",
+            f"- Candidates with matched wrong-pMHC decoys: {len(atlas)}",
+            f"- Candidates with observed LS/viral cross-docks: {len(observed)}",
+            f"- Best-supported candidates: {len(supported)}",
+            f"- Contested observed candidates: {len(contested)}",
+            "",
+            "## Best-supported structural mimicry cases",
+            "",
+            "| Rank | LS/viral target | Clone | Support | ipTM margin | CDR3b Jaccard | Clinical |",
+            "| ---: | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    for row in supported.to_dict("records"):
+        lines.append(_structure_decoy_evidence_atlas_markdown_row(row))
+
+    if not contested.empty:
+        lines.extend(
+            [
+                "",
+                "## Contested observed cross-docks",
+                "",
+                "| Rank | LS/viral target | Clone | Support | ipTM margin | CDR3b Jaccard | Clinical |",
+                "| ---: | --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for row in contested.to_dict("records"):
+            lines.append(_structure_decoy_evidence_atlas_markdown_row(row))
+
+    decoys_only = atlas.loc[atlas["support_call"].eq("decoys_only")]
+    if not decoys_only.empty:
+        lines.extend(
+            [
+                "",
+                "## Decoy-only candidates",
+                "",
+                "| Rank | LS/viral target | Clone | Support | ipTM margin | CDR3b Jaccard | Clinical |",
+                "| ---: | --- | --- | --- | --- | --- | --- |",
+            ]
+        )
+        for row in decoys_only.to_dict("records"):
+            lines.append(_structure_decoy_evidence_atlas_markdown_row(row))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def render_clinical_source_enrichment_markdown(enrichment: pd.DataFrame) -> str:
     """Render clinical blood/tissue source skew for LS-vs-viral clone subsets."""
     lines = [
@@ -2607,6 +2671,63 @@ def _structure_decoy_clone_clinical_markdown_row(row: dict[str, object]) -> str:
         f"| {'yes' if _bool(row['mmrd_crc_associated']) else 'no'} "
         f"| {'yes' if _bool(row['is_public']) else 'no'} |"
     )
+
+
+def _structure_decoy_evidence_atlas_markdown_row(row: dict[str, object]) -> str:
+    target = (
+        f"{row['ls_epitope']} / {row['viral_antigen_species']} "
+        f"{row['viral_epitope']}"
+    )
+    clone = _markdown_cell(str(row["ls_clone_id"]).rsplit(":", 1)[-1])
+    support = (
+        f"{int(row['supported_direction_count'])}/"
+        f"{int(row['observed_direction_count'])} observed; "
+        f"{_format_count(row['completed_decoy_count'], 'decoy')}"
+    )
+    margin = _format_float_range(
+        row["worst_observed_iptm_margin"],
+        row["best_observed_iptm_margin"],
+    )
+    jaccard = (
+        f"{_format_float_or_na(row['ls_tcr_on_viral_cdr3b_jaccard'])} / "
+        f"{_format_float_or_na(row['viral_tcr_on_ls_cdr3b_jaccard'])}"
+    )
+    clinical = (
+        f"blood {int(row['survivor_previvor_blood_count'])}; "
+        f"tumor/TA {int(row['tumor_ta_count'])}; "
+        f"MMRd CRC {'yes' if _bool(row['mmrd_crc_associated']) else 'no'}"
+    )
+    return (
+        f"| {int(row['candidate_rank'])} "
+        f"| {_markdown_cell(target)} "
+        f"| {clone} "
+        f"| {_markdown_cell(support)} "
+        f"| {margin} "
+        f"| {jaccard} "
+        f"| {_markdown_cell(clinical)} |"
+    )
+
+
+def _format_count(value: object, singular: str) -> str:
+    count = int(value)
+    suffix = "" if count == 1 else "s"
+    return f"{count} {singular}{suffix}"
+
+
+def _format_float_or_na(value: object, digits: int = 3) -> str:
+    formatted = _format_float(value, digits=digits)
+    return formatted if formatted else "n/a"
+
+
+def _format_float_range(low: object, high: object, digits: int = 3) -> str:
+    low_text = _format_float(low, digits=digits)
+    high_text = _format_float(high, digits=digits)
+    if not low_text and not high_text:
+        return "n/a"
+    if low_text == high_text:
+        return low_text
+
+    return f"{low_text} to {high_text}"
 
 
 _CRC_TUMOR_TISSUES = frozenset(("primary tumor", "metastasis tumor"))

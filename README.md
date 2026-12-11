@@ -1147,7 +1147,9 @@ decision table and count plot to
 `results/figures/ls_viral_unified_boltz_clone_decisions.png`, plus the unified
 observed-vs-decoy Boltz score table and plot at
 `results/tables/ls_viral_unified_boltz_decoy_null.tsv` and
-`results/figures/ls_viral_unified_boltz_decoy_null.png`.
+`results/figures/ls_viral_unified_boltz_decoy_null.png`. The same command also
+writes a ranked candidate atlas to `results/tables/ls_viral_boltz_evidence_atlas.tsv`
+and `results/reports/ls_viral_boltz_evidence_atlas.md`.
 
 Compare those clone subsets with the full recurrent LS TCR blood/tissue source
 skew:

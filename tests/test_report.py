@@ -47,6 +47,7 @@ from tcrmimicry.report import (
     render_recurrent_viral_vdjdb_sensitivity_markdown,
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
+    render_structure_decoy_evidence_atlas_markdown,
     select_blocked_model_inputs,
     select_ready_model_inputs,
     select_top_neighbors,
@@ -450,6 +451,66 @@ def test_render_structure_decoy_clone_clinical_markdown_returns_empty_message() 
     markdown = render_structure_decoy_clone_clinical_markdown(pd.DataFrame())
 
     assert "No clone-level Boltz decoy clinical rows are available yet." in markdown
+
+
+def test_render_structure_decoy_evidence_atlas_markdown_summarizes_rows() -> None:
+    markdown = render_structure_decoy_evidence_atlas_markdown(
+        pd.DataFrame(
+            [
+                {
+                    "candidate_rank": 1,
+                    "ls_clone_id": "duzagac_2026:RNF43-3_C5",
+                    "ls_epitope": "RNF43-3",
+                    "viral_antigen_species": "YFV",
+                    "viral_epitope": "LLWNGPMAV",
+                    "support_call": "observed_beats_decoys",
+                    "observed_direction_count": 2,
+                    "supported_direction_count": 2,
+                    "completed_decoy_count": 3,
+                    "ls_tcr_on_viral_cdr3b_jaccard": 0.2,
+                    "viral_tcr_on_ls_cdr3b_jaccard": 0.8,
+                    "best_observed_iptm_margin": 0.04,
+                    "worst_observed_iptm_margin": 0.01,
+                    "survivor_previvor_blood_count": 0,
+                    "tumor_ta_count": 0,
+                    "mmrd_crc_associated": True,
+                },
+                {
+                    "candidate_rank": 2,
+                    "ls_clone_id": "duzagac_2026:RNF43-3_C1",
+                    "ls_epitope": "RNF43-3",
+                    "viral_antigen_species": "SARS-CoV-2",
+                    "viral_epitope": "LLYDANYFL",
+                    "support_call": "observed_contested",
+                    "observed_direction_count": 2,
+                    "supported_direction_count": 0,
+                    "completed_decoy_count": 3,
+                    "ls_tcr_on_viral_cdr3b_jaccard": 0.75,
+                    "viral_tcr_on_ls_cdr3b_jaccard": 0.25,
+                    "best_observed_iptm_margin": -0.01,
+                    "worst_observed_iptm_margin": -0.05,
+                    "survivor_previvor_blood_count": 6,
+                    "tumor_ta_count": 1,
+                    "mmrd_crc_associated": False,
+                },
+            ]
+        )
+    )
+
+    assert markdown.startswith("# LS-vs-viral Boltz evidence atlas")
+    assert "- Candidates with matched wrong-pMHC decoys: 2" in markdown
+    assert "- Best-supported candidates: 1" in markdown
+    assert "- Contested observed candidates: 1" in markdown
+    assert "## Best-supported structural mimicry cases" in markdown
+    assert "## Contested observed cross-docks" in markdown
+    assert "| 1 | RNF43-3 / YFV LLWNGPMAV | RNF43-3_C5 |" in markdown
+    assert "| 2 | RNF43-3 / SARS-CoV-2 LLYDANYFL | RNF43-3_C1 |" in markdown
+
+
+def test_render_structure_decoy_evidence_atlas_markdown_returns_empty_message() -> None:
+    markdown = render_structure_decoy_evidence_atlas_markdown(pd.DataFrame())
+
+    assert "No LS-vs-viral Boltz evidence rows are available yet." in markdown
 
 
 def test_render_clinical_source_enrichment_markdown_summarizes_rows() -> None:

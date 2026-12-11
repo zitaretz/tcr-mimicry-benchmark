@@ -8,6 +8,7 @@ from pathlib import Path
 from tcrmimicry.clinical import (
     build_structure_decoy_clone_clinical_context,
     build_structure_decoy_clone_decisions,
+    build_structure_decoy_evidence_atlas,
     build_unified_structure_decoy_clinical_context,
 )
 from tcrmimicry.figures import (
@@ -22,6 +23,7 @@ from tcrmimicry.io import read_table
 from tcrmimicry.report import (
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
+    render_structure_decoy_evidence_atlas_markdown,
 )
 from tcrmimicry.structures import (
     build_unified_boltz_decoy_null,
@@ -119,6 +121,12 @@ def main() -> None:
         help="Output unified observed-vs-decoy Boltz null PNG.",
     )
     parser.add_argument(
+        "--out-evidence-atlas",
+        type=Path,
+        default=Path("results/tables/ls_viral_boltz_evidence_atlas.tsv"),
+        help="Output ranked LS/viral Boltz evidence atlas TSV.",
+    )
+    parser.add_argument(
         "--out-candidate-report",
         type=Path,
         default=Path(
@@ -133,6 +141,12 @@ def main() -> None:
             "results/reports/ls_viral_unified_boltz_decoy_clone_clinical_context.md"
         ),
         help="Output unified clone-level Boltz support Markdown report.",
+    )
+    parser.add_argument(
+        "--out-evidence-atlas-report",
+        type=Path,
+        default=Path("results/reports/ls_viral_boltz_evidence_atlas.md"),
+        help="Output ranked LS/viral Boltz evidence atlas Markdown report.",
     )
     args = parser.parse_args()
 
@@ -151,6 +165,10 @@ def main() -> None:
         structure_decoy_clinical_context=candidate_context,
     )
     clone_decisions = build_structure_decoy_clone_decisions(clone_context)
+    evidence_atlas = build_structure_decoy_evidence_atlas(
+        structure_decoy_clinical_context=candidate_context,
+        boltz_decoy_null=unified_decoy_null,
+    )
 
     args.out_candidates.parent.mkdir(parents=True, exist_ok=True)
     candidate_context.to_csv(args.out_candidates, sep="\t", index=False)
@@ -163,6 +181,9 @@ def main() -> None:
 
     args.out_unified_decoy_null.parent.mkdir(parents=True, exist_ok=True)
     unified_decoy_null.to_csv(args.out_unified_decoy_null, sep="\t", index=False)
+
+    args.out_evidence_atlas.parent.mkdir(parents=True, exist_ok=True)
+    evidence_atlas.to_csv(args.out_evidence_atlas, sep="\t", index=False)
 
     if not candidate_context.empty:
         candidate_figure = plot_structure_decoy_clinical_context(candidate_context)
@@ -209,6 +230,11 @@ def main() -> None:
                 "ls_viral_unified_boltz_decoy_clone_clinical_context.png"
             ),
         ),
+        encoding="utf-8",
+    )
+    args.out_evidence_atlas_report.parent.mkdir(parents=True, exist_ok=True)
+    args.out_evidence_atlas_report.write_text(
+        render_structure_decoy_evidence_atlas_markdown(evidence_atlas),
         encoding="utf-8",
     )
 

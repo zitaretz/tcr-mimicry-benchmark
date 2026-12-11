@@ -23,6 +23,7 @@ from tcrmimicry.clinical import (
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_DECISION_COLUMNS,
+    STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
@@ -44,6 +45,7 @@ from tcrmimicry.clinical import (
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
     build_structure_decoy_clone_decisions,
+    build_structure_decoy_evidence_atlas,
     build_unified_structure_decoy_clinical_context,
     summarize_clinical_groups,
 )
@@ -410,6 +412,51 @@ def test_build_structure_decoy_clone_decisions_returns_empty_schema() -> None:
 
     assert decisions.empty
     assert list(decisions.columns) == list(STRUCTURE_DECOY_CLONE_DECISION_COLUMNS)
+
+
+def test_build_structure_decoy_evidence_atlas_preserves_direction_margins() -> None:
+    decoy_context = build_structure_decoy_clinical_context(
+        structure_clinical_context=build_structure_clinical_context(
+            candidate_clinical_overlap=build_candidate_clinical_overlap(
+                _candidate_shortlist(),
+                _validated_tcrs(),
+            ),
+            pair_geometry=_pair_geometry(),
+            contact_overlap=_contact_overlap(),
+            cross_dock_contact_summary=_cross_dock_contact_summary(),
+        ),
+        boltz_decoy_null=_boltz_decoy_null(),
+    )
+
+    atlas = build_structure_decoy_evidence_atlas(
+        structure_decoy_clinical_context=decoy_context,
+        boltz_decoy_null=_boltz_decoy_null(),
+    )
+
+    assert list(atlas.columns) == list(STRUCTURE_DECOY_EVIDENCE_ATLAS_COLUMNS)
+    assert atlas["support_call"].tolist() == [
+        "observed_contested",
+        "decoys_only",
+    ]
+
+    contested = atlas.iloc[0]
+    assert contested["observed_direction_count"] == 2
+    assert contested["supported_direction_count"] == 1
+    assert contested["contested_direction_count"] == 1
+    assert contested["best_observed_iptm_margin"] == 0.03
+    assert contested["worst_observed_iptm_margin"] == -0.02
+    assert contested["ls_tcr_on_viral_iptm"] == 0.96
+    assert contested["ls_tcr_on_viral_decoy_iptm_median"] == 0.93
+    assert contested["ls_tcr_on_viral_cdr3b_jaccard"] == 0.2
+    assert contested["viral_tcr_on_ls_iptm_margin"] == -0.02
+    assert contested["survivor_previvor_blood_count"] == 4
+    assert contested["tumor_ta_count"] == 1
+    assert bool(contested["mmrd_crc_associated"]) is True
+
+    decoys_only = atlas.iloc[1]
+    assert decoys_only["candidate_rank"] == 2
+    assert decoys_only["observed_direction_count"] == 0
+    assert pd.isna(decoys_only["best_observed_iptm_margin"])
 
 
 def test_build_clinical_source_enrichment_compares_to_recurrent_background() -> None:
@@ -1356,8 +1403,10 @@ def _boltz_decoy_null() -> pd.DataFrame:
                 "completed_decoy_count": 2,
                 "iptm_decoys_ge_observed": 0,
                 "observed_iptm": 0.96,
+                "decoy_iptm_median": 0.93,
                 "decoy_iptm_max": 0.95,
                 "observed_iptm_minus_decoy_median": 0.03,
+                "observed_cdr3b_peptide_position_jaccard_to_native_source": 0.2,
             },
             {
                 "candidate_id": "ls_viral_candidate:exact",
@@ -1366,8 +1415,10 @@ def _boltz_decoy_null() -> pd.DataFrame:
                 "completed_decoy_count": 1,
                 "iptm_decoys_ge_observed": 1,
                 "observed_iptm": 0.94,
+                "decoy_iptm_median": 0.96,
                 "decoy_iptm_max": 0.95,
                 "observed_iptm_minus_decoy_median": -0.02,
+                "observed_cdr3b_peptide_position_jaccard_to_native_source": 0.8,
             },
             {
                 "candidate_id": "ls_viral_candidate:near",
@@ -1376,8 +1427,10 @@ def _boltz_decoy_null() -> pd.DataFrame:
                 "completed_decoy_count": 1,
                 "iptm_decoys_ge_observed": 0,
                 "observed_iptm": "",
+                "decoy_iptm_median": 0.90,
                 "decoy_iptm_max": 0.91,
                 "observed_iptm_minus_decoy_median": "",
+                "observed_cdr3b_peptide_position_jaccard_to_native_source": "",
             },
         ]
     )
