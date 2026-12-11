@@ -32,6 +32,7 @@ from tcrmimicry.figures import (
     PDAC_VACCINE_VIRAL_TRAJECTORY_FIGURE_OUTPUT,
     RCC_VACCINE_VIRAL_BETA_SUMMARY_FIGURE_OUTPUT,
     SOTON_DMMR_CRC_OVERLAP_FIGURE_OUTPUT,
+    TCRI_ALL_CELL_RAREFIED_PREPOST_FIGURE_OUTPUT,
     TCRI_NSCLC_ANTIGEN_CELL_TYPE_CONTEXT_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_FIGURE_OUTPUT,
     TCRI_NSCLC_MANA_VIRAL_DISTANCE_NULL_FIGURE_OUTPUT,
@@ -80,6 +81,7 @@ from tcrmimicry.figures import (
     plot_structure_decoy_clinical_context,
     plot_structure_decoy_clone_clinical_context,
     plot_tcri_all_cell_public_viral_prepost,
+    plot_tcri_all_cell_rarefied_prepost,
     plot_tcri_nsclc_antigen_cell_type_context,
     plot_tcri_nsclc_mana_viral_distance_null,
     plot_tcri_nsclc_mana_viral_distances,
@@ -128,6 +130,7 @@ from tcrmimicry.figures import (
     save_structure_decoy_clinical_figure,
     save_structure_decoy_clone_clinical_figure,
     save_tcri_all_cell_public_viral_prepost_figure,
+    save_tcri_all_cell_rarefied_prepost_figure,
     save_tcri_nsclc_antigen_cell_type_context_figure,
     save_tcri_nsclc_mana_viral_distance_figure,
     save_tcri_nsclc_mana_viral_distance_null_figure,
@@ -603,6 +606,25 @@ def test_plot_tcri_all_cell_public_viral_prepost_writes_png(tmp_path: Path) -> N
     out = save_tcri_all_cell_public_viral_prepost_figure(
         figure,
         tmp_path / "tcri_all_cell_prepost.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_tcri_all_cell_rarefied_prepost_writes_png(tmp_path: Path) -> None:
+    figure = plot_tcri_all_cell_rarefied_prepost(
+        _tcri_all_cell_rarefied_prepost_deltas()
+    )
+
+    assert len(figure.axes) == 2
+    assert all(axis.collections for axis in figure.axes)
+    assert figure.axes[0].get_ylabel() == "Post - pre fraction"
+
+    out = save_tcri_all_cell_rarefied_prepost_figure(
+        figure,
+        tmp_path / TCRI_ALL_CELL_RAREFIED_PREPOST_FIGURE_OUTPUT,
         dpi=72,
     )
 
@@ -1667,6 +1689,61 @@ def _tcri_all_cell_public_viral_summary() -> pd.DataFrame:
             "public_viral_exact_shannon_entropy": [0.5, 0.9, 0.0, 0.0],
             "public_viral_exact_effective_beta_chains": [1.6, 2.5, 1.0, 1.0],
             "public_viral_exact_top_cell_fraction": [0.8, 0.5, 1.0, 1.0],
+        }
+    )
+
+
+def _tcri_all_cell_rarefied_prepost_deltas() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "dataset_id": ["yost", "yost", "yost", "zhang"],
+            "patient_id": ["P1", "P2", "P3", "P4"],
+            "response": ["R", "R", "NR", "NR"],
+            "rarefaction_depth": [100, 100, 100, 100],
+            "pre_total_cells": [120, 140, 130, 150],
+            "post_total_cells": [130, 150, 160, 170],
+            "pre_rarefied_beta_chains": [20.0, 24.0, 32.0, 28.0],
+            "post_rarefied_beta_chains": [22.0, 23.0, 26.0, 35.0],
+            "delta_rarefied_beta_chains": [2.0, -1.0, -6.0, 7.0],
+            "pre_rarefied_public_viral_exact_beta_chains": [2.0, 3.0, 4.0, 1.0],
+            "post_rarefied_public_viral_exact_beta_chains": [3.0, 2.0, 2.0, 3.0],
+            "delta_rarefied_public_viral_exact_beta_chains": [1.0, -1.0, -2.0, 2.0],
+            "pre_rarefied_public_viral_exact_beta_chain_fraction": [
+                0.10,
+                0.125,
+                0.125,
+                0.036,
+            ],
+            "post_rarefied_public_viral_exact_beta_chain_fraction": [
+                0.136,
+                0.087,
+                0.077,
+                0.086,
+            ],
+            "delta_rarefied_public_viral_exact_beta_chain_fraction": [
+                0.036,
+                -0.038,
+                -0.048,
+                0.050,
+            ],
+            "pre_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                0.10,
+                0.20,
+                0.16,
+                0.11,
+            ],
+            "post_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                0.14,
+                0.25,
+                0.18,
+                0.13,
+            ],
+            "delta_rarefied_public_viral_neighbor_beta_chain_fraction": [
+                0.04,
+                0.05,
+                0.02,
+                0.02,
+            ],
         }
     )
 

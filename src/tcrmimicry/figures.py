@@ -109,6 +109,9 @@ TCRI_NSCLC_PUBLIC_VIRAL_OVERLAY_FIGURE_OUTPUT = "tcri_nsclc_public_viral_overlay
 TCRI_ALL_CELL_PUBLIC_VIRAL_PREPOST_FIGURE_OUTPUT = (
     "tcri_all_cell_public_viral_prepost.png"
 )
+TCRI_ALL_CELL_RAREFIED_PREPOST_FIGURE_OUTPUT = (
+    "tcri_all_cell_rarefied_prepost.png"
+)
 
 TIER_COLORS = {
     "exact_vj_reuse": "#238b45",
@@ -2846,6 +2849,137 @@ def plot_tcri_all_cell_public_viral_prepost(summary: pd.DataFrame) -> Figure:
     return figure
 
 
+def plot_tcri_all_cell_rarefied_prepost(deltas: pd.DataFrame) -> Figure:
+    """Plot depth-normalized TCRi all-cell public viral pre/post deltas."""
+    if deltas.empty:
+        raise ValueError("Cannot plot empty TCRi rarefied pre/post deltas.")
+
+    plot_df = deltas.copy()
+    for column in ("dataset_id", "response", "patient_id"):
+        plot_df[column] = plot_df[column].fillna("").astype(str)
+    plot_df["rarefaction_depth"] = pd.to_numeric(
+        plot_df["rarefaction_depth"],
+        errors="coerce",
+    ).fillna(0)
+    for column in (
+        "delta_rarefied_public_viral_exact_beta_chain_fraction",
+        "delta_rarefied_beta_chains",
+    ):
+        plot_df[column] = pd.to_numeric(plot_df[column], errors="coerce")
+    plot_df = plot_df.dropna(
+        subset=[
+            "delta_rarefied_public_viral_exact_beta_chain_fraction",
+            "delta_rarefied_beta_chains",
+        ]
+    )
+    if plot_df.empty:
+        raise ValueError("TCRi rarefied pre/post deltas have no plottable rows.")
+
+    response_order = {"R": 0, "NR": 1}
+    group_order = (
+        plot_df.loc[:, ["dataset_id", "response"]]
+        .drop_duplicates()
+        .sort_values(
+            ["dataset_id", "response"],
+            key=lambda values: values.map(response_order).fillna(2)
+            if values.name == "response"
+            else values,
+        )
+    )
+    group_keys = [tuple(row) for row in group_order.to_numpy()]
+    group_positions = {key: index for index, key in enumerate(group_keys)}
+    group_counts = plot_df.groupby(["dataset_id", "response"]).size()
+    group_labels = [
+        f"{dataset_id}\n{response} n={int(group_counts.loc[(dataset_id, response)])}"
+        for dataset_id, response in group_keys
+    ]
+    colors = {"R": "#238b45", "NR": "#e6550d"}
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+    from matplotlib.ticker import PercentFormatter
+
+    figure, axes = plt.subplots(1, 2, figsize=(8.4, 4.0), layout="constrained")
+    panels = [
+        (
+            "delta_rarefied_public_viral_exact_beta_chain_fraction",
+            "Exact public viral fraction",
+            "Post - pre fraction",
+            True,
+        ),
+        (
+            "delta_rarefied_beta_chains",
+            "Overall TCR richness",
+            "Post - pre expected beta chains",
+            False,
+        ),
+    ]
+
+    for axis, (metric, title, ylabel, is_fraction) in zip(axes, panels):
+        for key, group in plot_df.groupby(["dataset_id", "response"], sort=False):
+            position = group_positions[key]
+            values = group[metric].astype(float).reset_index(drop=True)
+            offsets = (
+                [0.0]
+                if len(values) == 1
+                else [
+                    -0.14 + 0.28 * index / (len(values) - 1)
+                    for index in range(len(values))
+                ]
+            )
+            axis.scatter(
+                [position + offset for offset in offsets],
+                values,
+                s=46,
+                color=colors.get(key[1], "#756bb1"),
+                edgecolor="white",
+                linewidth=0.7,
+                alpha=0.9,
+                zorder=3,
+            )
+            axis.hlines(
+                float(values.median()),
+                position - 0.25,
+                position + 0.25,
+                color="#252525",
+                linewidth=2.0,
+                zorder=4,
+            )
+
+        max_abs = float(plot_df[metric].abs().max())
+        y_limit = max_abs * 1.2 if max_abs else 1.0
+        axis.set_ylim(-y_limit, y_limit)
+        axis.axhline(0, color="#969696", linewidth=0.9, linestyle="--", zorder=1)
+        axis.set_title(title, weight="bold", fontsize=10)
+        axis.set_xticks(range(len(group_keys)))
+        axis.set_xticklabels(
+            group_labels,
+            rotation=30,
+            ha="right",
+        )
+        axis.set_ylabel(ylabel)
+        axis.grid(axis="y", alpha=0.18, linewidth=0.8)
+        axis.set_axisbelow(True)
+        if is_fraction:
+            axis.yaxis.set_major_formatter(PercentFormatter(1.0))
+        for spine in ("top", "right"):
+            axis.spines[spine].set_visible(False)
+
+    depth = int(plot_df["rarefaction_depth"].max())
+    title = (
+        "100-cell rarefied ICB TCR deltas"
+        if depth == 100
+        else f"{depth}-cell rarefied ICB TCR deltas"
+    )
+    figure.suptitle(
+        title,
+        fontsize=12,
+        weight="bold",
+    )
+    return figure
+
+
 def plot_clinical_signal_dashboard(
     row_null: pd.DataFrame,
     beta_group_null: pd.DataFrame,
@@ -5354,6 +5488,17 @@ def save_tcri_all_cell_public_viral_prepost_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the all-cell TCRi public viral pre/post figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_tcri_all_cell_rarefied_prepost_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the rarefied all-cell TCRi pre/post delta figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out
