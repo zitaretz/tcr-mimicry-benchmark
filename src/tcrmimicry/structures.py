@@ -236,6 +236,11 @@ STRUCTURE_DECOY_NULL_COLUMNS = (
     "decoy_target_pmhc_labels",
     "decoy_peptides",
 )
+UNIFIED_STRUCTURE_DECOY_NULL_COLUMNS = (
+    "boltz_batch",
+    "boltz_batch_label",
+    *STRUCTURE_DECOY_NULL_COLUMNS,
+)
 TCR_CDR3_CHAINS = (
     ("cdr3a", "D"),
     ("cdr3b", "E"),
@@ -259,6 +264,14 @@ DECOY_KIND_OBSERVED_CONTEXT = {
 DECOY_KIND_ORDER = {
     "ls_tcr_on_decoy_viral_pmhc": 0,
     "viral_tcr_on_decoy_ls_pmhc": 1,
+}
+UNIFIED_BOLTZ_BATCH_ORDER = {
+    "first_batch": 0,
+    "deng": 1,
+}
+UNIFIED_BOLTZ_BATCH_LABELS = {
+    "first_batch": "First batch",
+    "deng": "Deng",
 }
 
 
@@ -638,6 +651,39 @@ def build_boltz_decoy_null(
     )
 
 
+def build_unified_boltz_decoy_null(
+    first_batch_decoy_null: pd.DataFrame,
+    deng_decoy_null: pd.DataFrame,
+) -> pd.DataFrame:
+    """Combine first-batch and Deng-priority wrong-pMHC decoy summaries."""
+    frames = [
+        _label_boltz_decoy_null_batch(
+            "first_batch",
+            first_batch_decoy_null,
+        ),
+        _label_boltz_decoy_null_batch("deng", deng_decoy_null),
+    ]
+    frames = [frame for frame in frames if frame is not None]
+    if not frames:
+        return pd.DataFrame(columns=UNIFIED_STRUCTURE_DECOY_NULL_COLUMNS)
+
+    return (
+        pd.concat(frames, ignore_index=True)
+        .assign(
+            _batch_order=lambda df: df["boltz_batch"].map(
+                UNIFIED_BOLTZ_BATCH_ORDER,
+            ),
+            _decoy_order=lambda df: df["decoy_kind"].map(DECOY_KIND_ORDER),
+        )
+        .sort_values(
+            ["_batch_order", "selection_rank", "_decoy_order", "candidate_id"]
+        )
+        .drop(columns=["_batch_order", "_decoy_order"])
+        .reset_index(drop=True)
+        .loc[:, UNIFIED_STRUCTURE_DECOY_NULL_COLUMNS]
+    )
+
+
 def read_cif_atoms(path: Path) -> pd.DataFrame:
     """Read the atom_site table from a Boltz mmCIF/ModelCIF file."""
     lines = Path(path).read_text(encoding="utf-8").splitlines()
@@ -742,6 +788,51 @@ def plot_boltz_decoy_null(decoy_null: pd.DataFrame) -> Figure:
     ).reset_index(drop=True)
     labels = [_decoy_null_label(row) for row in plot_df.to_dict("records")]
 
+    return _plot_boltz_decoy_null_rows(
+        plot_df,
+        labels=labels,
+        title="Observed cross-docks versus matched wrong-pMHC decoys",
+    )
+
+
+def plot_unified_boltz_decoy_null(decoy_null: pd.DataFrame) -> Figure:
+    """Plot unified observed cross-dock ipTM versus wrong-pMHC decoys."""
+    _use_matplotlib_agg()
+
+    if decoy_null.empty:
+        raise ValueError("Cannot plot an empty unified Boltz decoy-null table")
+
+    plot_df = (
+        decoy_null.assign(
+            _batch_order=lambda df: df["boltz_batch"].map(
+                UNIFIED_BOLTZ_BATCH_ORDER,
+            ),
+            _decoy_order=lambda df: df["decoy_kind"].map(DECOY_KIND_ORDER),
+        )
+        .sort_values(
+            ["_batch_order", "selection_rank", "_decoy_order", "candidate_id"],
+            ascending=[False, False, False, False],
+        )
+        .drop(columns=["_batch_order", "_decoy_order"])
+        .reset_index(drop=True)
+    )
+    labels = [
+        f"{row['boltz_batch_label']}: {_decoy_null_label(row)}"
+        for row in plot_df.to_dict("records")
+    ]
+
+    return _plot_boltz_decoy_null_rows(
+        plot_df,
+        labels=labels,
+        title="Unified observed cross-docks versus wrong-pMHC decoys",
+    )
+
+
+def _plot_boltz_decoy_null_rows(
+    plot_df: pd.DataFrame,
+    labels: list[str],
+    title: str,
+) -> Figure:
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
@@ -787,23 +878,23 @@ def plot_boltz_decoy_null(decoy_null: pd.DataFrame) -> Figure:
 
     axis.set_yticks(y_positions, labels=labels)
     axis.set_xlabel("Boltz ipTM")
-    axis.set_title(
-        "Observed cross-docks versus matched wrong-pMHC decoys",
-        pad=12,
-        weight="bold",
-    )
+    axis.set_title(title, pad=12, weight="bold")
     axis.grid(axis="x", alpha=0.22, linewidth=0.8)
     axis.set_axisbelow(True)
 
     for spine in ("top", "right", "left"):
         axis.spines[spine].set_visible(False)
 
-    min_x = float(plot_df["decoy_iptm_min"].min())
-    observed_max = pd.to_numeric(
-        plot_df["observed_iptm"],
-        errors="coerce",
-    ).max()
-    max_x = float(max(plot_df["decoy_iptm_max"].max(), observed_max))
+    x_values = pd.concat(
+        [
+            pd.to_numeric(plot_df["decoy_iptm_min"], errors="coerce"),
+            pd.to_numeric(plot_df["decoy_iptm_max"], errors="coerce"),
+            pd.to_numeric(plot_df["observed_iptm"], errors="coerce"),
+        ],
+        ignore_index=True,
+    ).dropna()
+    min_x = float(x_values.min())
+    max_x = float(x_values.max())
     axis.set_xlim(max(0, min_x - 0.03), min(1.0, max_x + 0.03))
 
     axis.legend(
@@ -1599,6 +1690,19 @@ def _completed_structure_run(row: dict[str, object]) -> bool:
         and row.get("boltz_status") == "succeeded"
         and bool(row.get("predicted_cif"))
     )
+
+
+def _label_boltz_decoy_null_batch(
+    boltz_batch: str,
+    decoy_null: pd.DataFrame,
+) -> pd.DataFrame | None:
+    if decoy_null.empty:
+        return None
+
+    frame = decoy_null.reindex(columns=STRUCTURE_DECOY_NULL_COLUMNS).copy()
+    frame.insert(0, "boltz_batch_label", UNIFIED_BOLTZ_BATCH_LABELS[boltz_batch])
+    frame.insert(0, "boltz_batch", boltz_batch)
+    return frame
 
 
 def _decoy_null_label(row: dict[str, object]) -> str:
