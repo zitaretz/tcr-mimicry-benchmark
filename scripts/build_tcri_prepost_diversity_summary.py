@@ -5,6 +5,10 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from tcrmimicry.figures import (
+    plot_tcri_all_cell_rarefied_prepost,
+    save_tcri_all_cell_rarefied_prepost_figure,
+)
 from tcrmimicry.io import read_table
 from tcrmimicry.tcri import (
     build_tcri_all_cell_prepost_deltas,
@@ -67,6 +71,12 @@ def main() -> None:
         ),
         help="Output TSV path for response-level rarefied paired delta medians.",
     )
+    parser.add_argument(
+        "--rarefied-figure-out",
+        type=Path,
+        default=Path("results/figures/tcri_all_cell_rarefied_prepost.png"),
+        help="Output PNG path for rarefied paired pre/post deltas.",
+    )
     args = parser.parse_args()
 
     deltas = build_tcri_all_cell_prepost_deltas(read_table(args.summary))
@@ -94,6 +104,12 @@ def main() -> None:
 
     args.rarefied_response_out.parent.mkdir(parents=True, exist_ok=True)
     rarefied_response.to_csv(args.rarefied_response_out, sep="\t", index=False)
+
+    rarefied_figure = plot_tcri_all_cell_rarefied_prepost(rarefied_deltas)
+    save_tcri_all_cell_rarefied_prepost_figure(
+        rarefied_figure,
+        args.rarefied_figure_out,
+    )
 
 
 if __name__ == "__main__":

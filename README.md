@@ -171,7 +171,8 @@ TCRi H5ADs, and `scripts/build_tcri_prepost_diversity_summary.py` turns the
 per-timepoint output into paired post-minus-pre patient deltas summarized by
 response. It also writes 100-cell rarefied expected-richness tables, pairing
 only patient timepoints with at least that many cells so every pre/post delta is
-read on the same cell-depth scale.
+read on the same cell-depth scale, plus
+`results/figures/tcri_all_cell_rarefied_prepost.png`.
 
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for
