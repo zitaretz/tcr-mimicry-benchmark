@@ -165,6 +165,11 @@ per-clonotype table, strict exact-HLA diversity summary, and cell-weighted
 normalized plot to `results/tables/tcri_nsclc_public_viral_overlay.tsv`,
 `results/tables/tcri_nsclc_public_viral_diversity.tsv`, and
 `results/figures/tcri_nsclc_public_viral_overlay.png`.
+`scripts/build_tcri_all_cell_public_viral_prepost.py` broadens that same public
+viral-beta overlay to all measured pre/post T cells from the Yost and Zhang
+TCRi H5ADs, and `scripts/build_tcri_prepost_diversity_summary.py` turns the
+per-timepoint output into paired post-minus-pre patient deltas summarized by
+response.
 
 Fetch the public TG4050 HNSCC GEO metadata to check whether `GSE327189`
 exposes the tetramer-positive scTCR contigs and feature barcodes needed for

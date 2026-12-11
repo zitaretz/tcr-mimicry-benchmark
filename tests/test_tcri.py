@@ -7,6 +7,8 @@ import pandas as pd
 
 from tcrmimicry.tcri import (
     TCRI_ALL_CELL_CLONE_COLUMNS,
+    TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS,
+    TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS,
     TCRI_ANTIGEN_CELL_TYPE_COMPOSITION_COLUMNS,
@@ -24,6 +26,7 @@ from tcrmimicry.tcri import (
     TCRI_PUBLIC_VIRAL_OVERLAY_COLUMNS,
     TCRI_ZENODO_FILE_COLUMNS,
     build_tcri_all_cell_clones,
+    build_tcri_all_cell_prepost_deltas,
     build_tcri_all_cell_public_viral_overlay,
     build_tcri_all_cell_public_viral_summary,
     build_tcri_antigen_cell_type_composition,
@@ -41,6 +44,7 @@ from tcrmimicry.tcri import (
     build_tcri_zenodo_file_manifest,
     extract_tcri_figure4_clonotypes,
     extract_tcri_figure4_clonotypes_from_archive,
+    summarize_tcri_all_cell_prepost_response,
 )
 
 
@@ -740,6 +744,75 @@ def test_build_tcri_all_cell_public_viral_summary_uses_all_measured_cells() -> N
     assert row["public_viral_neighbor_cells"] == 5
     assert row["public_viral_neighbor_cell_fraction"] == 0.5
     assert round(row["overall_top_cell_fraction"], 3) == 0.5
+
+
+def test_build_tcri_all_cell_prepost_deltas_pairs_patients() -> None:
+    deltas = build_tcri_all_cell_prepost_deltas(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost"],
+                "patient_id": ["P1", "P1", "P2"],
+                "response": ["R", "R", "NR"],
+                "treatment": ["pre", "post", "pre"],
+                "total_cells": [10, 30, 20],
+                "total_beta_chains": [5, 9, 8],
+                "public_viral_exact_cell_fraction": [0.1, 0.3, 0.2],
+                "public_viral_exact_effective_beta_chains": [1.0, 3.0, 2.0],
+                "overall_effective_beta_chains": [4.0, 7.0, 5.0],
+                "overall_top_cell_fraction": [0.5, 0.2, 0.3],
+            }
+        )
+    )
+
+    assert list(deltas.columns) == list(TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS)
+    assert len(deltas) == 1
+    row = deltas.iloc[0]
+    assert row["patient_id"] == "P1"
+    assert row["delta_total_cells"] == 20
+    assert row["delta_total_beta_chains"] == 4
+    assert round(row["delta_public_viral_exact_cell_fraction"], 3) == 0.2
+    assert row["delta_public_viral_exact_effective_beta_chains"] == 2.0
+    assert row["delta_overall_effective_beta_chains"] == 3.0
+    assert row["delta_overall_top_cell_fraction"] == -0.3
+
+
+def test_summarize_tcri_all_cell_prepost_response_uses_paired_medians() -> None:
+    summary = summarize_tcri_all_cell_prepost_response(
+        pd.DataFrame(
+            {
+                "dataset_id": ["yost", "yost", "yost"],
+                "patient_id": ["P1", "P2", "P3"],
+                "response": ["R", "R", "NR"],
+                "pre_total_cells": [10, 100, 50],
+                "post_total_cells": [20, 200, 60],
+                "delta_total_cells": [10, 100, 10],
+                "pre_total_beta_chains": [5, 30, 40],
+                "post_total_beta_chains": [9, 50, 45],
+                "delta_total_beta_chains": [4, 20, 5],
+                "pre_public_viral_exact_cell_fraction": [0.1, 0.3, 0.4],
+                "post_public_viral_exact_cell_fraction": [0.2, 0.5, 0.35],
+                "delta_public_viral_exact_cell_fraction": [0.1, 0.2, -0.05],
+                "pre_public_viral_exact_effective_beta_chains": [1, 2, 3],
+                "post_public_viral_exact_effective_beta_chains": [2, 5, 4],
+                "delta_public_viral_exact_effective_beta_chains": [1, 3, 1],
+                "pre_overall_effective_beta_chains": [4, 10, 20],
+                "post_overall_effective_beta_chains": [5, 20, 18],
+                "delta_overall_effective_beta_chains": [1, 10, -2],
+                "pre_overall_top_cell_fraction": [0.5, 0.4, 0.2],
+                "post_overall_top_cell_fraction": [0.4, 0.1, 0.3],
+                "delta_overall_top_cell_fraction": [-0.1, -0.3, 0.1],
+            }
+        )
+    )
+
+    assert list(summary.columns) == list(
+        TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS
+    )
+    responders = summary.loc[summary["response"].eq("R")].iloc[0]
+    assert responders["patient_count"] == 2
+    assert responders["median_delta_total_cells"] == 55.0
+    assert round(responders["median_delta_public_viral_exact_cell_fraction"], 3) == 0.15
+    assert responders["median_delta_overall_top_cell_fraction"] == -0.2
 
 
 def _tcri_cell_context_for_distances() -> pd.DataFrame:
