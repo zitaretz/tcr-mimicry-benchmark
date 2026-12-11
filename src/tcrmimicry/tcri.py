@@ -259,6 +259,50 @@ TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS = (
     "public_viral_exact_top_cell_fraction",
 )
 
+TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS = (
+    "dataset_id",
+    "patient_id",
+    "response",
+    "pre_total_cells",
+    "post_total_cells",
+    "delta_total_cells",
+    "pre_total_beta_chains",
+    "post_total_beta_chains",
+    "delta_total_beta_chains",
+    "pre_public_viral_exact_cell_fraction",
+    "post_public_viral_exact_cell_fraction",
+    "delta_public_viral_exact_cell_fraction",
+    "pre_public_viral_exact_effective_beta_chains",
+    "post_public_viral_exact_effective_beta_chains",
+    "delta_public_viral_exact_effective_beta_chains",
+    "pre_overall_effective_beta_chains",
+    "post_overall_effective_beta_chains",
+    "delta_overall_effective_beta_chains",
+    "pre_overall_top_cell_fraction",
+    "post_overall_top_cell_fraction",
+    "delta_overall_top_cell_fraction",
+)
+
+TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS = (
+    "dataset_id",
+    "response",
+    "patient_count",
+    "median_delta_total_cells",
+    "median_delta_total_beta_chains",
+    "median_pre_public_viral_exact_cell_fraction",
+    "median_post_public_viral_exact_cell_fraction",
+    "median_delta_public_viral_exact_cell_fraction",
+    "median_pre_public_viral_exact_effective_beta_chains",
+    "median_post_public_viral_exact_effective_beta_chains",
+    "median_delta_public_viral_exact_effective_beta_chains",
+    "median_pre_overall_effective_beta_chains",
+    "median_post_overall_effective_beta_chains",
+    "median_delta_overall_effective_beta_chains",
+    "median_pre_overall_top_cell_fraction",
+    "median_post_overall_top_cell_fraction",
+    "median_delta_overall_top_cell_fraction",
+)
+
 _TCRI_FIGURE4_H5AD_OBS_COLUMNS = tuple(
     column
     for column in TCRI_FIGURE4_CELL_CONTEXT_COLUMNS
@@ -1193,6 +1237,91 @@ def build_tcri_all_cell_public_viral_summary(
         )
 
     return pd.DataFrame(rows, columns=TCRI_ALL_CELL_PUBLIC_VIRAL_SUMMARY_COLUMNS)
+
+
+def build_tcri_all_cell_prepost_deltas(summary: pd.DataFrame) -> pd.DataFrame:
+    """Compute post-minus-pre diversity deltas for each ICB patient."""
+    if summary.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS)
+
+    metrics = (
+        "total_cells",
+        "total_beta_chains",
+        "public_viral_exact_cell_fraction",
+        "public_viral_exact_effective_beta_chains",
+        "overall_effective_beta_chains",
+        "overall_top_cell_fraction",
+    )
+    key_columns = ["dataset_id", "patient_id", "response"]
+    data = summary.copy()
+    for column in (*key_columns, "treatment"):
+        data[column] = data[column].fillna("").astype(str).str.strip()
+    for column in metrics:
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    pre = _tcri_prepost_metric_slice(data, "pre", metrics)
+    post = _tcri_prepost_metric_slice(data, "post", metrics)
+    paired = pre.merge(post, on=key_columns, how="inner")
+    if paired.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS)
+
+    for metric in metrics:
+        paired[f"delta_{metric}"] = paired[f"post_{metric}"] - paired[f"pre_{metric}"]
+
+    return (
+        paired.sort_values(["dataset_id", "patient_id"], ignore_index=True)
+        .loc[:, TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS]
+        .reset_index(drop=True)
+    )
+
+
+def summarize_tcri_all_cell_prepost_response(
+    deltas: pd.DataFrame,
+) -> pd.DataFrame:
+    """Summarize paired pre/post ICB deltas by dataset and response."""
+    if deltas.empty:
+        return pd.DataFrame(columns=TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS)
+
+    data = deltas.copy()
+    for column in ("dataset_id", "response"):
+        data[column] = data[column].fillna("").astype(str).str.strip()
+
+    metric_columns = [
+        column
+        for column in TCRI_ALL_CELL_PREPOST_DELTA_COLUMNS
+        if column.startswith(("pre_", "post_", "delta_"))
+    ]
+    for column in metric_columns:
+        data[column] = pd.to_numeric(data[column], errors="coerce").fillna(0)
+
+    rows = []
+    for key, group in data.groupby(["dataset_id", "response"], sort=True):
+        row = {
+            "dataset_id": key[0],
+            "response": key[1],
+            "patient_count": int(group["patient_id"].nunique()),
+        }
+        for column in metric_columns:
+            row[f"median_{column}"] = float(group[column].median())
+        rows.append(row)
+
+    return pd.DataFrame(
+        rows,
+        columns=TCRI_ALL_CELL_PREPOST_RESPONSE_SUMMARY_COLUMNS,
+    )
+
+
+def _tcri_prepost_metric_slice(
+    summary: pd.DataFrame,
+    treatment: str,
+    metrics: tuple[str, ...],
+) -> pd.DataFrame:
+    return (
+        summary.loc[summary["treatment"].eq(treatment)]
+        .loc[:, ["dataset_id", "patient_id", "response", *metrics]]
+        .rename(columns={metric: f"{treatment}_{metric}" for metric in metrics})
+        .drop_duplicates(["dataset_id", "patient_id", "response"], keep="first")
+    )
 
 
 def _path_feature_hits(path: str) -> dict[str, bool]:
