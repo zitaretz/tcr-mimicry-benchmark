@@ -47,6 +47,7 @@ MODEL_INPUT_FIGURE_OUTPUTS = {
 
 STRUCTURE_DECOY_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clinical_context.png"
 STRUCTURE_DECOY_CLONE_CLINICAL_FIGURE_OUTPUT = "ls_viral_boltz_decoy_clone_clinical_context.png"
+STRUCTURE_DECOY_CLONE_DECISION_FIGURE_OUTPUT = "ls_viral_boltz_clone_decisions.png"
 CLINICAL_SOURCE_ENRICHMENT_FIGURE_OUTPUT = "ls_viral_clinical_source_enrichment.png"
 RECURRENT_VIRAL_FEATURE_ENRICHMENT_FIGURE_OUTPUT = "ls_recurrent_viral_feature_enrichment.png"
 RECURRENT_VIRAL_STRATIFIED_NULL_FIGURE_OUTPUT = "ls_recurrent_viral_stratified_null.png"
@@ -1012,6 +1013,74 @@ def plot_structure_decoy_clone_clinical_context(context: pd.DataFrame) -> Figure
         ncol=2,
         fontsize=8,
     )
+
+    return figure
+
+
+def plot_structure_decoy_clone_decisions(decisions: pd.DataFrame) -> Figure:
+    """Plot compact clone-level LS Boltz support calls."""
+    if decisions.empty:
+        raise ValueError("Cannot plot an empty Boltz clone decision table.")
+
+    order = (
+        "observed_beats_decoys",
+        "observed_contested",
+        "decoys_only",
+        "not_tested",
+    )
+    labels = {
+        "observed_beats_decoys": "Observed beats\nwrong pMHC",
+        "observed_contested": "Observed but\ncontested",
+        "decoys_only": "Decoys only",
+        "not_tested": "Not tested",
+    }
+    colors = {
+        "observed_beats_decoys": "#238b45",
+        "observed_contested": "#cb181d",
+        "decoys_only": "#bdbdbd",
+        "not_tested": "#f0f0f0",
+    }
+    counts = decisions["support_call"].value_counts().reindex(order, fill_value=0)
+
+    _use_matplotlib_agg()
+
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(6.4, 3.6), layout="constrained")
+    positions = list(range(len(order)))
+    axis.barh(
+        positions,
+        counts.tolist(),
+        color=[colors[call] for call in order],
+        edgecolor=["none", "none", "none", "#bdbdbd"],
+        linewidth=0.8,
+        height=0.62,
+    )
+    for position, count in zip(positions, counts.tolist()):
+        axis.text(
+            count + 0.08,
+            position,
+            str(int(count)),
+            va="center",
+            ha="left",
+            fontsize=10,
+            fontweight="bold",
+        )
+
+    axis.set_yticks(positions, labels=[labels[call] for call in order])
+    axis.invert_yaxis()
+    axis.set_xlim(0, max(float(counts.max()) + 0.8, 1.0))
+    axis.set_xlabel("LS clones")
+    axis.set_title(
+        "Unified LS clone structural support",
+        weight="bold",
+        pad=10,
+    )
+    axis.grid(axis="x", alpha=0.16, linewidth=0.8)
+    axis.set_axisbelow(True)
+    for spine in ("top", "right", "left"):
+        axis.spines[spine].set_visible(False)
+    axis.tick_params(axis="y", length=0)
 
     return figure
 
@@ -5752,6 +5821,17 @@ def save_structure_decoy_clone_clinical_figure(
     dpi: int = 180,
 ) -> Path:
     """Save the clone-level Boltz decoy clinical-context figure."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
+    return out
+
+
+def save_structure_decoy_clone_decision_figure(
+    figure: Figure,
+    out: Path,
+    dpi: int = 180,
+) -> Path:
+    """Save the compact clone-level Boltz support decision figure."""
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out, dpi=dpi, bbox_inches="tight", facecolor="white")
     return out

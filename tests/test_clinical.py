@@ -22,6 +22,7 @@ from tcrmimicry.clinical import (
     STRUCTURE_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLINICAL_CONTEXT_COLUMNS,
     STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS,
+    STRUCTURE_DECOY_CLONE_DECISION_COLUMNS,
     build_candidate_clinical_overlap,
     build_clinical_clone_summary,
     build_clinical_overlap_report,
@@ -42,6 +43,7 @@ from tcrmimicry.clinical import (
     build_structure_clinical_context,
     build_structure_decoy_clinical_context,
     build_structure_decoy_clone_clinical_context,
+    build_structure_decoy_clone_decisions,
     build_unified_structure_decoy_clinical_context,
     summarize_clinical_groups,
 )
@@ -337,6 +339,77 @@ def test_build_structure_decoy_clone_clinical_context_returns_empty_schema() -> 
     assert list(context.columns) == list(
         STRUCTURE_DECOY_CLONE_CLINICAL_CONTEXT_COLUMNS
     )
+
+
+def test_build_structure_decoy_clone_decisions_distills_support_calls() -> None:
+    decisions = build_structure_decoy_clone_decisions(
+        pd.DataFrame(
+            {
+                "ls_clone_id": [
+                    "duzagac_2026:RNF43-3_C5",
+                    "duzagac_2026:RNF43-3_C1",
+                    "duzagac_2026:RNF43-3_C6",
+                    "duzagac_2026:MSH3_C1",
+                ],
+                "ls_epitope": ["RNF43-3", "RNF43-3", "RNF43-3", "MSH3"],
+                "ls_hla": ["HLA-A*02:01"] * 4,
+                "boltz_decoy_signal": [
+                    "all_observed_beat_decoys",
+                    "some_observed_decoy_ge",
+                    "decoys_only",
+                    "not_tested",
+                ],
+                "best_decoy_candidate_rank": [1, 2, 19, ""],
+                "best_decoy_viral_antigen_species": ["YFV", "SARS-CoV-2", "CMV", ""],
+                "best_decoy_viral_epitope": [
+                    "LLWNGPMAV",
+                    "LLYDANYFL",
+                    "NLVPMVATV",
+                    "",
+                ],
+                "decoy_candidate_count": [1, 2, 1, 0],
+                "observed_decoy_candidate_count": [1, 2, 0, 0],
+                "beat_all_decoy_candidate_count": [1, 0, 0, 0],
+                "candidate_count": [1, 3, 1, 1],
+                "completed_decoy_count": [3, 6, 3, 0],
+                "survivor_blood_count": [0, 5, 1, 0],
+                "previvor_blood_count": [0, 1, 5, 3],
+                "tumor_adca_count": [0, 1, 0, 0],
+                "premalignant_ta_count": [0, 0, 0, 0],
+                "mmrd_crc_associated": [True, False, False, False],
+                "is_public": [False, True, True, True],
+                "is_dual_reactive": [False, False, False, False],
+                "has_exact_cdr3b_reuse": [True, True, False, False],
+                "best_candidate_rank": [1, 2, 19, 20],
+            }
+        )
+    )
+
+    assert list(decisions.columns) == list(STRUCTURE_DECOY_CLONE_DECISION_COLUMNS)
+    assert decisions["support_call"].tolist() == [
+        "observed_beats_decoys",
+        "observed_contested",
+        "decoys_only",
+        "not_tested",
+    ]
+
+    supported = decisions.iloc[0]
+    assert supported["support_rank"] == 0
+    assert supported["best_tested_viral_antigen_species"] == "YFV"
+    assert supported["tested_candidate_count"] == 1
+    assert supported["supported_candidate_count"] == 1
+
+    not_tested = decisions.iloc[3]
+    assert not_tested["best_tested_viral_antigen_species"] == ""
+    assert not_tested["survivor_previvor_blood_count"] == 3
+    assert not_tested["tumor_ta_count"] == 0
+
+
+def test_build_structure_decoy_clone_decisions_returns_empty_schema() -> None:
+    decisions = build_structure_decoy_clone_decisions(pd.DataFrame())
+
+    assert decisions.empty
+    assert list(decisions.columns) == list(STRUCTURE_DECOY_CLONE_DECISION_COLUMNS)
 
 
 def test_build_clinical_source_enrichment_compares_to_recurrent_background() -> None:
