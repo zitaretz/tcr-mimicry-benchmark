@@ -1141,7 +1141,10 @@ This writes unified candidate- and clone-level LS structure support tables,
 figures, and Markdown reports under `results/`. It also writes a compact clone
 decision table and count plot to
 `results/tables/ls_viral_unified_boltz_clone_decisions.tsv` and
-`results/figures/ls_viral_unified_boltz_clone_decisions.png`.
+`results/figures/ls_viral_unified_boltz_clone_decisions.png`, plus the unified
+observed-vs-decoy Boltz score table and plot at
+`results/tables/ls_viral_unified_boltz_decoy_null.tsv` and
+`results/figures/ls_viral_unified_boltz_decoy_null.png`.
 
 Compare those clone subsets with the full recurrent LS TCR blood/tissue source
 skew:

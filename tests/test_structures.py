@@ -12,16 +12,19 @@ from tcrmimicry.structures import (
     STRUCTURE_DECOY_NULL_COLUMNS,
     STRUCTURE_NATIVE_CROSS_DOCK_GEOMETRY_COLUMNS,
     STRUCTURE_PAIR_GEOMETRY_COLUMNS,
+    UNIFIED_STRUCTURE_DECOY_NULL_COLUMNS,
     build_boltz_decoy_null,
     build_native_cross_dock_contact_summary,
     build_native_cross_dock_geometry,
     build_structure_contact_overlap,
     build_structure_contacts,
     build_structure_pair_geometry,
+    build_unified_boltz_decoy_null,
     plot_boltz_decoy_null,
     plot_native_cross_dock_contact_grid,
     plot_structure_contact_footprint,
     plot_structure_pair_overlay,
+    plot_unified_boltz_decoy_null,
     read_cif_atoms,
     save_boltz_decoy_null_figure,
     save_native_cross_dock_contact_grid,
@@ -339,6 +342,46 @@ def test_build_boltz_decoy_null_returns_empty_schema_without_decoys() -> None:
     assert list(null.columns) == list(STRUCTURE_DECOY_NULL_COLUMNS)
 
 
+def test_build_unified_boltz_decoy_null_tags_first_batch_and_deng() -> None:
+    first_batch = build_boltz_decoy_null(
+        _cross_dock_summary(),
+        pd.DataFrame(
+            [
+                _decoy_run(
+                    "ls_tcr_on_decoy_viral_pmhc",
+                    target_candidate_id="candidate:other-a",
+                    target_pmhc_label="SARS-CoV-2",
+                    peptide="LLY",
+                    structure_confidence=0.80,
+                    iptm=0.70,
+                ),
+            ]
+        ),
+    )
+    deng = first_batch.copy()
+    deng["selection_rank"] = 2
+    deng["candidate_id"] = "deng-candidate"
+    deng["viral_antigen_species"] = "SARS-CoV-2"
+
+    unified = build_unified_boltz_decoy_null(first_batch, deng)
+
+    assert list(unified.columns) == list(UNIFIED_STRUCTURE_DECOY_NULL_COLUMNS)
+    assert unified[["boltz_batch", "boltz_batch_label", "candidate_id"]].to_dict(
+        "records"
+    ) == [
+        {
+            "boltz_batch": "first_batch",
+            "boltz_batch_label": "First batch",
+            "candidate_id": "candidate",
+        },
+        {
+            "boltz_batch": "deng",
+            "boltz_batch_label": "Deng",
+            "candidate_id": "deng-candidate",
+        },
+    ]
+
+
 def test_plot_boltz_decoy_null_writes_png(tmp_path: Path) -> None:
     decoy_null = build_boltz_decoy_null(
         _cross_dock_summary(),
@@ -360,6 +403,58 @@ def test_plot_boltz_decoy_null_writes_png(tmp_path: Path) -> None:
     out = save_boltz_decoy_null_figure(
         figure,
         tmp_path / "decoy_null.png",
+        dpi=72,
+    )
+
+    assert out.stat().st_size > 1_000
+    figure.clf()
+
+
+def test_plot_boltz_decoy_null_keeps_low_observed_scores_in_frame() -> None:
+    decoy_null = build_boltz_decoy_null(
+        _cross_dock_summary(),
+        pd.DataFrame(
+            [
+                _decoy_run(
+                    "ls_tcr_on_decoy_viral_pmhc",
+                    target_candidate_id="candidate:other-a",
+                    target_pmhc_label="SARS-CoV-2",
+                    peptide="LLY",
+                    structure_confidence=0.95,
+                    iptm=0.95,
+                ),
+            ]
+        ),
+    )
+
+    figure = plot_boltz_decoy_null(decoy_null)
+
+    assert figure.axes[0].get_xlim()[0] < 0.8
+    figure.clf()
+
+
+def test_plot_unified_boltz_decoy_null_writes_png(tmp_path: Path) -> None:
+    decoy_null = build_boltz_decoy_null(
+        _cross_dock_summary(),
+        pd.DataFrame(
+            [
+                _decoy_run(
+                    "ls_tcr_on_decoy_viral_pmhc",
+                    target_candidate_id="candidate:other-a",
+                    target_pmhc_label="SARS-CoV-2",
+                    peptide="LLY",
+                    structure_confidence=0.80,
+                    iptm=0.70,
+                ),
+            ]
+        ),
+    )
+    unified = build_unified_boltz_decoy_null(decoy_null, pd.DataFrame())
+
+    figure = plot_unified_boltz_decoy_null(unified)
+    out = save_boltz_decoy_null_figure(
+        figure,
+        tmp_path / "unified_decoy_null.png",
         dpi=72,
     )
 

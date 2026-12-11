@@ -23,6 +23,11 @@ from tcrmimicry.report import (
     render_structure_decoy_clinical_markdown,
     render_structure_decoy_clone_clinical_markdown,
 )
+from tcrmimicry.structures import (
+    build_unified_boltz_decoy_null,
+    plot_unified_boltz_decoy_null,
+    save_boltz_decoy_null_figure,
+)
 
 
 def main() -> None:
@@ -32,6 +37,12 @@ def main() -> None:
         type=Path,
         default=Path("results/tables/ls_viral_boltz_decoy_clinical_context.tsv"),
         help="First-batch Boltz decoy plus clinical context TSV.",
+    )
+    parser.add_argument(
+        "--first-batch-decoy-null",
+        type=Path,
+        default=Path("results/tables/ls_viral_boltz_decoy_null.tsv"),
+        help="First-batch observed-vs-decoy Boltz null TSV.",
     )
     parser.add_argument(
         "--candidate-clinical-overlap",
@@ -96,6 +107,18 @@ def main() -> None:
         help="Output compact clone-level Boltz support decision PNG.",
     )
     parser.add_argument(
+        "--out-unified-decoy-null",
+        type=Path,
+        default=Path("results/tables/ls_viral_unified_boltz_decoy_null.tsv"),
+        help="Output unified observed-vs-decoy Boltz null TSV.",
+    )
+    parser.add_argument(
+        "--out-unified-decoy-null-figure",
+        type=Path,
+        default=Path("results/figures/ls_viral_unified_boltz_decoy_null.png"),
+        help="Output unified observed-vs-decoy Boltz null PNG.",
+    )
+    parser.add_argument(
         "--out-candidate-report",
         type=Path,
         default=Path(
@@ -113,10 +136,15 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    deng_decoy_null = read_table(args.deng_decoy_null)
+    unified_decoy_null = build_unified_boltz_decoy_null(
+        first_batch_decoy_null=read_table(args.first_batch_decoy_null),
+        deng_decoy_null=deng_decoy_null,
+    )
     candidate_context = build_unified_structure_decoy_clinical_context(
         first_batch_decoy_context=read_table(args.first_batch_decoy_clinical_context),
         candidate_clinical_overlap=read_table(args.candidate_clinical_overlap),
-        additional_boltz_decoy_null=read_table(args.deng_decoy_null),
+        additional_boltz_decoy_null=deng_decoy_null,
     )
     clone_context = build_structure_decoy_clone_clinical_context(
         clinical_clone_summary=read_table(args.clinical_clone_summary),
@@ -132,6 +160,9 @@ def main() -> None:
 
     args.out_clone_decisions.parent.mkdir(parents=True, exist_ok=True)
     clone_decisions.to_csv(args.out_clone_decisions, sep="\t", index=False)
+
+    args.out_unified_decoy_null.parent.mkdir(parents=True, exist_ok=True)
+    unified_decoy_null.to_csv(args.out_unified_decoy_null, sep="\t", index=False)
 
     if not candidate_context.empty:
         candidate_figure = plot_structure_decoy_clinical_context(candidate_context)
@@ -152,6 +183,13 @@ def main() -> None:
         save_structure_decoy_clone_decision_figure(
             decision_figure,
             args.out_clone_decision_figure,
+        )
+
+    if not unified_decoy_null.empty:
+        decoy_null_figure = plot_unified_boltz_decoy_null(unified_decoy_null)
+        save_boltz_decoy_null_figure(
+            decoy_null_figure,
+            args.out_unified_decoy_null_figure,
         )
 
     args.out_candidate_report.parent.mkdir(parents=True, exist_ok=True)
