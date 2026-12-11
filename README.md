@@ -33,11 +33,14 @@ not yet an outcome-matched protection result.
 
 **Structural filter.** A paired-alpha-beta shortlist produced 20 LS/viral
 candidates. Completed Boltz runs currently cover nine candidates with matched
-wrong-pMHC decoys; seven have observed LS/viral cross-docks, and four of 10 LS
-clones have at least one candidate whose observed viral cross-dock beats every
-matched decoy by ipTM.
+wrong-pMHC decoys; seven have observed LS/viral cross-docks. At the clone
+level, four of 10 LS clones have at least one observed LS/viral cross-dock that
+beats every matched wrong-pMHC decoy by ipTM, one clone is contested by a
+decoy, two clones only have decoy runs so far, and three remain untested.
 
 ![Clone-level Boltz decoy specificity with LS clinical context](docs/figures/ls_viral_structure_support.png)
+
+![Unified Boltz observed cross-docks versus wrong-pMHC decoys](docs/figures/ls_viral_unified_boltz_decoy_null.png)
 
 **Cancer-vaccine check.** Public paired-alpha-beta TCR data from the PDAC
 autogene-cevumeran study did not show viral-beta enrichment among CTMS1 clones
