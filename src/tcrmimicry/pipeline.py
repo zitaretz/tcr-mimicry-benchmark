@@ -312,6 +312,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_enfoldx_top_boltz_inputs.py",
     ),
     PipelineStep(
+        key="build_ls_viral_enfoldx_full_length_csv",
+        description="Build the final enFoldX CSV from full-length TCRs",
+        script="scripts/build_ls_viral_enfoldx_full_length_csv.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_clinical_source_enrichment",
         description="Compare clinical source skew with all recurrent LS TCRs",
         script="scripts/build_ls_viral_clinical_source_enrichment.py",

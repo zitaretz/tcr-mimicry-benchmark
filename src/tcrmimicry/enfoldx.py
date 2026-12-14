@@ -70,6 +70,32 @@ ENFOLDX_STITCHR_COLUMNS = (
     "TRB_3_prime_seq",
 )
 
+ENFOLDX_FULL_LENGTH_STATUS_COLUMNS = (
+    *(
+        column
+        for column in ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS
+        if column not in {"enfoldx_ready", "blocked_reason"}
+    ),
+    "TRA_aa",
+    "TRB_aa",
+    "M_aa",
+    "tra_cdr3_in_tra",
+    "trb_cdr3_in_trb",
+    "full_length_tcr_ready",
+    "enfoldx_ready",
+    "blocked_reason",
+)
+
+ENFOLDX_COMPLEX_COLUMNS = (
+    "complex_id",
+    "TRA_aa",
+    "TRA_CDR3",
+    "TRB_aa",
+    "TRB_CDR3",
+    "M_aa",
+    "peptide",
+)
+
 
 def build_enfoldx_top_boltz_manifest(
     evidence_atlas: pd.DataFrame,
@@ -184,6 +210,54 @@ def build_enfoldx_stitchr_input(manifest: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=ENFOLDX_STITCHR_COLUMNS)
 
 
+def build_enfoldx_full_length_status(
+    manifest: pd.DataFrame,
+    full_length_tcrs: pd.DataFrame,
+    tcr_name_column: str = "TCR_name",
+    tra_aa_column: str = "TRA_aa",
+    trb_aa_column: str = "TRB_aa",
+) -> pd.DataFrame:
+    """Join stitched full-length TCR chains back onto the enFoldX manifest."""
+    if manifest.empty:
+        return pd.DataFrame(columns=ENFOLDX_FULL_LENGTH_STATUS_COLUMNS)
+
+    tcrs_by_name = _full_length_tcrs_by_name(
+        full_length_tcrs,
+        tcr_name_column=tcr_name_column,
+        tra_aa_column=tra_aa_column,
+        trb_aa_column=trb_aa_column,
+    )
+    rows = []
+    for complex_row in manifest.to_dict("records"):
+        stitched = tcrs_by_name.get(_text(complex_row["source_tcr_model_input_id"]), {})
+        rows.append(_full_length_status_row(complex_row, stitched))
+
+    return pd.DataFrame(rows, columns=ENFOLDX_FULL_LENGTH_STATUS_COLUMNS)
+
+
+def build_enfoldx_complex_csv(status: pd.DataFrame) -> pd.DataFrame:
+    """Build the final enFoldX complex CSV from ready full-length rows."""
+    if status.empty:
+        return pd.DataFrame(columns=ENFOLDX_COMPLEX_COLUMNS)
+
+    ready = status.loc[status["enfoldx_ready"].fillna(False)].copy()
+    if ready.empty:
+        return pd.DataFrame(columns=ENFOLDX_COMPLEX_COLUMNS)
+
+    return pd.DataFrame(
+        {
+            "complex_id": ready["complex_id"],
+            "TRA_aa": ready["TRA_aa"],
+            "TRA_CDR3": ready["cdr3a"],
+            "TRB_aa": ready["TRB_aa"],
+            "TRB_CDR3": ready["cdr3b"],
+            "M_aa": ready["M_aa"],
+            "peptide": ready["peptide"],
+        },
+        columns=ENFOLDX_COMPLEX_COLUMNS,
+    ).reset_index(drop=True)
+
+
 def _select_supported_candidates(evidence_atlas: pd.DataFrame, top_n: int) -> pd.DataFrame:
     return (
         evidence_atlas.loc[
@@ -204,6 +278,101 @@ def _concat_batches(batches: Sequence[pd.DataFrame]) -> pd.DataFrame:
     if not nonempty:
         return pd.DataFrame()
     return pd.concat(nonempty, ignore_index=True).drop_duplicates("model_input_id")
+
+
+def _full_length_tcrs_by_name(
+    full_length_tcrs: pd.DataFrame,
+    tcr_name_column: str,
+    tra_aa_column: str,
+    trb_aa_column: str,
+) -> dict[str, dict[str, object]]:
+    if full_length_tcrs.empty:
+        return {}
+
+    required = {tcr_name_column, tra_aa_column, trb_aa_column}
+    missing = sorted(required - set(full_length_tcrs.columns))
+    if missing:
+        raise ValueError(f"Missing full-length TCR columns: {', '.join(missing)}")
+
+    tcrs = full_length_tcrs.rename(
+        columns={
+            tcr_name_column: "TCR_name",
+            tra_aa_column: "TRA_aa",
+            trb_aa_column: "TRB_aa",
+        },
+    ).copy()
+    duplicate_names = sorted(
+        tcrs.loc[tcrs["TCR_name"].duplicated(), "TCR_name"].astype(str).unique()
+    )
+    if duplicate_names:
+        raise ValueError(
+            "Full-length TCR table has duplicate TCR_name values: "
+            + ", ".join(duplicate_names)
+        )
+
+    return {
+        _text(row["TCR_name"]): row
+        for row in tcrs.loc[:, ["TCR_name", "TRA_aa", "TRB_aa"]].to_dict("records")
+    }
+
+
+def _full_length_status_row(
+    row: dict[str, object],
+    stitched: dict[str, object],
+) -> dict[str, object]:
+    tra_aa = _text(stitched.get("TRA_aa", ""))
+    trb_aa = _text(stitched.get("TRB_aa", ""))
+    tra_cdr3_in_tra = bool(tra_aa and _text(row["cdr3a"]) in tra_aa)
+    trb_cdr3_in_trb = bool(trb_aa and _text(row["cdr3b"]) in trb_aa)
+    ready = bool(tra_cdr3_in_tra and trb_cdr3_in_trb)
+
+    out = {
+        column: row[column]
+        for column in ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS
+        if column not in {"enfoldx_ready", "blocked_reason"}
+    }
+    out |= {
+        "TRA_aa": tra_aa,
+        "TRB_aa": trb_aa,
+        "M_aa": row["hla_sequence"],
+        "tra_cdr3_in_tra": tra_cdr3_in_tra,
+        "trb_cdr3_in_trb": trb_cdr3_in_trb,
+        "full_length_tcr_ready": bool(tra_aa and trb_aa),
+        "enfoldx_ready": ready,
+        "blocked_reason": _full_length_blocked_reason(
+            tra_aa,
+            trb_aa,
+            tra_cdr3_in_tra,
+            trb_cdr3_in_trb,
+        ),
+    }
+    return out
+
+
+def _full_length_blocked_reason(
+    tra_aa: str,
+    trb_aa: str,
+    tra_cdr3_in_tra: bool,
+    trb_cdr3_in_trb: bool,
+) -> str:
+    reasons = []
+    if not tra_aa:
+        reasons.append("missing full-length TRA")
+    elif not tra_cdr3_in_tra:
+        reasons.append("TRA_CDR3 absent from TRA_aa")
+
+    if not trb_aa:
+        reasons.append("missing full-length TRB")
+    elif not trb_cdr3_in_trb:
+        reasons.append("TRB_CDR3 absent from TRB_aa")
+
+    return "; ".join(reasons)
+
+
+def _text(value: object) -> str:
+    if pd.isna(value):
+        return ""
+    return str(value).strip()
 
 
 def _observed_rows(
