@@ -4,8 +4,12 @@ import pandas as pd
 import pytest
 
 from tcrmimicry.enfoldx import (
+    ENFOLDX_COMPLEX_COLUMNS,
+    ENFOLDX_FULL_LENGTH_STATUS_COLUMNS,
     ENFOLDX_STITCHR_COLUMNS,
     ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS,
+    build_enfoldx_complex_csv,
+    build_enfoldx_full_length_status,
     build_enfoldx_stitchr_input,
     build_enfoldx_top_boltz_manifest,
 )
@@ -99,6 +103,134 @@ def test_build_enfoldx_stitchr_input_deduplicates_source_tcrs() -> None:
         "TRBJ": "TRBJ2-7",
         "TRB_CDR3": "CASSVAAGSSYEQYF",
     }.items() <= stitchr_input.iloc[0].to_dict().items()
+
+
+def test_build_enfoldx_full_length_status_builds_ready_complex_csv() -> None:
+    manifest = build_enfoldx_top_boltz_manifest(
+        evidence_atlas=_evidence_atlas(),
+        cross_dock_batches=[_cross_dock_batch()],
+        decoy_batches=[],
+        top_n=1,
+    )
+
+    status = build_enfoldx_full_length_status(
+        manifest,
+        pd.DataFrame(
+            [
+                {
+                    "TCR_name": "supported_ls",
+                    "TRA_aa": "AAAAACATDANMYSGGGADGLTFFFFF",
+                    "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                }
+            ]
+        ),
+    )
+    enfoldx = build_enfoldx_complex_csv(status)
+
+    assert list(status.columns) == list(ENFOLDX_FULL_LENGTH_STATUS_COLUMNS)
+    assert status["enfoldx_ready"].tolist() == [True]
+    assert status["blocked_reason"].tolist() == [""]
+    assert list(enfoldx.columns) == list(ENFOLDX_COMPLEX_COLUMNS)
+    assert enfoldx.to_dict("records") == [
+        {
+            "complex_id": "supported_ls_tcr_on_viral_pmhc",
+            "TRA_aa": "AAAAACATDANMYSGGGADGLTFFFFF",
+            "TRA_CDR3": "CATDANMYSGGGADGLTF",
+            "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+            "TRB_CDR3": "CASSVAAGSSYEQYF",
+            "M_aa": "HHHH",
+            "peptide": "LLWNGPMAV",
+        }
+    ]
+
+
+def test_build_enfoldx_full_length_status_blocks_missing_or_mismatched_tcrs() -> None:
+    manifest = build_enfoldx_top_boltz_manifest(
+        evidence_atlas=_evidence_atlas(),
+        cross_dock_batches=[_cross_dock_batch()],
+        decoy_batches=[],
+        top_n=1,
+    )
+
+    status = build_enfoldx_full_length_status(
+        manifest,
+        pd.DataFrame(
+            [
+                {
+                    "TCR_name": "supported_ls",
+                    "TRA_aa": "wrong_alpha",
+                    "TRB_aa": "",
+                }
+            ]
+        ),
+    )
+
+    assert status["enfoldx_ready"].tolist() == [False]
+    assert status["blocked_reason"].tolist() == [
+        "TRA_CDR3 absent from TRA_aa; missing full-length TRB"
+    ]
+    assert build_enfoldx_complex_csv(status).empty
+
+
+def test_build_enfoldx_full_length_status_accepts_custom_columns() -> None:
+    manifest = build_enfoldx_top_boltz_manifest(
+        evidence_atlas=_evidence_atlas(),
+        cross_dock_batches=[_cross_dock_batch()],
+        decoy_batches=[],
+        top_n=1,
+    )
+
+    status = build_enfoldx_full_length_status(
+        manifest,
+        pd.DataFrame(
+            [
+                {
+                    "name": "supported_ls",
+                    "alpha": "AAAAACATDANMYSGGGADGLTFFFFF",
+                    "beta": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                }
+            ]
+        ),
+        tcr_name_column="name",
+        tra_aa_column="alpha",
+        trb_aa_column="beta",
+    )
+
+    assert status["enfoldx_ready"].tolist() == [True]
+
+
+def test_build_enfoldx_full_length_status_rejects_bad_full_length_tables() -> None:
+    manifest = build_enfoldx_top_boltz_manifest(
+        evidence_atlas=_evidence_atlas(),
+        cross_dock_batches=[_cross_dock_batch()],
+        decoy_batches=[],
+        top_n=1,
+    )
+
+    with pytest.raises(ValueError, match="Missing full-length TCR columns"):
+        build_enfoldx_full_length_status(
+            manifest,
+            pd.DataFrame([{"TCR_name": "supported_ls"}]),
+        )
+
+    with pytest.raises(ValueError, match="duplicate TCR_name"):
+        build_enfoldx_full_length_status(
+            manifest,
+            pd.DataFrame(
+                [
+                    {"TCR_name": "supported_ls", "TRA_aa": "a", "TRB_aa": "b"},
+                    {"TCR_name": "supported_ls", "TRA_aa": "a", "TRB_aa": "b"},
+                ]
+            ),
+        )
+
+
+def test_build_enfoldx_full_length_status_returns_empty_schema() -> None:
+    status = build_enfoldx_full_length_status(pd.DataFrame(), pd.DataFrame())
+
+    assert status.empty
+    assert list(status.columns) == list(ENFOLDX_FULL_LENGTH_STATUS_COLUMNS)
+    assert build_enfoldx_complex_csv(status).empty
 
 
 def _evidence_atlas() -> pd.DataFrame:
