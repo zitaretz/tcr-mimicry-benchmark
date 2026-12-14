@@ -582,6 +582,16 @@ EXPECTED_REBUILT_OUTPUTS = (
         min_bytes=500,
     ),
     RebuiltOutput(
+        "ls_viral_enfoldx_top_boltz_manifest",
+        Path("results/tables/ls_viral_enfoldx_top_boltz_manifest.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
+        "ls_viral_enfoldx_top_boltz_stitchr",
+        Path("results/tables/ls_viral_enfoldx_top_boltz_stitchr.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_clinical_source_enrichment",
         Path("results/tables/ls_viral_clinical_source_enrichment.tsv"),
         "tsv",

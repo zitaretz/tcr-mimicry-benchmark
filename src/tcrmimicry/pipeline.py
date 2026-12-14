@@ -307,6 +307,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_unified_boltz_support.py",
     ),
     PipelineStep(
+        key="build_ls_viral_enfoldx_top_boltz_inputs",
+        description="Build enFoldX handoff tables for top Boltz-supported pairs",
+        script="scripts/build_ls_viral_enfoldx_top_boltz_inputs.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_clinical_source_enrichment",
         description="Compare clinical source skew with all recurrent LS TCRs",
         script="scripts/build_ls_viral_clinical_source_enrichment.py",
