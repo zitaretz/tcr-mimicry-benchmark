@@ -7,14 +7,17 @@ from tcrmimicry.enfoldx import (
     ENFOLDX_COMPLEX_COLUMNS,
     ENFOLDX_FULL_LENGTH_STATUS_COLUMNS,
     ENFOLDX_FULL_LENGTH_TCR_COLUMNS,
+    ENFOLDX_MSA_CHAIN_COLUMNS,
     ENFOLDX_STITCHR_COLUMNS,
     ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS,
     build_enfoldx_complex_csv,
     build_enfoldx_full_length_status,
     build_enfoldx_full_length_tcrs,
+    build_enfoldx_msa_chain_map,
     build_enfoldx_stitchr_input,
     build_enfoldx_top_boltz_manifest,
     build_thimble_command,
+    enfoldx_msa_af3_payload,
 )
 
 
@@ -321,6 +324,80 @@ def test_build_thimble_command_uses_paired_human_receptor() -> None:
         "-r",
         "ab",
     ]
+
+
+def test_build_enfoldx_msa_chain_map_deduplicates_by_chain_role() -> None:
+    chain_map = build_enfoldx_msa_chain_map(
+        pd.DataFrame(
+            [
+                {
+                    "TRA_aa": " ALPHA1 ",
+                    "TRB_aa": "BETA1",
+                    "M_aa": "MHC1",
+                    "peptide": "PEP1",
+                },
+                {
+                    "TRA_aa": "ALPHA2",
+                    "TRB_aa": "BETA1",
+                    "M_aa": "MHC1",
+                    "peptide": "PEP2",
+                },
+            ]
+        )
+    )
+
+    assert list(chain_map.columns) == list(ENFOLDX_MSA_CHAIN_COLUMNS)
+    assert chain_map.to_dict("records") == [
+        {"ID": "alpha_0", "SEQ": "ALPHA1"},
+        {"ID": "alpha_1", "SEQ": "ALPHA2"},
+        {"ID": "beta_0", "SEQ": "BETA1"},
+        {"ID": "mhc_0", "SEQ": "MHC1"},
+    ]
+
+
+def test_build_enfoldx_msa_chain_map_rejects_bad_complexes() -> None:
+    with pytest.raises(ValueError, match="Missing enFoldX complex columns"):
+        build_enfoldx_msa_chain_map(pd.DataFrame([{"TRA_aa": "ALPHA"}]))
+
+    with pytest.raises(ValueError, match="empty values"):
+        build_enfoldx_msa_chain_map(
+            pd.DataFrame(
+                [
+                    {
+                        "TRA_aa": "ALPHA",
+                        "TRB_aa": "",
+                        "M_aa": "MHC1",
+                        "peptide": "PEP1",
+                    },
+                ]
+            )
+        )
+
+
+def test_build_enfoldx_msa_chain_map_returns_empty_schema() -> None:
+    chain_map = build_enfoldx_msa_chain_map(pd.DataFrame())
+
+    assert chain_map.empty
+    assert list(chain_map.columns) == list(ENFOLDX_MSA_CHAIN_COLUMNS)
+
+
+def test_enfoldx_msa_af3_payload_builds_single_chain_json() -> None:
+    payload = enfoldx_msa_af3_payload("alpha_0", "ALPHASEQ")
+
+    assert payload == {
+        "name": "alpha_0",
+        "modelSeeds": [1],
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": "ALPHASEQ",
+                }
+            }
+        ],
+        "dialect": "alphafold3",
+        "version": 1,
+    }
 
 
 def _evidence_atlas() -> pd.DataFrame:
