@@ -108,6 +108,18 @@ ENFOLDX_MSA_CHAIN_COLUMNS = (
     "SEQ",
 )
 
+ENFOLDX_FOLD_INPUT_STATUS_COLUMNS = (
+    "complex_id",
+    "fold_json",
+    "alpha_msa_id",
+    "beta_msa_id",
+    "mhc_msa_id",
+    "fold_input_ready",
+    "blocked_reason",
+)
+
+DEFAULT_ENFOLDX_AF3_SEEDS = (1, 13, 17, 21, 42, 133, 177, 213, 315, 1001)
+
 
 def build_enfoldx_top_boltz_manifest(
     evidence_atlas: pd.DataFrame,
@@ -396,6 +408,66 @@ def enfoldx_msa_af3_payload(chain_id: str, sequence: str) -> dict[str, object]:
     }
 
 
+def build_enfoldx_fold_input_status(
+    complexes: pd.DataFrame,
+    chain_map: pd.DataFrame,
+    available_msa_ids: set[str] | frozenset[str],
+) -> pd.DataFrame:
+    """Report which enFoldX complex-fold JSONs can be built from AF3 MSA outputs."""
+    if complexes.empty:
+        return pd.DataFrame(columns=ENFOLDX_FOLD_INPUT_STATUS_COLUMNS)
+
+    required = {"complex_id", "TRA_aa", "TRB_aa", "M_aa", "peptide"}
+    missing = sorted(required - set(complexes.columns))
+    if missing:
+        raise ValueError(f"Missing enFoldX complex columns: {', '.join(missing)}")
+
+    normalized = complexes.copy()
+    for column in required:
+        normalized[column] = normalized[column].map(_text)
+
+    duplicate_complexes = sorted(
+        normalized.loc[
+            normalized["complex_id"].duplicated(),
+            "complex_id",
+        ].unique()
+    )
+    if duplicate_complexes:
+        raise ValueError(
+            "enFoldX fold inputs have duplicate complex_id values: "
+            + ", ".join(duplicate_complexes)
+        )
+
+    chain_id_by_sequence = _enfoldx_msa_chain_id_by_sequence(chain_map)
+    rows = [
+        _fold_input_status_row(row, chain_id_by_sequence, available_msa_ids)
+        for row in normalized.to_dict("records")
+    ]
+    return pd.DataFrame(rows, columns=ENFOLDX_FOLD_INPUT_STATUS_COLUMNS)
+
+
+def enfoldx_fold_af3_payload(
+    complex_row: pd.Series | dict[str, object],
+    alpha_msa: dict[str, object],
+    beta_msa: dict[str, object],
+    mhc_msa: dict[str, object],
+    model_seeds: Sequence[int] = DEFAULT_ENFOLDX_AF3_SEEDS,
+) -> dict[str, object]:
+    """Build a full TCR-pMHC AF3 fold JSON using precomputed enFoldX MSAs."""
+    return {
+        "name": _text(complex_row["complex_id"]),
+        "modelSeeds": list(model_seeds),
+        "sequences": [
+            _fold_protein("A", complex_row["TRA_aa"], alpha_msa),
+            _fold_protein("B", complex_row["TRB_aa"], beta_msa),
+            _fold_protein("P", complex_row["peptide"]),
+            _fold_protein("M", complex_row["M_aa"], mhc_msa),
+        ],
+        "dialect": "alphafold3",
+        "version": 2,
+    }
+
+
 def _select_supported_candidates(evidence_atlas: pd.DataFrame, top_n: int) -> pd.DataFrame:
     return (
         evidence_atlas.loc[
@@ -514,6 +586,101 @@ def _text(value: object) -> str:
     if pd.isna(value):
         return ""
     return str(value).strip()
+
+
+def _enfoldx_msa_chain_id_by_sequence(chain_map: pd.DataFrame) -> dict[str, str]:
+    if chain_map.empty:
+        return {}
+
+    missing = sorted(set(ENFOLDX_MSA_CHAIN_COLUMNS) - set(chain_map.columns))
+    if missing:
+        raise ValueError(f"Missing enFoldX MSA chain-map columns: {', '.join(missing)}")
+
+    normalized = chain_map.loc[:, ENFOLDX_MSA_CHAIN_COLUMNS].copy()
+    for column in ENFOLDX_MSA_CHAIN_COLUMNS:
+        normalized[column] = normalized[column].map(_text)
+
+    duplicate_ids = sorted(
+        normalized.loc[normalized["ID"].duplicated(), "ID"].unique()
+    )
+    if duplicate_ids:
+        raise ValueError(
+            "enFoldX MSA chain map has duplicate ID values: "
+            + ", ".join(duplicate_ids)
+        )
+
+    duplicate_sequences = sorted(
+        normalized.loc[normalized["SEQ"].duplicated(), "SEQ"].unique()
+    )
+    if duplicate_sequences:
+        raise ValueError(
+            "enFoldX MSA chain map has duplicate SEQ values: "
+            + ", ".join(duplicate_sequences)
+        )
+
+    return {row["SEQ"]: row["ID"] for row in normalized.to_dict("records")}
+
+
+def _fold_input_status_row(
+    row: dict[str, object],
+    chain_id_by_sequence: dict[str, str],
+    available_msa_ids: set[str] | frozenset[str],
+) -> dict[str, object]:
+    alpha_msa_id = chain_id_by_sequence.get(row["TRA_aa"], "")
+    beta_msa_id = chain_id_by_sequence.get(row["TRB_aa"], "")
+    mhc_msa_id = chain_id_by_sequence.get(row["M_aa"], "")
+
+    reasons = []
+    for chain_label, sequence_column, msa_id in (
+        ("alpha", "TRA_aa", alpha_msa_id),
+        ("beta", "TRB_aa", beta_msa_id),
+        ("MHC", "M_aa", mhc_msa_id),
+    ):
+        if not msa_id:
+            reasons.append(f"{sequence_column} absent from chain map")
+        elif msa_id not in available_msa_ids:
+            reasons.append(f"missing {chain_label} MSA {msa_id}")
+
+    return {
+        "complex_id": row["complex_id"],
+        "fold_json": f"{row['complex_id']}.json",
+        "alpha_msa_id": alpha_msa_id,
+        "beta_msa_id": beta_msa_id,
+        "mhc_msa_id": mhc_msa_id,
+        "fold_input_ready": not reasons,
+        "blocked_reason": "; ".join(reasons),
+    }
+
+
+def _fold_protein(
+    chain_id: str,
+    sequence: object,
+    msa: dict[str, object] | None = None,
+) -> dict[str, dict[str, object]]:
+    sequence = _text(sequence)
+    if msa is None:
+        unpaired_msa = ""
+        templates = []
+    else:
+        msa_sequence = _text(msa.get("sequence", ""))
+        if sequence != msa_sequence:
+            raise ValueError(
+                f"MSA sequence mismatch for chain {chain_id}: "
+                f"expected {sequence}, got {msa_sequence}"
+            )
+        unpaired_msa = _text(msa.get("unpairedMsa", ""))
+        templates = msa.get("templates", [])
+
+    return {
+        "protein": {
+            "id": chain_id,
+            "sequence": sequence,
+            "modifications": [],
+            "pairedMsa": "",
+            "unpairedMsa": unpaired_msa,
+            "templates": templates,
+        }
+    }
 
 
 def _observed_rows(

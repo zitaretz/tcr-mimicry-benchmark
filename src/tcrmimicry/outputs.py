@@ -597,6 +597,11 @@ EXPECTED_REBUILT_OUTPUTS = (
         "tsv",
     ),
     RebuiltOutput(
+        "ls_viral_enfoldx_top_boltz_fold_input_status",
+        Path("results/tables/ls_viral_enfoldx_top_boltz_fold_input_status.tsv"),
+        "tsv",
+    ),
+    RebuiltOutput(
         "ls_viral_clinical_source_enrichment",
         Path("results/tables/ls_viral_clinical_source_enrichment.tsv"),
         "tsv",

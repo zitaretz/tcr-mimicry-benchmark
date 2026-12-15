@@ -5,18 +5,21 @@ import pytest
 
 from tcrmimicry.enfoldx import (
     ENFOLDX_COMPLEX_COLUMNS,
+    ENFOLDX_FOLD_INPUT_STATUS_COLUMNS,
     ENFOLDX_FULL_LENGTH_STATUS_COLUMNS,
     ENFOLDX_FULL_LENGTH_TCR_COLUMNS,
     ENFOLDX_MSA_CHAIN_COLUMNS,
     ENFOLDX_STITCHR_COLUMNS,
     ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS,
     build_enfoldx_complex_csv,
+    build_enfoldx_fold_input_status,
     build_enfoldx_full_length_status,
     build_enfoldx_full_length_tcrs,
     build_enfoldx_msa_chain_map,
     build_enfoldx_stitchr_input,
     build_enfoldx_top_boltz_manifest,
     build_thimble_command,
+    enfoldx_fold_af3_payload,
     enfoldx_msa_af3_payload,
 )
 
@@ -400,6 +403,161 @@ def test_enfoldx_msa_af3_payload_builds_single_chain_json() -> None:
     }
 
 
+def test_build_enfoldx_fold_input_status_flags_ready_and_missing_msa_outputs() -> None:
+    status = build_enfoldx_fold_input_status(
+        _enfoldx_complexes(),
+        _enfoldx_msa_chain_map(),
+        {"alpha_0", "beta_0", "mhc_0"},
+    )
+
+    assert list(status.columns) == list(ENFOLDX_FOLD_INPUT_STATUS_COLUMNS)
+    assert status.to_dict("records") == [
+        {
+            "complex_id": "complex_1",
+            "fold_json": "complex_1.json",
+            "alpha_msa_id": "alpha_0",
+            "beta_msa_id": "beta_0",
+            "mhc_msa_id": "mhc_0",
+            "fold_input_ready": True,
+            "blocked_reason": "",
+        },
+        {
+            "complex_id": "complex_2",
+            "fold_json": "complex_2.json",
+            "alpha_msa_id": "alpha_0",
+            "beta_msa_id": "beta_1",
+            "mhc_msa_id": "mhc_0",
+            "fold_input_ready": False,
+            "blocked_reason": "missing beta MSA beta_1",
+        },
+    ]
+
+
+def test_build_enfoldx_fold_input_status_blocks_missing_chain_map_rows() -> None:
+    status = build_enfoldx_fold_input_status(
+        _enfoldx_complexes().head(1),
+        _enfoldx_msa_chain_map().loc[
+            lambda df: ~df["ID"].eq("mhc_0"),
+        ],
+        {"alpha_0", "beta_0"},
+    )
+
+    assert status["fold_input_ready"].tolist() == [False]
+    assert status["blocked_reason"].tolist() == ["M_aa absent from chain map"]
+
+
+def test_build_enfoldx_fold_input_status_rejects_bad_tables() -> None:
+    with pytest.raises(ValueError, match="Missing enFoldX complex columns"):
+        build_enfoldx_fold_input_status(
+            pd.DataFrame([{"complex_id": "complex_1"}]),
+            _enfoldx_msa_chain_map(),
+            set(),
+        )
+
+    with pytest.raises(ValueError, match="duplicate complex_id"):
+        build_enfoldx_fold_input_status(
+            pd.DataFrame(
+                [
+                    {
+                        "complex_id": "complex_1",
+                        "TRA_aa": "ALPHA",
+                        "TRB_aa": "BETA",
+                        "M_aa": "MHC",
+                        "peptide": "PEP",
+                    },
+                    {
+                        "complex_id": " complex_1 ",
+                        "TRA_aa": "ALPHA",
+                        "TRB_aa": "BETA",
+                        "M_aa": "MHC",
+                        "peptide": "PEP",
+                    },
+                ]
+            ),
+            _enfoldx_msa_chain_map(),
+            set(),
+        )
+
+    with pytest.raises(ValueError, match="duplicate SEQ"):
+        build_enfoldx_fold_input_status(
+            _enfoldx_complexes(),
+            pd.DataFrame(
+                [
+                    {"ID": "alpha_0", "SEQ": "ALPHA"},
+                    {"ID": "alpha_1", "SEQ": "ALPHA"},
+                ]
+            ),
+            set(),
+        )
+
+
+def test_build_enfoldx_fold_input_status_returns_empty_schema() -> None:
+    status = build_enfoldx_fold_input_status(
+        pd.DataFrame(),
+        _enfoldx_msa_chain_map(),
+        set(),
+    )
+
+    assert status.empty
+    assert list(status.columns) == list(ENFOLDX_FOLD_INPUT_STATUS_COLUMNS)
+
+
+def test_enfoldx_fold_af3_payload_builds_full_complex_json() -> None:
+    payload = enfoldx_fold_af3_payload(
+        {
+            "complex_id": "complex_1",
+            "TRA_aa": "ALPHA",
+            "TRB_aa": "BETA",
+            "M_aa": "MHC",
+            "peptide": "PEP",
+        },
+        alpha_msa={
+            "sequence": "ALPHA",
+            "unpairedMsa": ">alpha\nALPHA",
+            "templates": [{"mmcif": "alpha"}],
+        },
+        beta_msa={"sequence": "BETA"},
+        mhc_msa={"sequence": "MHC", "unpairedMsa": ">mhc\nMHC"},
+        model_seeds=(1, 2),
+    )
+
+    assert payload["name"] == "complex_1"
+    assert payload["modelSeeds"] == [1, 2]
+    assert payload["dialect"] == "alphafold3"
+    assert payload["version"] == 2
+    assert [item["protein"]["id"] for item in payload["sequences"]] == [
+        "A",
+        "B",
+        "P",
+        "M",
+    ]
+    alpha, beta, peptide, mhc = payload["sequences"]
+    assert alpha["protein"]["unpairedMsa"] == ">alpha\nALPHA"
+    assert alpha["protein"]["templates"] == [{"mmcif": "alpha"}]
+    assert beta["protein"]["unpairedMsa"] == ""
+    assert beta["protein"]["templates"] == []
+    assert peptide["protein"]["sequence"] == "PEP"
+    assert peptide["protein"]["unpairedMsa"] == ""
+    assert peptide["protein"]["templates"] == []
+    assert mhc["protein"]["unpairedMsa"] == ">mhc\nMHC"
+
+
+def test_enfoldx_fold_af3_payload_rejects_mismatched_msa() -> None:
+    with pytest.raises(ValueError, match="MSA sequence mismatch"):
+        enfoldx_fold_af3_payload(
+            {
+                "complex_id": "complex_1",
+                "TRA_aa": "ALPHA",
+                "TRB_aa": "BETA",
+                "M_aa": "MHC",
+                "peptide": "PEP",
+            },
+            alpha_msa={"sequence": "WRONG"},
+            beta_msa={"sequence": "BETA"},
+            mhc_msa={"sequence": "MHC"},
+        )
+
+
 def _evidence_atlas() -> pd.DataFrame:
     return pd.DataFrame(
         [
@@ -407,6 +565,38 @@ def _evidence_atlas() -> pd.DataFrame:
             _evidence_row("candidate:unsupported", 2, "observed_contested"),
             _evidence_row("candidate:supported", 1),
             _evidence_row("candidate:deng", 2),
+        ]
+    )
+
+
+def _enfoldx_complexes() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {
+                "complex_id": "complex_1",
+                "TRA_aa": "ALPHA",
+                "TRB_aa": "BETA1",
+                "M_aa": "MHC",
+                "peptide": "PEP1",
+            },
+            {
+                "complex_id": "complex_2",
+                "TRA_aa": "ALPHA",
+                "TRB_aa": "BETA2",
+                "M_aa": "MHC",
+                "peptide": "PEP2",
+            },
+        ]
+    )
+
+
+def _enfoldx_msa_chain_map() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"ID": "alpha_0", "SEQ": "ALPHA"},
+            {"ID": "beta_0", "SEQ": "BETA1"},
+            {"ID": "beta_1", "SEQ": "BETA2"},
+            {"ID": "mhc_0", "SEQ": "MHC"},
         ]
     )
 

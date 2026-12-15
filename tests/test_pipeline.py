@@ -67,6 +67,7 @@ def test_local_rebuild_steps_are_in_dependency_order() -> None:
         "build_ls_viral_enfoldx_top_boltz_inputs",
         "build_ls_viral_enfoldx_full_length_csv",
         "build_ls_viral_enfoldx_msa_inputs",
+        "build_ls_viral_enfoldx_fold_inputs",
         "build_ls_viral_clinical_source_enrichment",
         "build_ls_viral_clinical_signal_dashboard",
         "build_ls_viral_structure_model_input_figures",
