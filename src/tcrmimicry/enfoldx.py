@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import pandas as pd
 
@@ -94,6 +95,12 @@ ENFOLDX_COMPLEX_COLUMNS = (
     "TRB_CDR3",
     "M_aa",
     "peptide",
+)
+
+ENFOLDX_FULL_LENGTH_TCR_COLUMNS = (
+    "TCR_name",
+    "TRA_aa",
+    "TRB_aa",
 )
 
 
@@ -258,6 +265,71 @@ def build_enfoldx_complex_csv(status: pd.DataFrame) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
+def build_enfoldx_full_length_tcrs(
+    thimble_output: pd.DataFrame,
+    tcr_name_column: str = "TCR_name",
+    tra_aa_column: str = "TRA_aa",
+    trb_aa_column: str = "TRB_aa",
+) -> pd.DataFrame:
+    """Normalize thimble output to one full-length TRA/TRB row per TCR."""
+    if thimble_output.empty:
+        return pd.DataFrame(columns=ENFOLDX_FULL_LENGTH_TCR_COLUMNS)
+
+    required = {tcr_name_column, tra_aa_column, trb_aa_column}
+    missing = sorted(required - set(thimble_output.columns))
+    if missing:
+        raise ValueError(f"Missing thimble output columns: {', '.join(missing)}")
+
+    full_length_tcrs = (
+        thimble_output.rename(
+            columns={
+                tcr_name_column: "TCR_name",
+                tra_aa_column: "TRA_aa",
+                trb_aa_column: "TRB_aa",
+            }
+        )
+        .loc[:, ENFOLDX_FULL_LENGTH_TCR_COLUMNS]
+        .copy()
+    )
+    for column in ENFOLDX_FULL_LENGTH_TCR_COLUMNS:
+        full_length_tcrs[column] = full_length_tcrs[column].map(_text)
+
+    duplicate_names = sorted(
+        full_length_tcrs.loc[
+            full_length_tcrs["TCR_name"].duplicated(),
+            "TCR_name",
+        ].unique()
+    )
+    if duplicate_names:
+        raise ValueError(
+            "thimble output has duplicate TCR_name values: "
+            + ", ".join(duplicate_names)
+        )
+
+    return full_length_tcrs
+
+
+def build_thimble_command(
+    stitchr_input_path: str | Path,
+    thimble_output_path: str | Path,
+    species: str = "HUMAN",
+    receptor: str = "ab",
+    executable: str = "thimble",
+) -> list[str]:
+    """Build the thimble command for full-length TCR reconstruction."""
+    return [
+        executable,
+        "-in",
+        str(stitchr_input_path),
+        "-o",
+        str(thimble_output_path),
+        "-s",
+        species,
+        "-r",
+        receptor,
+    ]
+
+
 def _select_supported_candidates(evidence_atlas: pd.DataFrame, top_n: int) -> pd.DataFrame:
     return (
         evidence_atlas.loc[
@@ -301,6 +373,9 @@ def _full_length_tcrs_by_name(
             trb_aa_column: "TRB_aa",
         },
     ).copy()
+    for column in ("TCR_name", "TRA_aa", "TRB_aa"):
+        tcrs[column] = tcrs[column].map(_text)
+
     duplicate_names = sorted(
         tcrs.loc[tcrs["TCR_name"].duplicated(), "TCR_name"].astype(str).unique()
     )

@@ -6,12 +6,15 @@ import pytest
 from tcrmimicry.enfoldx import (
     ENFOLDX_COMPLEX_COLUMNS,
     ENFOLDX_FULL_LENGTH_STATUS_COLUMNS,
+    ENFOLDX_FULL_LENGTH_TCR_COLUMNS,
     ENFOLDX_STITCHR_COLUMNS,
     ENFOLDX_TOP_BOLTZ_MANIFEST_COLUMNS,
     build_enfoldx_complex_csv,
     build_enfoldx_full_length_status,
+    build_enfoldx_full_length_tcrs,
     build_enfoldx_stitchr_input,
     build_enfoldx_top_boltz_manifest,
+    build_thimble_command,
 )
 
 
@@ -219,7 +222,7 @@ def test_build_enfoldx_full_length_status_rejects_bad_full_length_tables() -> No
             pd.DataFrame(
                 [
                     {"TCR_name": "supported_ls", "TRA_aa": "a", "TRB_aa": "b"},
-                    {"TCR_name": "supported_ls", "TRA_aa": "a", "TRB_aa": "b"},
+                    {"TCR_name": " supported_ls ", "TRA_aa": "a", "TRB_aa": "b"},
                 ]
             ),
         )
@@ -231,6 +234,93 @@ def test_build_enfoldx_full_length_status_returns_empty_schema() -> None:
     assert status.empty
     assert list(status.columns) == list(ENFOLDX_FULL_LENGTH_STATUS_COLUMNS)
     assert build_enfoldx_complex_csv(status).empty
+
+
+def test_build_enfoldx_full_length_tcrs_normalizes_thimble_output() -> None:
+    full_length_tcrs = build_enfoldx_full_length_tcrs(
+        pd.DataFrame(
+            [
+                {
+                    "TCR_name": "supported_ls",
+                    "TRA_aa": " AAAAACATDANMYSGGGADGLTFFFFF ",
+                    "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                    "Warnings/Errors": "",
+                }
+            ]
+        )
+    )
+
+    assert list(full_length_tcrs.columns) == list(ENFOLDX_FULL_LENGTH_TCR_COLUMNS)
+    assert full_length_tcrs.to_dict("records") == [
+        {
+            "TCR_name": "supported_ls",
+            "TRA_aa": "AAAAACATDANMYSGGGADGLTFFFFF",
+            "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+        }
+    ]
+
+
+def test_build_enfoldx_full_length_tcrs_accepts_custom_columns() -> None:
+    full_length_tcrs = build_enfoldx_full_length_tcrs(
+        pd.DataFrame(
+            [
+                {
+                    "name": "supported_ls",
+                    "TRA amino acid": "AAAAACATDANMYSGGGADGLTFFFFF",
+                    "TRB amino acid": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                }
+            ]
+        ),
+        tcr_name_column="name",
+        tra_aa_column="TRA amino acid",
+        trb_aa_column="TRB amino acid",
+    )
+
+    assert full_length_tcrs["TCR_name"].tolist() == ["supported_ls"]
+    assert full_length_tcrs["TRA_aa"].tolist() == ["AAAAACATDANMYSGGGADGLTFFFFF"]
+    assert full_length_tcrs["TRB_aa"].tolist() == ["BBBBBCASSVAAGSSYEQYFYYYYY"]
+
+
+def test_build_enfoldx_full_length_tcrs_rejects_invalid_thimble_output() -> None:
+    with pytest.raises(ValueError, match="Missing thimble output columns"):
+        build_enfoldx_full_length_tcrs(pd.DataFrame([{"TCR_name": "supported_ls"}]))
+
+    with pytest.raises(ValueError, match="duplicate TCR_name"):
+        build_enfoldx_full_length_tcrs(
+            pd.DataFrame(
+                [
+                    {
+                        "TCR_name": " supported_ls ",
+                        "TRA_aa": "AAAAACATDANMYSGGGADGLTFFFFF",
+                        "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                    },
+                    {
+                        "TCR_name": "supported_ls",
+                        "TRA_aa": "AAAAACATDANMYSGGGADGLTFFFFF",
+                        "TRB_aa": "BBBBBCASSVAAGSSYEQYFYYYYY",
+                    },
+                ]
+            )
+        )
+
+
+def test_build_thimble_command_uses_paired_human_receptor() -> None:
+    command = build_thimble_command(
+        stitchr_input_path="input.tsv",
+        thimble_output_path="thimble.tsv",
+    )
+
+    assert command == [
+        "thimble",
+        "-in",
+        "input.tsv",
+        "-o",
+        "thimble.tsv",
+        "-s",
+        "HUMAN",
+        "-r",
+        "ab",
+    ]
 
 
 def _evidence_atlas() -> pd.DataFrame:
