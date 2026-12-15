@@ -41,7 +41,8 @@ The repo now contains a reproducible TCR mimicry workflow:
 
 1. Normalize LS TCR supplements and public viral TCR references.
 2. Scan for exact and one-edit viral beta-chain neighbours.
-3. Compare hits with HLA-aware, source-matched and generation-aware nulls.
+3. Compare hits with HLA-aware screens, generation-probability controls and
+   HLA/length/publicness-matched recurrent-clone nulls.
 4. Promote paired-alpha-beta LS/viral candidates to Boltz TCR-pMHC structures.
 5. Compare observed LS/viral cross-docks with matched wrong-pMHC decoys.
 6. Stress-test the hypothesis in LS blood, dMMR CRC tissue, PDAC vaccine and

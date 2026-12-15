@@ -22,9 +22,10 @@ Boltz TCR-pMHC modelling with matched wrong-pMHC decoys.
 **Main LS result so far.** A broad recurrent LS beta-chain scan found 957
 viral-neighbour beta groups among 2,544 recurrent LS beta groups. Those
 viral-neighbour groups are enriched in LS blood/PBMC source labels after an
-epitope/HLA/source-matched null: any blood was 283/957 observed versus 233/957
-at the null median, survivor blood was 210/957 versus 183/957 and previvor
-blood was 209/957 versus 188/957 (`p_ge = 0.000999` for all three). The
+HLA, CDR3-beta-length, and publicness-matched null: any blood was 283/957
+observed versus 233/957 at the null median, survivor blood was 210/957 versus
+183/957 and previvor blood was 209/957 versus 188/957 (`p_ge = 0.000999` for
+all three). The
 tumour/adenoma overlap is still sparse, at 15/957 observed versus 13/957 at the
 matched-null median (`p_ge = 0.0669`), so this is a blood-repertoire signal,
 not yet an outcome-matched protection result.

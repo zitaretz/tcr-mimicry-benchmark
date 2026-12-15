@@ -35,8 +35,9 @@ The current answer is mixed in the useful way:
 ### LS blood signal
 
 The broad recurrent LS beta-chain scan found **957 viral-neighbour beta groups
-among 2,544 recurrent LS beta groups**. After epitope, HLA and source matching,
-the blood/PBMC annotations stayed above the matched null median:
+among 2,544 recurrent LS beta groups**. After HLA, CDR3-beta-length and
+publicness matching, the blood/PBMC annotations stayed above the matched null
+median:
 
 | Endpoint | Observed | Null median | Tail |
 | --- | ---: | ---: | ---: |
