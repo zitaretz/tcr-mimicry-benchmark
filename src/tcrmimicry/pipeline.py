@@ -322,6 +322,11 @@ LOCAL_REBUILD_STEPS = (
         script="scripts/build_ls_viral_enfoldx_msa_inputs.py",
     ),
     PipelineStep(
+        key="build_ls_viral_enfoldx_fold_inputs",
+        description="Build enFoldX AlphaFold 3 fold inputs for top Boltz pairs",
+        script="scripts/build_ls_viral_enfoldx_fold_inputs.py",
+    ),
+    PipelineStep(
         key="build_ls_viral_clinical_source_enrichment",
         description="Compare clinical source skew with all recurrent LS TCRs",
         script="scripts/build_ls_viral_clinical_source_enrichment.py",
