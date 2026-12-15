@@ -103,6 +103,11 @@ ENFOLDX_FULL_LENGTH_TCR_COLUMNS = (
     "TRB_aa",
 )
 
+ENFOLDX_MSA_CHAIN_COLUMNS = (
+    "ID",
+    "SEQ",
+)
+
 
 def build_enfoldx_top_boltz_manifest(
     evidence_atlas: pd.DataFrame,
@@ -328,6 +333,67 @@ def build_thimble_command(
         "-r",
         receptor,
     ]
+
+
+def build_enfoldx_msa_chain_map(
+    complexes: pd.DataFrame,
+    tra_aa_column: str = "TRA_aa",
+    trb_aa_column: str = "TRB_aa",
+    mhc_aa_column: str = "M_aa",
+    peptide_column: str = "peptide",
+) -> pd.DataFrame:
+    """Deduplicate enFoldX complex chains for the AlphaFold 3 MSA step."""
+    if complexes.empty:
+        return pd.DataFrame(columns=ENFOLDX_MSA_CHAIN_COLUMNS)
+
+    required = {tra_aa_column, trb_aa_column, mhc_aa_column, peptide_column}
+    missing = sorted(required - set(complexes.columns))
+    if missing:
+        raise ValueError(f"Missing enFoldX complex columns: {', '.join(missing)}")
+
+    normalized = complexes.copy()
+    for column in required:
+        normalized[column] = normalized[column].map(_text)
+
+    missing_values = sorted(
+        column
+        for column in required
+        if normalized[column].eq("").any()
+    )
+    if missing_values:
+        raise ValueError(
+            "enFoldX complex columns contain empty values: "
+            + ", ".join(missing_values)
+        )
+
+    rows = []
+    for prefix, column in (
+        ("alpha", tra_aa_column),
+        ("beta", trb_aa_column),
+        ("mhc", mhc_aa_column),
+    ):
+        for index, sequence in enumerate(normalized[column].drop_duplicates()):
+            rows.append({"ID": f"{prefix}_{index}", "SEQ": sequence})
+
+    return pd.DataFrame(rows, columns=ENFOLDX_MSA_CHAIN_COLUMNS)
+
+
+def enfoldx_msa_af3_payload(chain_id: str, sequence: str) -> dict[str, object]:
+    """Build the single-chain AF3 JSON used by the enFoldX MSA precompute."""
+    return {
+        "name": chain_id,
+        "modelSeeds": [1],
+        "sequences": [
+            {
+                "protein": {
+                    "id": "A",
+                    "sequence": sequence,
+                }
+            }
+        ],
+        "dialect": "alphafold3",
+        "version": 1,
+    }
 
 
 def _select_supported_candidates(evidence_atlas: pd.DataFrame, top_n: int) -> pd.DataFrame:
