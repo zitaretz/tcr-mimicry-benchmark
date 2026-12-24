@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from tcrmimicry.viral import build_viral_tcrs
+from tcrmimicry.viral import build_tcr_references
 
 
 def main() -> None:
@@ -15,6 +15,12 @@ def main() -> None:
         type=Path,
         default=Path("data/raw/viral"),
         help="Directory containing cached TCR source files.",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("data/references/viral_tcr_sources.tsv"),
+        help="TSV manifest of TCR sources to normalize.",
     )
     parser.add_argument(
         "--scope",
@@ -31,7 +37,11 @@ def main() -> None:
     args = parser.parse_args()
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    build_viral_tcrs(args.raw_dir, antigen_scope=args.scope).to_csv(
+    build_tcr_references(
+        manifest_path=args.manifest,
+        raw_dir=args.raw_dir,
+        antigen_scope=args.scope,
+    ).to_csv(
         args.out,
         sep="\t",
         index=False,

@@ -447,14 +447,19 @@ python scripts/build_viral_tcr_references.py
 This writes cached VDJdb files under `data/raw/viral/` and the normalized viral
 reference table to `data/processed/viral_tcrs.tsv`.
 
-To broaden the same VDJdb cache to microbial pathogen rows, including curated
-bacterial and fungal antigen species, build a second table:
+To broaden the enabled rows of the same manifest to microbial pathogen rows,
+including curated bacterial and fungal antigen species from VDJdb, build a
+second table:
 
 ```bash
 python scripts/build_viral_tcr_references.py \
   --scope pathogen \
   --out data/processed/pathogen_tcrs.tsv
 ```
+
+McPAS-TCR, IEDB and a normalized 10x A*02:01 dextramer panel are listed in
+`data/references/viral_tcr_sources.tsv` as disabled manual sources. Enable one
+after placing the corresponding CSV or TSV under `data/raw/viral/`.
 
 ## LS-vs-viral exact matches
 
