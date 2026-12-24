@@ -1,4 +1,4 @@
-"""Normalize public viral TCR specificity references."""
+"""Normalize public pathogen TCR specificity references."""
 
 from __future__ import annotations
 
@@ -48,6 +48,64 @@ VIRAL_ANTIGEN_SPECIES = (
     "YFV",
 )
 
+BACTERIAL_ANTIGEN_SPECIES = (
+    "ActinomycesOris",
+    "AlkalihalobacillusTrypoxylicola",
+    "Bacillus",
+    "BacillusYapensis",
+    "BurkholderiaLata",
+    "ChlamydiaTrachomatis",
+    "ClostridiumSp",
+    "DeltaproteobacteriaBacterium",
+    "DesulfovibrioAminophilus",
+    "E.Coli",
+    "EnterococcusSaccharolyticus",
+    "FlavonifractorPlautii",
+    "HalalkalibacterHemicellulosilyticus",
+    "KlebsiellaOxytoca",
+    "KlebsiellaPneumoniae",
+    "M.tuberculosis",
+    "MycobacteriumTuberculosis",
+    "MyxococcusVirescens",
+    "NocardiaBrasiliensis",
+    "OlsenellaUli",
+    "PectobacteriumAtrosepticum",
+    "PriestiaKoreensis",
+    "PseudomonasSyringae",
+    "SchinkiaAzotoformans",
+    "SporosarcinaNewyorkensis",
+    "StreptococcusAgalactiae",
+    "StreptomycesKanamyceticus",
+    "StreptomycesSp",
+)
+
+FUNGAL_ANTIGEN_SPECIES = (
+    "AspergillusNiger",
+    "AspergillusOryzae",
+    "CandidaOrthopsilosis",
+    "CryptococcusNeoformans",
+    "FusariumOxysporum",
+    "SerpulaLacrymans",
+    "TrichophytonVerrucosum",
+)
+
+PATHOGEN_ANTIGEN_SPECIES = (
+    *VIRAL_ANTIGEN_SPECIES,
+    *BACTERIAL_ANTIGEN_SPECIES,
+    *FUNGAL_ANTIGEN_SPECIES,
+)
+
+ANTIGEN_SPECIES_BY_SCOPE = {
+    "viral": VIRAL_ANTIGEN_SPECIES,
+    "pathogen": PATHOGEN_ANTIGEN_SPECIES,
+}
+
+PATHOGEN_CLASS_BY_ANTIGEN_SPECIES = {
+    **dict.fromkeys(VIRAL_ANTIGEN_SPECIES, "virus"),
+    **dict.fromkeys(BACTERIAL_ANTIGEN_SPECIES, "bacterium"),
+    **dict.fromkeys(FUNGAL_ANTIGEN_SPECIES, "fungus"),
+}
+
 PAIR_KEY_COLUMNS = (
     "complex_id",
     "mhc.a",
@@ -72,6 +130,7 @@ VIRAL_TCR_COLUMNS = (
     "epitope",
     "epitope_source",
     "antigen_species",
+    "pathogen_class",
     "hla",
     "mhc_a",
     "mhc_b",
@@ -88,22 +147,34 @@ def read_vdjdb(path: str | Path) -> pd.DataFrame:
     return pd.read_csv(path, sep="\t", compression="infer")
 
 
-def build_viral_tcrs(raw_dir: Path) -> pd.DataFrame:
-    """Build the normalized viral TCR reference table from cached raw files."""
-    return normalize_vdjdb(read_vdjdb(raw_dir / "vdjdb.txt.gz"))
+def build_viral_tcrs(raw_dir: Path, antigen_scope: str = "viral") -> pd.DataFrame:
+    """Build a normalized VDJdb TCR reference table from cached raw files."""
+    return normalize_vdjdb(
+        read_vdjdb(raw_dir / "vdjdb.txt.gz"),
+        antigen_species=antigen_species_for_scope(antigen_scope),
+    )
+
+
+def antigen_species_for_scope(scope: str) -> tuple[str, ...]:
+    """Return VDJdb antigen species included in a supported reference scope."""
+    try:
+        return ANTIGEN_SPECIES_BY_SCOPE[scope]
+    except KeyError as error:
+        supported = ", ".join(sorted(ANTIGEN_SPECIES_BY_SCOPE))
+        raise ValueError(f"Unsupported antigen scope {scope!r}; expected {supported}") from error
 
 
 def normalize_vdjdb(
     df: pd.DataFrame,
-    viral_species: Iterable[str] = VIRAL_ANTIGEN_SPECIES,
+    antigen_species: Iterable[str] = VIRAL_ANTIGEN_SPECIES,
 ) -> pd.DataFrame:
-    """Project VDJdb viral human MHC-I beta-chain records into a flat table."""
-    viral_species = set(viral_species)
+    """Project VDJdb human MHC-I beta-chain records into a flat table."""
+    antigen_species = set(antigen_species)
     working = df.reset_index(names="vdjdb_row")
     working = working.loc[
         working["species"].map(_text).eq("HomoSapiens")
         & working["mhc.class"].map(_text).eq("MHCI")
-        & working["antigen.species"].map(_text).isin(viral_species)
+        & working["antigen.species"].map(_text).isin(antigen_species)
         & working["gene"].map(_text).isin({"TRA", "TRB"})
     ].copy()
 
@@ -140,6 +211,7 @@ def normalize_vdjdb(
             "epitope": _text(row["antigen.epitope"]).upper(),
             "epitope_source": _text(row["antigen.gene"]),
             "antigen_species": _text(row["antigen.species"]),
+            "pathogen_class": _pathogen_class(row["antigen.species"]),
             "hla": _safe_normalize_class_i_hla(row["mhc.a"]),
             "mhc_a": _text(row["mhc.a"]),
             "mhc_b": _text(row["mhc.b"]),
@@ -217,6 +289,10 @@ def _clean_complex_id(value: object) -> str:
         return text
 
     return str(int(numeric)) if numeric.is_integer() else text
+
+
+def _pathogen_class(value: object) -> str:
+    return PATHOGEN_CLASS_BY_ANTIGEN_SPECIES.get(_text(value), "other")
 
 
 def _int(value: object) -> int | None:
