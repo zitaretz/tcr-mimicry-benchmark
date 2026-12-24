@@ -1,6 +1,12 @@
 import pandas as pd
+import pytest
 
-from tcrmimicry.viral import VIRAL_TCR_COLUMNS, normalize_vdjdb
+from tcrmimicry.viral import (
+    PATHOGEN_ANTIGEN_SPECIES,
+    VIRAL_TCR_COLUMNS,
+    antigen_species_for_scope,
+    normalize_vdjdb,
+)
 
 
 def test_normalize_vdjdb_keeps_human_mhc_i_viral_beta_rows() -> None:
@@ -8,11 +14,36 @@ def test_normalize_vdjdb_keeps_human_mhc_i_viral_beta_rows() -> None:
 
     assert list(viral.columns) == list(VIRAL_TCR_COLUMNS)
     assert viral["antigen_species"].tolist() == ["CMV", "EBV", "InfluenzaA"]
+    assert viral["pathogen_class"].tolist() == ["virus", "virus", "virus"]
     assert viral["cdr3b"].tolist() == [
         "CASSIRSSYEQYF",
         "CASSLGQETQYF",
         "CASSIMPRECISE",
     ]
+
+
+def test_normalize_vdjdb_can_include_bacteria_and_fungi() -> None:
+    pathogen = normalize_vdjdb(
+        _toy_vdjdb(),
+        antigen_species=PATHOGEN_ANTIGEN_SPECIES,
+    )
+
+    classes = pathogen.set_index("antigen_species")["pathogen_class"]
+
+    assert pathogen["antigen_species"].tolist() == [
+        "CMV",
+        "EBV",
+        "InfluenzaA",
+        "M.tuberculosis",
+        "CandidaOrthopsilosis",
+    ]
+    assert classes["M.tuberculosis"] == "bacterium"
+    assert classes["CandidaOrthopsilosis"] == "fungus"
+
+
+def test_antigen_species_for_scope_rejects_unknown_scope() -> None:
+    with pytest.raises(ValueError, match="Unsupported antigen scope"):
+        antigen_species_for_scope("self")
 
 
 def test_normalize_vdjdb_pairs_alpha_chains_by_explicit_complex_id() -> None:
@@ -122,6 +153,28 @@ def _toy_vdjdb() -> pd.DataFrame:
             antigen_gene="M1",
             antigen_species="InfluenzaA",
             tcr_hash="imprecise_hla",
+        ),
+        _row(
+            complex_id=0,
+            gene="TRB",
+            cdr3="CASSMTBQYF",
+            v_segm="TRBV6-5*01",
+            j_segm="TRBJ2-7*01",
+            antigen_epitope="GAPINSATAM",
+            antigen_gene="Rv0000",
+            antigen_species="M.tuberculosis",
+            tcr_hash="mtb",
+        ),
+        _row(
+            complex_id=0,
+            gene="TRB",
+            cdr3="CASSFUNGUS",
+            v_segm="TRBV6-5*01",
+            j_segm="TRBJ2-7*01",
+            antigen_epitope="YVLDHLIVV",
+            antigen_gene="CAN1",
+            antigen_species="CandidaOrthopsilosis",
+            tcr_hash="candida",
         ),
     ]
     return pd.DataFrame(rows)
