@@ -1,4 +1,4 @@
-"""Fetch public viral TCR specificity sources."""
+"""Fetch public pathogen TCR specificity sources."""
 
 from __future__ import annotations
 
@@ -59,12 +59,21 @@ def extract_gzip_member(archive_path: Path, filename: str, out_path: Path) -> No
 
 
 def fetch_sources(manifest_path: Path, raw_dir: Path) -> None:
-    """Download and unpack viral TCR source tables listed in a manifest."""
+    """Download and unpack auto-fetchable TCR source tables listed in a manifest."""
     manifest = read_table(manifest_path)
+    if "enabled" not in manifest:
+        manifest["enabled"] = True
 
     for row in manifest.itertuples(index=False):
+        if not _is_enabled(row.enabled):
+            continue
         if row.parser != "vdjdb":
-            raise ValueError(f"Unsupported viral TCR source parser: {row.parser}")
+            path = raw_dir / row.raw_filename
+            if not path.exists():
+                raise FileNotFoundError(
+                    f"{row.parser} source {row.source_id} is manual; place it at {path}"
+                )
+            continue
 
         archive_name = Path(urlparse(row.url).path).name
         archive_path = raw_dir / archive_name
@@ -82,13 +91,17 @@ def _is_readable_gzip(path: Path) -> bool:
     return True
 
 
+def _is_enabled(value: object) -> bool:
+    return str(value).strip().lower() not in {"", "0", "false", "no", "n"}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--manifest",
         type=Path,
         default=Path("data/references/viral_tcr_sources.tsv"),
-        help="TSV manifest of viral TCR sources to fetch.",
+        help="TSV manifest of TCR sources to fetch.",
     )
     parser.add_argument(
         "--raw-dir",

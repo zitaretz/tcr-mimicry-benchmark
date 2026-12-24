@@ -1,2 +1,5 @@
-source_id	url	raw_filename	parser	notes
-vdjdb_2026_11_06	https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip	vdjdb.txt.gz	vdjdb	Human MHC-I viral rows by default; optional bacterial and fungal rows with --scope pathogen
+source_id	url	raw_filename	parser	source_db	enabled	notes
+vdjdb_2026_11_06	https://github.com/antigenomics/vdjdb-db/releases/download/2026-11-06/vdjdb-legacy-2026-11-06.zip	vdjdb.txt.gz	vdjdb	VDJdb	true	Human MHC-I viral rows by default; optional bacterial and fungal rows with --scope pathogen
+mcpas_manual	https://friedmanlab.weizmann.ac.il/McPAS-TCR/	McPAS-TCR.csv	mcpas	McPAS-TCR	false	Manual McPAS complete-database CSV export; enable after placing it in data/raw/viral/
+iedb_manual	https://www.iedb.org/	tcr_full_v3_slim.csv	iedb	IEDB	false	Manual IEDB TCR receptor CSV export; enable after placing a single-header slim export in data/raw/viral/
+tenx_a0201_manual		10x_a0201_tcrs.tsv	normalized	10x A0201 dextramer	false	Manual 10x A*02:01 dextramer table mapped to VIRAL_TCR_COLUMNS; enable after placing it in data/raw/viral/

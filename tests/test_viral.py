@@ -5,6 +5,9 @@ from tcrmimicry.viral import (
     PATHOGEN_ANTIGEN_SPECIES,
     VIRAL_TCR_COLUMNS,
     antigen_species_for_scope,
+    build_tcr_references,
+    normalize_iedb_tcr,
+    normalize_mcpas_tcr,
     normalize_vdjdb,
 )
 
@@ -44,6 +47,150 @@ def test_normalize_vdjdb_can_include_bacteria_and_fungi() -> None:
 def test_antigen_species_for_scope_rejects_unknown_scope() -> None:
     with pytest.raises(ValueError, match="Unsupported antigen scope"):
         antigen_species_for_scope("self")
+
+
+def test_normalize_mcpas_tcr_keeps_human_class_i_pathogen_rows() -> None:
+    mcpas = normalize_mcpas_tcr(
+        pd.DataFrame(
+            [
+                {
+                    "CDR3.alpha.aa": " caaaa ",
+                    "CDR3.beta.aa": " casscmv ",
+                    "TRAV": "TRAV01-02*01",
+                    "TRAJ": "TRAJ01*01",
+                    "TRBV": "TRBV07-02*01",
+                    "TRBJ": "TRBJ02-07*01",
+                    "Epitope.peptide": "nlvpmvatv",
+                    "Antigen.protein": "pp65",
+                    "Pathology": "Cytomegalovirus (CMV)",
+                    "MHC": "HLA-A*02:01",
+                    "Species": "Human",
+                    "Category": "Pathogens",
+                },
+                {
+                    "CDR3.alpha.aa": "",
+                    "CDR3.beta.aa": "CASSDR",
+                    "Pathology": "EBV",
+                    "MHC": "HLA-DRB1*01:01",
+                    "Species": "Human",
+                    "Category": "Pathogens",
+                },
+                {
+                    "CDR3.alpha.aa": "",
+                    "CDR3.beta.aa": "CASSTUMOR",
+                    "Pathology": "HomoSapiens",
+                    "MHC": "HLA-A*02:01",
+                    "Species": "Human",
+                    "Category": "Cancer",
+                },
+            ]
+        ),
+        source_id="mcpas_test",
+    )
+
+    assert mcpas["source_db"].tolist() == ["McPAS-TCR"]
+    assert mcpas["source_record"].tolist() == ["mcpas_test:0"]
+    assert mcpas["cdr3a"].tolist() == ["CAAAA"]
+    assert mcpas["cdr3b"].tolist() == ["CASSCMV"]
+    assert mcpas["trbv"].tolist() == ["TRBV7-2"]
+    assert mcpas["epitope"].tolist() == ["NLVPMVATV"]
+    assert mcpas["antigen_species"].tolist() == ["CMV"]
+    assert mcpas["hla"].tolist() == ["HLA-A*02:01"]
+
+
+def test_normalize_iedb_tcr_keeps_alpha_beta_class_i_pathogen_rows() -> None:
+    iedb = normalize_iedb_tcr(
+        pd.DataFrame(
+            [
+                {
+                    "receptor_id": "123",
+                    "receptor_type": "alphabeta",
+                    "epitope": "glctlvaml",
+                    "source_molecule": "BMLF1",
+                    "source_organism": "Epstein-Barr virus",
+                    "mhc_allele": "A*02:01",
+                    "chain1_type": "alpha",
+                    "chain1_v": "TRAV12-2*01",
+                    "chain1_j": "TRAJ42*01",
+                    "chain1_cdr3": "CAASSSNTGKLIF",
+                    "chain2_type": "beta",
+                    "chain2_v": "TRBV19*01",
+                    "chain2_j": "TRBJ2-5*01",
+                    "chain2_cdr3": "CASSIEDB",
+                    "reference": "PMID:1",
+                },
+                {
+                    "receptor_id": "124",
+                    "receptor_type": "gammadelta",
+                    "source_organism": "EBV",
+                    "mhc_allele": "A*02:01",
+                    "chain2_cdr3": "CASSGD",
+                },
+            ]
+        ),
+        source_id="iedb_test",
+    )
+
+    assert iedb["source_db"].tolist() == ["IEDB"]
+    assert iedb["source_record"].tolist() == ["iedb_test:0"]
+    assert iedb["complex_id"].tolist() == ["123"]
+    assert iedb["epitope"].tolist() == ["GLCTLVAML"]
+    assert iedb["antigen_species"].tolist() == ["EBV"]
+    assert iedb["hla"].tolist() == ["HLA-A*02:01"]
+
+
+def test_build_tcr_references_combines_enabled_manifest_rows(tmp_path) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    _toy_vdjdb().to_csv(raw_dir / "vdjdb.txt.gz", sep="\t", index=False)
+    pd.DataFrame(
+        [
+            {
+                "source_record": "tenx:1",
+                "cdr3b": "CASSCURATED",
+                "epitope": "GLCTLVAML",
+                "antigen_species": "EBV",
+                "hla": "HLA-A*02:01",
+            },
+        ]
+    ).to_csv(raw_dir / "10x.tsv", sep="\t", index=False)
+
+    manifest = tmp_path / "sources.tsv"
+    pd.DataFrame(
+        [
+            {
+                "source_id": "vdjdb_test",
+                "raw_filename": "vdjdb.txt.gz",
+                "parser": "vdjdb",
+                "source_db": "VDJdb",
+                "enabled": True,
+            },
+            {
+                "source_id": "tenx",
+                "raw_filename": "10x.tsv",
+                "parser": "normalized",
+                "source_db": "10x",
+                "enabled": True,
+            },
+            {
+                "source_id": "missing",
+                "raw_filename": "missing.tsv",
+                "parser": "normalized",
+                "source_db": "missing",
+                "enabled": False,
+            },
+        ]
+    ).to_csv(manifest, sep="\t", index=False)
+
+    references = build_tcr_references(manifest, raw_dir)
+
+    assert references["source_record"].tolist() == [
+        "vdjdb_test:1",
+        "vdjdb_test:2",
+        "vdjdb_test:6",
+        "tenx:1",
+    ]
+    assert references["source_db"].tolist()[-1] == "10x"
 
 
 def test_normalize_vdjdb_pairs_alpha_chains_by_explicit_complex_id() -> None:
